@@ -1,3 +1,6 @@
+import { frameAtBeat, stepAtBeat, positionAtFrame } from './transport.mjs';
+import { topology, createTopology } from './topology-v103.mjs';
+import { limitEnvelopeDuration } from './envelope-time.mjs';
 const __synth_module_diagnostic_state=(()=>{
 // Cloneable, identity-preserving DSP state checkpoints. The graph contains
 // the actual JS-number state plus typed delay/filter buffers. No derived
@@ -27,33 +30,7 @@ function captureDSPState(engine){
  const fields=Object.entries(engine).filter(([key])=>!skipRoot.has(key)&&!key.startsWith('diagnostic')).map(([key,value])=>[key,ref(value)]);
  return {format:'dsp-state-graph-1',fields,nodes};
 }
-// Offline replay helper. Prototype mapping is supplied from the exact
-// archived engine revision. Reconnect aliases rather than creating
-// independent copies of the same route or buffer.
-function restoreDSPState(engine,state,prototypes={}){
- const objects=state.nodes.map(n=>{
-  switch(n.kind){
-   case 'typed':return n.data.slice();
-   case 'zero-typed':return new Float32Array(n.length);
-   case 'array':return new Array(n.length);
-   case 'map':return new Map();
-   case 'set':return new Set();
-   case 'cache':return {};
-   default:return Object.create(prototypes[n.name]??Object.prototype);
-  }
- });
- const resolve=v=>v&&typeof v==='object'&&'ref'in v?objects[v.ref]:v&&typeof v==='object'&&'fn'in v?Math.random:v;
- for(let i=0;i<objects.length;i++){
-  const n=state.nodes[i],o=objects[i];
-  if(n.kind==='map')for(const [k,v]of n.entries)o.set(resolve(k),resolve(v));
-  else if(n.kind==='set')for(const v of n.values)o.add(resolve(v));
-  else if(n.kind==='array'||n.kind==='object')for(const [k,v]of n.entries)o[k]=resolve(v);
- }
- for(const [k,v]of state.fields)engine[k]=resolve(v);
- return engine;
-}
-
-return { captureDSPState,restoreDSPState };
+return { captureDSPState };
 })();
 const __synth_module_diagnostic_stream=(()=>{
 // Real-time capture: one bounded typed-array chunk at a time. Never encode,
@@ -146,114 +123,6 @@ class Reverb {
 
 return { Reverb };
 })();
-const __synth_module_transport=(()=>{
-// Pure transport math, shared verbatim by audio rendering and visual playback.
-// A segment starts on an exact (rounded) context sample, never a wall timer.
-// Its fractional sample period is retained so tempo cannot accumulate drift.
-function frameAtBeat(segment,beat){
- return Math.round(segment.firstFrame+(beat-segment.firstBeat)*segment.period);
-}
-function beatHash(seed,beat){
- // Counter-based seed: both sides can reconstruct a shuffled round directly.
- let x=(seed+Math.imul((beat|0)+1,0x9e3779b9))|0;
- x=Math.imul(x^(x>>>16),0x21f0aaad);
- x=Math.imul(x^(x>>>15),0x735a2d97);
- return (x^(x>>>15))>>>0;
-}
-// One independently shuffled permutation per round. Cache only the most
-// recent round for a transport segment; a skipped display frame can resolve
-// any beat without consuming randomness or advancing an independent clock.
-const orderCache=new WeakMap();
-function stepAtBeat(segment,beat){
- if(segment.mode!=='random-order'){
-  const ordinal=(segment.firstIndex+beat-segment.firstBeat)%segment.length;
-  return segment.indices?segment.indices[ordinal]:ordinal;
- }
- const length=segment.length,offset=beat-(segment.randomOrderStartBeat??0);
- const round=Math.floor(offset/length),index=offset-round*length;
- let entry=orderCache.get(segment);
- if(!entry||entry.round!==round){
-  const items=entry?.items??Array.from({length},(_,i)=>i);
-  for(let i=0;i<length;i++)items[i]=i;
-  let state=beatHash(segment.seed,round);
-  for(let i=length-1;i>0;i--){
-   state=beatHash(state,i);
-   // Rejection sampling avoids modulo bias for non-power-of-two lengths.
-   const limit=Math.floor(0x100000000/(i+1))*(i+1);
-   while(state>=limit)state=beatHash(state,i);
-   const j=state%(i+1),value=items[i];items[i]=items[j];items[j]=value;
-  }
-  // An explicit seek begins a fresh shuffled round at the selected
-  // step. The other steps still occur exactly once in that round.
-  if(round===0&&Number.isInteger(segment.randomOrderFirstIndex)&&segment.randomOrderFirstIndex>=0&&segment.randomOrderFirstIndex<length){
-   const at=items.indexOf(segment.randomOrderFirstIndex);
-   [items[0],items[at]]=[items[at],items[0]];
-  }
-  entry={round,items};orderCache.set(segment,entry);
- }
- const ordinal=entry.items[index];
- return segment.indices?segment.indices[ordinal]:ordinal;
-}
-function positionAtFrame(segments,frame){
- let j=segments.length-1;
- while(j>=0&&frame<frameAtBeat(segments[j],segments[j].firstBeat))j--;
- if(j<0)return null;
- const segment=segments[j];
- let beat=segment.firstBeat+Math.max(0,Math.floor((frame-segment.firstFrame+.5)/segment.period));
- // Rounded boundaries are identical to those used by the worklet.
- while(frameAtBeat(segment,beat+1)<=frame)beat++;
- while(beat>segment.firstBeat&&frameAtBeat(segment,beat)>frame)beat--;
- // A slower tempo can move the next beat later; the old segment must
- // stop extrapolating at that beat even before the new anchor is reached.
- if(j+1<segments.length)beat=Math.min(beat,segments[j+1].firstBeat-1);
- return {beat,index:stepAtBeat(segment,beat),frame:frameAtBeat(segment,beat)};
-}
-function insertSegment(segments,segment){
- while(segments.length&&segments.at(-1).firstBeat>=segment.firstBeat)segments.pop();
- segments.push(segment);
-}
-
-
-// Resolve the identity of the actual audio event at the output frame.
-// Do NOT derive a step from modulo arithmetic or the editable arrangement.
-function renderedNoteAtFrame(notes,frame){
- let latest=null;
- for(const note of notes.values())if(Number.isFinite(note.contextFrame)&&note.contextFrame<=frame&&(!latest||note.contextFrame>latest.contextFrame||(note.contextFrame===latest.contextFrame&&note.beat>latest.beat)))latest=note;
- return latest;
-}
-
-
-// AudioContext.currentTime is the absolute render position expressed in
-// seconds, in the same sample clock used by AudioWorklet.currentFrame.
-// No hardware-output estimate or wall-clock time gets into this function.
-function renderFrameAt(currentTime,sampleRate){
- return Math.max(0,Math.floor(currentTime*sampleRate+1e-6));
-}
-
-// The device timestamp counts output callbacks; Chromium can render extra
-// quanta during FIFO recovery. Their difference is not a reliable latency
-// measurement (Web Audio specification). Use the device timestamp only
-// while it agrees with independently measured playback delay.
-function outputFrameAt({renderTime,deviceTime,baseLatency=0,outputLatency=0,playbackLatency,sampleRate,previousFrame=-1,processingDelayFrames=0}){
- const hardware=Math.max(0,baseLatency)+Math.max(0,outputLatency);
- const measured=Number.isFinite(playbackLatency)&&playbackLatency>0;
- const latency=measured?playbackLatency:hardware;
- // Compare independent measurements with allowance for a render callback
- // and output-latency quantization. No accumulated correction or step offset.
- const tolerance=Math.max(0.032,baseLatency*2,256/sampleRate);
- const delta=renderTime-deviceTime;
- const trusted=Number.isFinite(deviceTime)&&deviceTime>=0&&delta>=-tolerance&&Math.abs(delta-latency)<=tolerance;
- const time=Math.max(0,Math.min(renderTime,trusted?deviceTime:renderTime-latency));
- const rawFrame=Math.max(0,renderFrameAt(time,sampleRate)-processingDelayFrames);
- // Playout is irreversible. Switching between latency estimates can
- // briefly point into the past; hold the last delivered frame until the
- // audio estimate catches up. No independent counter, tempo or offset.
- const frame=Math.max(rawFrame,previousFrame);
- return {frame,rawFrame,held:frame>rawFrame,time,latency,kind:trusted?'device':measured?'playback-stats':'pipeline',deviceTrusted:trusted};
-}
-
-return { frameAtBeat,stepAtBeat,positionAtFrame,insertSegment,renderedNoteAtFrame,renderFrameAt,outputFrameAt };
-})();
 const __synth_module_random=(()=>{
 // Balanced random draws: sample without replacement, then reshuffle.
 // A single in-place swap per draw keeps the worklet's cost constant.
@@ -287,76 +156,6 @@ class ShuffleBag {
 }
 
 return { ShuffleBag };
-})();
-const __synth_module_topology_v103=(()=>{
-/** Versioned instrument description. Numeric pin coordinates are wire-format
- * indices; stable IDs keep them portable between instrument sizes. */
-function createTopology(audioCount=2,lfoCount=2){
- if(!Number.isInteger(audioCount)||audioCount<1||audioCount>10||!Number.isInteger(lfoCount)||lfoCount<0||lfoCount>10)throw Error('Unsupported instrument size');
- const oscillators=[],sources=[],ports=[];
- const waves=['Sine','Triangle','Square'],types=['PWM','amplitude','frequency','sync'],labels=['PWM','Amp','Freq','Sync'];
- for(let i=0;i<audioCount+lfoCount;i++){
-  const audio=i<audioCount,n=audio?i+1:i-audioCount+1,id=(audio?'osc':'lfo')+n,name=(audio?'OSC ':'LFO ')+n;
-  const osc={id,name,audio,index:i,sourceOffset:sources.length,squareSourceOffset:-1,inputOffset:audio?ports.length:-1,bus:audio?i%2:-1};
-  oscillators.push(osc);
-  for(const wave of audio?waves:['Triangle'])sources.push({id:id+':'+wave.toLowerCase(),name,wave,osc:i,audio,syncOnly:false});
-  if(audio)for(let j=0;j<types.length;j++)ports.push({id:id+':'+types[j].toLowerCase(),name:name+' '+types[j],label:labels[j],type:types[j],osc:i});
- }
- // Append, rather than interleave, square LFO trigger outputs. Every
- // existing v1 numeric source coordinate remains identical.
- for(const osc of oscillators)if(!osc.audio){
-  osc.squareSourceOffset=sources.length;
-  sources.push({id:osc.id+':square',name:osc.name,wave:'Square',osc:osc.index,audio:false,syncOnly:true});
- }
- const output=ports.length;ports.push({id:'out',name:'Output mix',label:'OUT',type:'out',osc:-1});
- const allowed=(s,r)=>Number.isInteger(s)&&Number.isInteger(r)&&s>=0&&s<sources.length&&r>=0&&r<ports.length&&(ports[r].type==='sync'?sources[s].wave==='Square':ports[r].type==='out'?sources[s].audio:!sources[s].syncOnly);
- return {version:1,audioCount,lfoCount,oscillators,sources,ports,output,allowed};
-}
-const topology=createTopology();
-const legacyTopology=topology.audioCount===2&&topology.lfoCount===2?topology:createTopology(2,2);
-const topologies=new Map([['2:2',legacyTopology],[topology.audioCount+':'+topology.lfoCount,topology]]);
-function allowedConnection(source,row,audioCount=2,lfoCount=2){
- const key=audioCount+':'+lfoCount;
- let t=topologies.get(key);if(!t){t=createTopology(audioCount,lfoCount);topologies.set(key,t)}
- return t.allowed(source,row);
-}
-function topologyStamp(t=topology){return {version:t.version,audioCount:t.audioCount,lfoCount:t.lfoCount}}
-function patchTopology(p){
- const t=p?.topology;
- if(!t)return legacyTopology;
- if(t.version!==1||!Number.isInteger(t.audioCount)||!Number.isInteger(t.lfoCount))throw Error('Unknown instrument topology');
- const key=t.audioCount+':'+t.lfoCount;let cached=topologies.get(key);if(!cached){cached=createTopology(t.audioCount,t.lfoCount);topologies.set(key,cached)}return cached;
-}
-/** Remap legacy or versioned coordinate data by stable port/source IDs.
- * Missing instruments use caller-provided defaults; no invalid route is revived. */
-function remapPatch(p,target=topology,defaultFrequency=(_n)=>0,defaultSourceEnv=(_n)=>undefined,mapping=null){
- const old=patchTopology(p);
- if(old.audioCount===target.audioCount&&old.lfoCount===target.lfoCount)return p;
- const sourceMap=mapping?.sources??old.sources.map(x=>target.sources.findIndex(y=>y.id===x.id)),portMap=mapping?.ports??old.ports.map(x=>target.ports.findIndex(y=>y.id===x.id));
- const oscMap=target.oscillators.map((x,i)=>mapping?mapping.oscillators.indexOf(i):old.oscillators.findIndex(y=>y.id===x.id));
- const pins=p.pins.flatMap(q=>{const source=sourceMap[q.source],row=portMap[q.row];return target.allowed(source,row)?[{...q,source,row}]:[]});
- const envelopes=(Array.isArray(p.envelopes)?p.envelopes:[]).flatMap(e=>{if(typeof e?.key!=='string')return [];const [s,r]=e.key.split(':').map(Number),source=sourceMap[s],row=portMap[r];return target.allowed(source,row)?[{...e,key:source+':'+row}]:[]});
- return {...p,topology:topologyStamp(target),pins,envelopes,frequency:oscMap.map((i,n)=>i<0?defaultFrequency(n):p.frequency[i]),...(Array.isArray(p.sourceEnvs)?{sourceEnvs:oscMap.map((i,n)=>i<0?defaultSourceEnv(n):p.sourceEnvs[i])}:{})};
-}
-
-/** Explicit map for deleting any oscillator, not just the last. Surviving
- * instruments keep their data and receive consecutive display numbers. */
-function instrumentRemovalMap(from,index){
- const removed=from.oscillators[index];
- if(!removed||removed.audio&&from.audioCount===1)return null;
- const to=createTopology(from.audioCount-Number(removed.audio),from.lfoCount-Number(!removed.audio));
- const oscillators=from.oscillators.map((o,i)=>i===index?-1:i>index?i-1:i);
- const sources=from.sources.map(s=>{
-  const n=oscillators[s.osc];return n<0?-1:to.sources.findIndex(q=>q.osc===n&&q.wave===s.wave);
- });
- const ports=from.ports.map((p,i)=>{
-  if(p.type==='out')return to.output;
-  const n=oscillators[p.osc];return n<0?-1:to.oscillators[n].inputOffset+i-from.oscillators[p.osc].inputOffset;
- });
- return {to,oscillators,sources,ports};
-}
-
-return { createTopology,topology,legacyTopology,allowedConnection,topologyStamp,patchTopology,remapPatch,instrumentRemovalMap };
 })();
 const __synth_module_waveforms=(()=>{
 /** Audio-rate pulse-width/waveshape primitives. Phase is in cycles [0,1). */
@@ -582,49 +381,6 @@ function integrateFeedback(result,phase,positive,edge,highRate,lowRate,mask=0,ba
 
 return { feedbackDuty,feedbackEdge,integrateFeedback };
 })();
-const __synth_module_envelope_shape=(()=>{
-/** Canonical three-level envelope. The old polarity is read only at the
- * compatibility boundary; it is never emitted in a current envelope. */
-function envelopeShape(raw){
- const {negative,...e}=raw;
- if(Number.isFinite(e.startLevel)&&Number.isFinite(e.endLevel))return e;
- const level=Number.isFinite(e.level)?e.level:1;
- return {...e,startLevel:negative?level:0,level:negative?0:level,endLevel:negative?level:0};
-}
-/** Translate legacy exact polarity random templates to matching targets.
- * Unspecified/random polarity becomes independent endpoint randomization. */
-/** @param {Record<string,any>} [raw] */
-function migrateEnvelopeTemplate(raw={}){
- const {negative,...fields}=raw;
- if(!negative)return fields;
- if(negative.percent===100){
-  const level=fields.level??{value:1,percent:0},zero={value:0,percent:100};
-  return negative.value?{...fields,startLevel:{...level},level:zero,endLevel:{...level}}:{...fields,startLevel:zero,endLevel:{...zero}};
- }
- return fields;
-}
-
-return { envelopeShape,migrateEnvelopeTemplate };
-})();
-const __synth_module_envelope_time=(()=>{
-/** One budget for delay + attack + finite release. Hold remains infinite. */
-const MAX_ENVELOPE_SECONDS=20;
-/** @param {any} env @param {number} [max] @param {string[]|null} [changed] */
-function limitEnvelopeDuration(env,max=MAX_ENVELOPE_SECONDS,changed=null){
- const e={...env,sustain:env.sustain===null?null:Math.max(0,Number.isFinite(env.sustain)?env.sustain:0)};const keys=['delay','attack',...(e.sustain===null?[]:['sustain']),...(e.release===null?[]:['release'])];
- for(const key of keys)e[key]=Math.max(0,Number.isFinite(e[key])?e[key]:0);
- const total=keys.reduce((s,k)=>s+e[k],0);
- if(total<=max+1e-9)return e;
- let adjustable=changed?keys.filter(k=>changed.includes(k)):keys;
- let fixed=keys.filter(k=>!adjustable.includes(k)).reduce((s,k)=>s+e[k],0);
- if(fixed>max||!adjustable.length){adjustable=keys;fixed=0;}
- const budget=Math.max(0,max-fixed),sum=adjustable.reduce((s,k)=>s+e[k],0);
- for(const key of adjustable)e[key]=sum>0?Math.floor(e[key]*budget/sum*100+1e-8)/100:0;
- return e;
-}
-
-return { MAX_ENVELOPE_SECONDS,limitEnvelopeDuration };
-})();
 const __synth_module_decimator=(()=>{
 /** Independent stereo dry/wet downsampling; one FIR per signal. The
  * Blackman-windowed low-pass is evaluated only once per device frame.
@@ -678,13 +434,9 @@ return { Decimator };
 const { captureDSPState }=__synth_module_diagnostic_state;
 const { DiagnosticStream }=__synth_module_diagnostic_stream;
 const { Reverb }=__synth_module_reverb;
-const { frameAtBeat, stepAtBeat, positionAtFrame }=__synth_module_transport;
 const { ShuffleBag }=__synth_module_random;
-const { topology, createTopology }=__synth_module_topology_v103;
 const { wrap, triangle, pulseDuty, renderWaveforms }=__synth_module_waveforms;
 const { feedbackDuty, feedbackEdge, integrateFeedback }=__synth_module_feedback;
-const { envelopeShape }=__synth_module_envelope_shape;
-const { limitEnvelopeDuration }=__synth_module_envelope_time;
 const { Decimator }=__synth_module_decimator;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 // Unity gain keeps the existing signal path. A boosted step uses a
@@ -712,7 +464,7 @@ function correctSample(next,c,w){
  return next+(c>=0?1-next:1+next)*c*w;
 }
 function envelopeSpec(raw=defaultEnvelope,amplitude=false,rate=sampleRate){
- const shape=envelopeShape(raw),maxLevel=amplitude?1:Number.MAX_VALUE;
+ const shape=raw,maxLevel=amplitude?1:Number.MAX_VALUE;
  const e=limitEnvelopeDuration({delay:Math.max(0,shape.delay??0),attack:Math.max(0,shape.attack),startLevel:clamp(shape.startLevel,0,maxLevel),level:clamp(shape.level,0,maxLevel),endLevel:clamp(shape.endLevel,0,maxLevel),sustain:shape.sustain===null?null:Math.max(0,shape.sustain??0),release:shape.release,enabled:shape.enabled!==false});
  const a=Math.round(e.attack*rate),d=Math.round(e.delay*rate),s=e.sustain===null?Infinity:Math.round(e.sustain*rate);
  let r=e.release===null?Infinity:Math.round(Math.max(0,e.release)*rate);
@@ -771,7 +523,7 @@ class PatchEngine extends AudioWorkletProcessor {
   this.feedbackTrace=null;this.feedbackTerms=new Float64Array(2);this.feedbackWaveMask=new Uint8Array(t.audioCount);this.feedbackTrailing=new Float64Array(t.audioCount*3);this.feedbackReconstructionValid=new Uint8Array(t.audioCount);this.feedbackResult={phase:0,positive:true,advance:0,square:1};
   this.syncWrapMask=0;this.nextSyncWrapMask=0;this.hardSyncEvent=false;
   this.lastSync=new Float64Array(t.audioCount);this.step=new Float64Array(t.audioCount);this.syncCounts=new Uint32Array(t.audioCount);this.rateLimited=new Uint8Array(t.audioCount);
-  this.pwmDepth=config.modulation.pwmDepth??config.modulation.phaseDepth??.5;this.pwmMinDuty=config.modulation.pwmMinDuty??0;this.pwmSquareSlew=1/(this.dspRate*(config.modulation.pwmSquareSlewSeconds??.0005));this.frequency=new Float64Array(config.frequencies);
+  this.pwmDepth=config.modulation.pwmDepth;this.pwmMinDuty=config.modulation.pwmMinDuty??0;this.pwmSquareSlew=1/(this.dspRate*(config.modulation.pwmSquareSlewSeconds??.0005));this.frequency=new Float64Array(config.frequencies);
   this.frequencyTarget=new Float64Array(config.frequencies);
   // A global performance multiplier, independent of patch storage and note transpose.
   this.centerScale=this.centerScaleTarget=Number.isFinite(config.centerScale)&&config.centerScale>0?config.centerScale:1;
@@ -803,13 +555,12 @@ class PatchEngine extends AudioWorkletProcessor {
   this.sequenceFrequencyEdits=new Map();this.sequencePatchEdits=new Map();this.sentNotePatches=new WeakSet();this.sequenceVoice=null;this.sequenceCurrentPatch=null;this.sequenceSoundingIndex=-1;
   this.sequenceMuted=false;this.sequenceHeldPatch=null;this.sequenceRunning=false;this.sequencePaused=false;this.sequenceResumePending=false;this.pauseRemaining=0;this.sequenceId=0;this.sequenceIndex=-1;this.sequenceRatio=1;this.sequenceNotePitch=0;this.sequenceRandomOffset=0;
   this.renderGaps=0;this.renderGapFrames=0;this.renderedFrames=0;this.nextBeatFrame=0;this.nextBeatSample=0;this.beatNumber=0;this.sequencePeriod=0;this.transportDirty=false;this.transportSegment=null;this.lastContextEnd=null;this.sequenceStartPending=false;
-  // Boolean true is the legacy full capture mode; light records only
+  // Light records only
   // command/gap/checkpoint events plus the independent destination probe.
-  this.diagnosticEnabled=config.diagnosticCapture===true||config.diagnosticCapture==='heavy'||config.diagnosticCapture==='light';
-  const diagnosticHeavy=config.diagnosticCapture===true||config.diagnosticCapture==='heavy';
-  this.diagnosticContinuous=config.diagnosticCapture===true;
+  this.diagnosticEnabled=config.diagnosticCapture==='heavy'||config.diagnosticCapture==='light';
+  const diagnosticHeavy=config.diagnosticCapture==='heavy';
   this.diagnosticNextWindow=sampleRate/8;this.diagnosticTapsActive=false;
-  const internalChunk=this.diagnosticContinuous?null:32*this.factor, busChunk=this.diagnosticContinuous?null:32;
+  const internalChunk=32*this.factor, busChunk=32;
   this.diagnosticInternal=diagnosticHeavy?new DiagnosticStream(this.port,'internal',this.dspRate,[...t.sources.map(x=>x.id),'mixer.dry.L','mixer.dry.R','mixer.wet-source.L','mixer.wet-source.R','mixer.sum.L','mixer.sum.R','mixer.unenveloped-sum.L','mixer.unenveloped-sum.R','master.envelope','source.fade','master.volume','step.volume','reverb.independence','step.softClip'],64,internalChunk):null;
   this.diagnosticBuses=diagnosticHeavy?new DiagnosticStream(this.port,'buses',sampleRate,['decimated.dry.L','decimated.dry.R','decimated.wet-source.L','decimated.wet-source.R','gated.dry.L','gated.dry.R','reverb.send.L','reverb.send.R','reverb.return.L','reverb.return.R','synth.out.L','synth.out.R','reverb.raw-return.L','reverb.raw-return.R','wet.mix','mute.gate','transition.weight','source.running','reverb.active.L','reverb.active.R'],64,busChunk):null;
   this.diagnosticControls=diagnosticHeavy?new DiagnosticStream(this.port,'controls',this.dspRate,t.oscillators.filter(o=>o.audio).flatMap(o=>CONTROL_FIELDS.map(f=>o.id+'.'+f)),64,internalChunk):null;
@@ -1450,7 +1201,7 @@ class PatchEngine extends AudioWorkletProcessor {
   const schema=channels.join('|');this.diagnosticRoutes=rows;
   if(schema===this.diagnosticRouteSchema)return;
   this.diagnosticRouteRecorder?.flush();this.diagnosticRouteSchema=schema;
-  this.diagnosticRouteRecorder=channels.length?new DiagnosticStream(this.port,'routes-'+(++this.diagnosticRouteEpoch),this.dspRate,channels,64,this.diagnosticContinuous?null:32*this.factor):null;
+  this.diagnosticRouteRecorder=channels.length?new DiagnosticStream(this.port,'routes-'+(++this.diagnosticRouteEpoch),this.dspRate,channels,64,32*this.factor):null;
  }
  // A square control is an edge, not a smooth control voltage. A pair of
  // cheap RC-like stages soften its abrupt width jumps. Their time constant
@@ -1697,10 +1448,10 @@ class PatchEngine extends AudioWorkletProcessor {
   // windows per half second, reducing peak work in a single render quantum.
   // Every other frame remains recoverable by replay against observed PCM.
   const checkpointDue=this.diagnosticCheckpointPending||contextStart>=this.diagnosticNextCheckpoint;
-  const captureWindow=!!this.diagnosticInternal&&(this.diagnosticContinuous||(!checkpointDue&&contextStart>=this.diagnosticNextWindow));
-  const captureFrames=captureWindow?(this.diagnosticContinuous?out.length:Math.min(32,out.length)):0;
+  const captureWindow=!!this.diagnosticInternal&&(!checkpointDue&&contextStart>=this.diagnosticNextWindow);
+  const captureFrames=captureWindow?Math.min(32,out.length):0;
   this.diagnosticTapsActive=captureWindow;
-  if(captureWindow&&!this.diagnosticContinuous){
+  if(captureWindow){
    this.diagnosticNextWindow=contextStart+Math.round(sampleRate/8);
    this.port.postMessage({type:'diagnostic-tap-window',startFrame:contextStart,frames:captureFrames,internalFactor:this.factor});
   }
@@ -1850,7 +1601,7 @@ class PatchEngine extends AudioWorkletProcessor {
     const renderFrequency=Array.from(this.step,v=>v*this.dspRate),limited=Array.from(this.rateLimited).flatMap((v,i)=>v?[i]:[]);
     const sync=[];for(let n=0;n<this.topology.audioCount;n++)if(this.routes[this.topology.oscillators[n].inputOffset+3].some(p=>p.connected&&p.target>0))sync.push({osc:n,hz:this.syncCounts[n]*sampleRate/this.meterFrames});
     const outputEnvelopes=this.routes[this.topology.output].filter(p=>p.connected).map(p=>({key:p.source+':'+p.row,value:p.ampControl.value}));
-    this.port.postMessage({type:'matrix-signal',id:this.sourceId,engineRevision:117,wet:this.wet,wetTarget:this.wetTarget,reverbActive:this.buses.some(b=>b.reverb.active),reverbFrames:this.buses.reduce((sum,b)=>sum+b.reverbFrames,0),renderGaps:this.renderGaps,renderGapFrames:this.renderGapFrames,dspRate:this.dspRate,channels,pwm,sync,masterEnvelope:this.masterControl.value,outputEnvelopes,frequency:Array.from(this.frequencyTarget),renderFrequency,limited,peak:Math.max(...channels.map(c=>c.peak)),span:Math.max(...channels.map(c=>c.span)),frame:contextStart+out.length});
+    this.port.postMessage({type:'matrix-signal',id:this.sourceId,engineRevision:118,wet:this.wet,wetTarget:this.wetTarget,reverbActive:this.buses.some(b=>b.reverb.active),reverbFrames:this.buses.reduce((sum,b)=>sum+b.reverbFrames,0),renderGaps:this.renderGaps,renderGapFrames:this.renderGapFrames,dspRate:this.dspRate,channels,pwm,sync,masterEnvelope:this.masterControl.value,outputEnvelopes,frequency:Array.from(this.frequencyTarget),renderFrequency,limited,peak:Math.max(...channels.map(c=>c.peak)),span:Math.max(...channels.map(c=>c.span)),frame:contextStart+out.length});
     this.resetMeter();
    }
   }
@@ -1859,7 +1610,7 @@ class PatchEngine extends AudioWorkletProcessor {
    this.startupReadyFrames+=out.length;
    if(this.startupReadyFrames>=sampleRate*.75){
     this.startupReadyPending=false;
-    this.port.postMessage({type:'startup-ready',engineRevision:117,frame:contextStart+out.length,stableFrames:this.startupReadyFrames});
+    this.port.postMessage({type:'startup-ready',engineRevision:118,frame:contextStart+out.length,stableFrames:this.startupReadyFrames});
    }
   }
   this.lastContextEnd=contextStart+out.length;
@@ -1875,7 +1626,7 @@ class PatchEngine extends AudioWorkletProcessor {
    }
   }
   if(ci){
-   if(!this.diagnosticContinuous){ci.flush();cb.flush();cc.flush();this.diagnosticRouteRecorder?.flush();}
+   ci.flush();cb.flush();cc.flush();this.diagnosticRouteRecorder?.flush();
    this.diagnosticTiming.push([contextStart,captureFrames,timingStart===null?null:performance.now()-timingStart,Number(this.running)]);
    if(this.diagnosticTiming.length>=64)this.flushDiagnosticTiming();
   }

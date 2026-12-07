@@ -22,21 +22,15 @@ export function createTopology(audioCount=2,lfoCount=2){
  return {version:1,audioCount,lfoCount,oscillators,sources,ports,output,allowed};
 }
 export const topology=createTopology();
-export const legacyTopology=topology.audioCount===2&&topology.lfoCount===2?topology:createTopology(2,2);
-const topologies=new Map([['2:2',legacyTopology],[topology.audioCount+':'+topology.lfoCount,topology]]);
-export function allowedConnection(source,row,audioCount=2,lfoCount=2){
- const key=audioCount+':'+lfoCount;
- let t=topologies.get(key);if(!t){t=createTopology(audioCount,lfoCount);topologies.set(key,t)}
- return t.allowed(source,row);
-}
+const topologies=new Map([[topology.audioCount+':'+topology.lfoCount,topology]]);
 export function topologyStamp(t=topology){return {version:t.version,audioCount:t.audioCount,lfoCount:t.lfoCount}}
 export function patchTopology(p){
  const t=p?.topology;
- if(!t)return legacyTopology;
+ if(!t)throw Error('Missing instrument topology');
  if(t.version!==1||!Number.isInteger(t.audioCount)||!Number.isInteger(t.lfoCount))throw Error('Unknown instrument topology');
  const key=t.audioCount+':'+t.lfoCount;let cached=topologies.get(key);if(!cached){cached=createTopology(t.audioCount,t.lfoCount);topologies.set(key,cached)}return cached;
 }
-/** Remap legacy or versioned coordinate data by stable port/source IDs.
+/** Remap coordinate data by stable port/source IDs.
  * Missing instruments use caller-provided defaults; no invalid route is revived. */
 export function remapPatch(p,target=topology,defaultFrequency=(_n)=>0,defaultSourceEnv=(_n)=>undefined,mapping=null){
  const old=patchTopology(p);
@@ -45,7 +39,7 @@ export function remapPatch(p,target=topology,defaultFrequency=(_n)=>0,defaultSou
  const oscMap=target.oscillators.map((x,i)=>mapping?mapping.oscillators.indexOf(i):old.oscillators.findIndex(y=>y.id===x.id));
  const pins=p.pins.flatMap(q=>{const source=sourceMap[q.source],row=portMap[q.row];return target.allowed(source,row)?[{...q,source,row}]:[]});
  const envelopes=(Array.isArray(p.envelopes)?p.envelopes:[]).flatMap(e=>{if(typeof e?.key!=='string')return [];const [s,r]=e.key.split(':').map(Number),source=sourceMap[s],row=portMap[r];return target.allowed(source,row)?[{...e,key:source+':'+row}]:[]});
- return {...p,topology:topologyStamp(target),pins,envelopes,frequency:oscMap.map((i,n)=>i<0?defaultFrequency(n):p.frequency[i]),...(Array.isArray(p.sourceEnvs)?{sourceEnvs:oscMap.map((i,n)=>i<0?defaultSourceEnv(n):p.sourceEnvs[i])}:{})};
+ return {...p,topology:topologyStamp(target),pins,envelopes,frequency:oscMap.map((i,n)=>i<0?defaultFrequency(n):p.frequency[i]),sourceEnvs:oscMap.map((i,n)=>i<0?defaultSourceEnv(n):p.sourceEnvs[i])};
 }
 
 /** Explicit map for deleting any oscillator, not just the last. Surviving

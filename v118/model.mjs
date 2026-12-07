@@ -1,13 +1,11 @@
-// @ts-ignore Browser version query imports the same typed module.
-import { readPerformanceData } from './sequence-performance.mjs?v=109';
+import { readPerformanceData } from './sequence-performance.mjs';
+import { snapSpinner } from './ui-components.mjs';
 import { createTopology, patchTopology } from './topology-v103.mjs';
-// @ts-ignore Browser version query imports the same typed module.
-import { limitEnvelopeDuration } from './envelope-time.mjs?v=117';
-import { migrateEnvelopeTemplate } from './envelope-shape.mjs';
+import { limitEnvelopeDuration } from './envelope-time.mjs';
 /** Pure synth data and configuration. No DOM, browser storage or audio context. */
 /** @typedef {{min:number,max:number,default:number,step:number}} RangeConfig */
 /** @typedef {'amp'|'freq'|'master'} EnvelopeKind */
-/** @typedef {{delay?:number,attack:number,level:number,startLevel?:number,endLevel?:number,release:number|null,negative?:boolean,enabled?:boolean}} Envelope */
+/** @typedef {{delay:number,attack:number,level:number,startLevel:number,endLevel:number,sustain:number|null,release:number|null,enabled?:boolean}} Envelope */
 /** @typedef {{source:number,row:number,gain:number,ampEnv?:Envelope}} Pin */
 /** @typedef {{name:string,frequency:number[],pins:Pin[],envelopes?:{key:string,ampEnv:Envelope}[],sourceEnvs?:Envelope[],masterEnv?:Envelope,volume:number,wet:number,decay:number}} Patch */
 /** @typedef {{pitch:number,patch:string,fixedPatch?:string,randomGroup?:string[],randomPitch?:boolean,volume?:number,softClip?:boolean}} SequenceStep */
@@ -22,7 +20,7 @@ export const pinKey=(source,row)=>source+':'+row;
 export const allowedPin=(source,row)=>topology.allowed(source,row);
 export const frequencyKeys=topology.oscillators.map(o=>o.id);
 export const names=topology.oscillators.map(o=>o.name);
-/** Mutable editor topology; legacy and DSP topology descriptors stay immutable. */
+/** Mutable editor topology; DSP topology descriptors stay immutable. */
 export function configureModelTopology(audioCount,lfoCount,config){
  const next=createTopology(audioCount,lfoCount);
  sources.splice(0,sources.length,...next.sources);
@@ -52,35 +50,25 @@ export function parseIni(text){
   result[section][key]=Number(value);
  }
  for(const o of topology.oscillators)result[o.id]??=result[o.audio?'osc1':'lfo1'];
- // Old custom INI files use the same percent range for all three levels.
- for(const kind of allEnvelopeKinds)for(const suffix of ['StartLevel','EndLevel'])result[kind+suffix]??={...result[kind+'Level'],default:0};
- result.centerFrequencyScale??={default:100,min:1,max:200,step:1};
  for(const key of ['centerFrequencyScale',...frequencyKeys,...allEnvelopeKinds.flatMap(k=>[k+'StartLevel',k+'EndLevel',k+'Sustain']),'pinVolume','pinPan','freqEnvelopeOctave','freqEnvelopeScale','outputVolume','reverbMix','reverbTail','envelopeTime','ampDelay','ampAttack','ampLevel','ampRelease','freqDelay','freqAttack','freqLevel','freqRelease','masterDelay','masterAttack','masterLevel','masterRelease','sequenceTempo','sequencePitch','sequenceMasterPitch','sequenceStepVolume','duplicateCount']){
   const c=result[key];
   if(!c||!['min','max','default','step'].every(x=>Number.isFinite(c[x]))||c.min>c.default||c.default>c.max||c.step<=0)throw Error('Invalid slider: '+key);
  }
  if(result.centerFrequencyScale.min<=0)throw Error('Center scale must be positive');
- result.dsp??={oversampling:2};result.dsp.oversampling??=2;
- if(![1,2,4,8].includes(result.dsp.oversampling))throw Error('Invalid DSP oversampling setting');
- // Accept older custom config.ini files, but interpret the old phase depth
- // as a width-modulation depth under the new routing semantics.
- if(result.modulation){result.modulation.pwmDepth??=result.modulation.phaseDepth;result.modulation.pwmMinDuty??=0;result.modulation.pwmSquareSlewSeconds??=.0005;}
+ if(![1,2,4,8].includes(result.dsp?.oversampling))throw Error('Invalid DSP oversampling setting');
  for(const key of ['frequencyDepth','pwmDepth','pwmMinDuty','pwmSquareSlewSeconds','amplitudeDepth','syncThreshold'])if(!Number.isFinite(result.modulation?.[key]))throw Error('Missing modulation setting: '+key);
  if(result.modulation.pwmDepth<0||result.modulation.pwmMinDuty<0||result.modulation.pwmMinDuty>=.5||result.modulation.pwmSquareSlewSeconds<0)throw Error('Invalid PWM setting');
  const r=result.random,total=sources.reduce((n,_,s)=>n+(sources[s].syncOnly?0:dests.filter((_,r)=>allowedPin(s,r)).length),0);
  const q=result.sequencer;
  if(!q||!Number.isInteger(q.steps)||q.steps<1||q.steps>32||result.sequenceTempo.min<=0)throw Error('Invalid sequencer configuration');
- if(!r||!Number.isInteger(r.minPins)||!Number.isInteger(r.maxPins)||r.minPins<1||r.maxPins>total||r.minPins>r.maxPins)throw Error('Invalid random patch size');
- // Old one-pin configurations need a two-pin input/output pair.
- r.minPins=Math.max(2,r.minPins);r.maxPins=Math.max(2,r.maxPins);
- r.audioFrequencyLog??=1;
+ if(!r||!Number.isInteger(r.minPins)||!Number.isInteger(r.maxPins)||r.minPins<2||r.maxPins>total||r.minPins>r.maxPins)throw Error('Invalid random patch size');
  if(![0,1].includes(r.audioFrequencyLog))throw Error('Invalid audio frequency distribution');
  for(const key of ['envelopeExtremeChance','envelopeEnabledChance'])if(!Number.isFinite(r[key])||r[key]<0||r[key]>1)throw Error('Invalid random envelope setting: '+key);
  return result;
 }
 /** @param {any} e @returns {e is Envelope} */
 export function validEnvelope(e){
- return e&&(e.delay===undefined||Number.isFinite(e.delay))&&Number.isFinite(e.attack)&&(e.sustain===undefined||e.sustain===null||Number.isFinite(e.sustain))&&Number.isFinite(e.level)&&(e.release===null||Number.isFinite(e.release))&&(Number.isFinite(e.startLevel)&&Number.isFinite(e.endLevel)||typeof e.negative==='boolean');
+ return e&&(e.delay===undefined||Number.isFinite(e.delay))&&Number.isFinite(e.attack)&&(e.sustain===undefined||e.sustain===null||Number.isFinite(e.sustain))&&Number.isFinite(e.level)&&(e.release===null||Number.isFinite(e.release))&&Number.isFinite(e.startLevel)&&Number.isFinite(e.endLevel);
 }
 /** @param {number} v @param {RangeConfig} c */
 export function releaseTime(v,c){return Number(v)>=c.max-1e-9?null:v}
@@ -120,8 +108,8 @@ export function randomTick(c,nonzero=false,rng=Math.random){
 export function validPreset(p){
  let t;try{t=patchTopology(p)}catch{return false}
  return p&&typeof p.name==='string'&&p.name.length>0&&p.name.length<=80&&
-  Array.isArray(p.frequency)&&p.frequency.length===t.oscillators.length&&p.frequency.every(Number.isFinite)&&
-  Array.isArray(p.pins)&&p.pins.every(q=>q&&Number.isInteger(q.source)&&q.source>=0&&q.source<t.sources.length&&Number.isInteger(q.row)&&q.row>=0&&q.row<t.ports.length&&Number.isFinite(q.gain))&&
+  Array.isArray(p.sourceEnvs)&&p.sourceEnvs.length===t.oscillators.length&&p.sourceEnvs.every(validEnvelope)&&validEnvelope(p.masterEnv)&&Array.isArray(p.frequency)&&p.frequency.length===t.oscillators.length&&p.frequency.every(Number.isFinite)&&
+  Array.isArray(p.pins)&&p.pins.every(q=>q&&Number.isInteger(q.source)&&q.source>=0&&q.source<t.sources.length&&Number.isInteger(q.row)&&q.row>=0&&q.row<t.ports.length&&Number.isFinite(q.gain)&&validEnvelope(q.ampEnv))&&
   [p.volume,p.wet,p.decay].every(Number.isFinite);
 }
 export const exchangeFormat='patch-matrix-synth';
@@ -133,8 +121,6 @@ export function validSequenceItem(item){
   (!a.currentPatch||validPreset(a.currentPatch))&&(!a.voiceDrafts||typeof a.voiceDrafts==='object'&&Object.values(a.voiceDrafts).every(validPreset));
 }
 export function decodeBundle(data,kind){
- // Earlier versions exported plain JSON arrays named patches.txt.
- if(kind==='patches'&&Array.isArray(data))data={format:exchangeFormat,version:1,kind:'patches',scope:data.length===1?'current':'all',patches:data};
  if(!data||data.format!==exchangeFormat||data.version!==1||data.kind!==kind||
   !['all','current'].includes(data.scope)||!Array.isArray(data.patches)||!data.patches.every(validPreset)||
   new Set(data.patches.map(p=>p.name)).size!==data.patches.length)throw Error('Not a supported '+kind+' export.');
@@ -142,18 +128,8 @@ export function decodeBundle(data,kind){
  if(data.scope==='current'&&(kind==='patches'?data.patches.length:data.sequences.length)!==1)throw Error('A current export must contain one item.');
  return data;
 }
-export function sameExchangeItem(a,b){return JSON.stringify(a)===JSON.stringify(b);}
-/** @param {string} name @param {{name:string}[]} items */
-export function uniqueExchangeName(name,items){
- if(!items.some(x=>x.name===name))return name;
- for(let n=2;;n++){const suffix=' ('+n+')',candidate=name.slice(0,80-suffix.length)+suffix;if(!items.some(x=>x.name===candidate))return candidate;}
-}
 /** @param {number} v @param {RangeConfig} c */
-export function configuredValue(v,c){
- const x=Math.max(c.min,Math.min(c.max,v));
- const tick=Math.min(Math.floor((c.max-c.min)/c.step+1e-9),Math.max(0,Math.round((x-c.min)/c.step)));
- return Number((c.min+tick*c.step).toPrecision(12));
-}
+export function configuredValue(v,c){return snapSpinner(v,c.min,c.max,c.step);}
 
 /** Independent full-range draws: audio is uniform by octave, LFO by Hz.
  * This avoids concentrating most audible oscillators at ultrasonic centers. */
@@ -186,12 +162,11 @@ export function distributedEnvelopeField(c,rule,field,extreme,rng=Math.random){
  const distance=1+Math.min((goLeft?left:right)-1,Math.floor(Math.pow(rng(),1+4*p)*(goLeft?left:right)));
  return Number((c.min+(center+(goLeft?-distance:distance))*c.step).toPrecision(12));
 }
-/** @param {Record<string,any>} config @param {EnvelopeKind} kind @param {()=>number} rng @param {Partial<Record<"delay"|"startLevel"|"attack"|"level"|"release"|"endLevel",DistributionField>> & {negative?:{value:boolean,percent:number}}} [template] */
+/** @param {Record<string,any>} config @param {EnvelopeKind} kind @param {()=>number} rng @param {Partial<Record<"delay"|"startLevel"|"attack"|"level"|"release"|"endLevel"|"sustain",DistributionField>>} [template] */
 export function generateEnvelope(config,kind,rng=Math.random,template={}){
  /** @type {any} */
  const result={};
- template=migrateEnvelopeTemplate(template);
- for(const field of envelopeFields){
+  for(const field of envelopeFields){
   const c=config[kind+field[0].toUpperCase()+field.slice(1)];
   if(kind==='freq'&&envelopeLevelFields.includes(field)&&template[field]?.percent>0){
    const oct=config.freqEnvelopeOctave,rule=template[field],value=rule.value===0?oct.min:Math.log2(rule.value);

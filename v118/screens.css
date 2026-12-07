@@ -180,7 +180,10 @@ synth-envelope .env-start{fill:var(--accent)}
 synth-envelope .env-end{fill:#80a8c8}
 synth-envelope[data-disabled]{opacity:.5;pointer-events:none}
 .env-axis-label{display:flex;justify-content:space-between;font-size:.65rem;color:var(--muted);margin:-2px 3px 2px}
-.env-values{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px}
+.env-values{display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
+.env-time-row,.env-level-row{display:grid;gap:3px;min-width:0}
+.env-time-row{grid-template-columns:repeat(4,minmax(0,1fr))}
+.env-level-row{grid-template-columns:repeat(3,minmax(0,1fr))}
 .env-value{display:flex;align-items:center;flex-direction:column;gap:3px;font-size:.7rem;min-width:0;text-align:center}
 .env-value span{color:var(--muted)}
 .env-value output{font-weight:750;font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere}
@@ -267,8 +270,6 @@ synth-envelope .env-held-end{opacity:.7}
  .matrix-control-content .editors{gap:3px}
 }
 
-synth-envelope .env-center-label{font-size:10px;fill:var(--muted)}
-synth-envelope .env-center-label[hidden]{display:none}
 
 
 /* Toolbars are single rows, even when the viewport is narrower than the
@@ -466,5 +467,20 @@ synth-envelope[data-no-vertical-drag] .env-drag-line,synth-envelope[data-disable
 /* Stereo and envelope profile controls. */
 .matrix-control-content .envelope-grid{gap:18px!important}.env-profile{display:flex;gap:4px;align-items:center;margin:5px 0}.env-profile select{min-width:0;flex:1}.env-profile select,.env-profile button{background:var(--well);color:var(--text);border:1px solid var(--line);border-radius:5px;font:inherit;font-size:.72rem;padding:4px}.scope-freeze{min-width:76px}.scope-freeze[aria-pressed=true]{background:var(--pin);color:#15191c}
 
-/* Two compact control rows and logarithmic viewport. */
-.env-values{display:flex;flex-direction:column;gap:5px}.env-time-row,.env-level-row{display:grid;gap:3px}.env-time-row{grid-template-columns:repeat(4,minmax(0,1fr))}.env-level-row{grid-template-columns:repeat(3,minmax(0,1fr))}.env-value output[role=spinbutton]{cursor:ns-resize;touch-action:none;border:1px solid var(--line);border-radius:4px;padding:3px;min-width:28px}.freq-graph-row{display:flex;align-items:center;gap:4px}.freq-graph-row synth-envelope{flex:1;min-width:0}#freq-scale{background:var(--well);color:var(--text);border:1px solid var(--line);border-radius:5px;font:inherit;font-size:.72rem;padding:4px;cursor:ns-resize;touch-action:none;max-width:54px}.env-octaves{font-size:10px;fill:var(--muted);pointer-events:none}.env-octave-grid{stroke:var(--muted);stroke-width:.45;opacity:.5;fill:none}.env-viewport-drag{stroke:transparent;stroke-width:18;cursor:ns-resize;touch-action:none}.env-sustain{fill:var(--pin)}.env-infinite{fill:var(--muted);cursor:pointer!important}.env-infinite.active{fill:var(--pin)}.env-infinite-label{fill:var(--text);font-size:9px;pointer-events:none}
+/* Numeric envelope controls and a logarithmic plotting viewport. */
+.env-value output[role=spinbutton],#freq-scale{cursor:ns-resize;touch-action:none;user-select:none;border:1px solid var(--line);border-radius:4px;padding:3px;min-width:28px;background:var(--well);color:var(--text);text-align:center;font-variant-numeric:tabular-nums}
+.freq-graph-row{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:5px}
+.freq-scale-control{display:grid;justify-items:center;gap:2px;font-size:.68rem;color:var(--muted)}
+#freq-scale{font-weight:750;display:block;min-width:32px}
+.env-octaves{font-size:12px;fill:var(--text);pointer-events:none}
+.env-octave-grid{stroke:var(--muted);stroke-width:.6;opacity:.6;fill:none}
+.env-viewport-drag{stroke:transparent;stroke-width:18;cursor:ns-resize;touch-action:none}
+.env-sustain{fill:var(--pin)}
+#pin-pan-control{display:grid;grid-template-columns:minmax(84px,auto) minmax(0,1fr);align-items:center;gap:3px 8px;margin:0;padding:4px 6px;background:var(--panel);border:1px solid var(--line);border-radius:6px}
+#pin-pan-control label{display:flex;flex-direction:column;margin:0;font-size:.72rem;gap:2px}
+#pin-pan-control input{margin:0;height:25px;min-width:0;width:100%}
+#pin-pan-control .bounds{grid-column:2;display:flex;margin:0;font-size:.6rem}
+.matrix-palette .matrix-control-frame{max-height:100%;overflow-y:auto;overscroll-behavior:contain}
+
+/* Keep octave marks legible even on shallow displays; the control pane scrolls. */
+.matrix-control-content #freq-graph svg{height:clamp(108px,16dvh,150px)!important}
