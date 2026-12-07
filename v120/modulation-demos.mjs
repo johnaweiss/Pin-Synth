@@ -1,3 +1,4 @@
+import {exportHeader} from './model.mjs';
 import {createTopology, topologyStamp} from './topology-v103.mjs';
 /** Three isolated 1 Hz LFO demos, then four audio-rate demos.
  * Names of the seven retained patches are stable for overwrite imports.
@@ -22,7 +23,7 @@ export function modulationDemoBundle(){
     sourceEnvs:[{...(sync?sweep:bypass)},{...(isLFO||sync?bypass:sweep)}],masterEnv:{...duration},volume:1,wet:0,decay:.05});
   }
  }
- return {format:'patch-matrix-synth',version:1,kind:'patches',scope:'all',patches};
+ return {...exportHeader('patches'),patches};
 }
 
 /** One beat per demo: 20 seconds of sound plus 0.48 seconds of silence.
@@ -32,6 +33,6 @@ export function modulationDemoSequenceBundle(){
  const sequence={performanceData:{tempo:2.93,masterPitch:0,mode:'forward',playMode:'once',reverbUnlocked:true,wet:0,decay:.05},
   steps:patches.map(p=>({patch:'saved:'+p.name,pitch:0})),
   voiceDrafts:{},currentPatch:patches[0]};
- return {format:'patch-matrix-synth',version:1,kind:'sequences',scope:'current',patches,
+ return {...exportHeader('sequences','current'),patches,
   sequences:[{name:'Modulation demos — 7 × 20 seconds',sequence}]};
 }

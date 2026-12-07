@@ -1,22 +1,23 @@
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
-import {bindNumberSpinner} from '../v119/ui-components.mjs';
-import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope} from '../v119/model.mjs';
-import {limitEnvelopeDuration} from '../v119/envelope-time.mjs';
-import {envelopeGeometry} from '../v119/envelope-graph.mjs';
-import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v119/modulation-demos.mjs';
-import {createTopology,topologyStamp} from '../v119/topology-v103.mjs';
-import {DiagnosticSession} from '../v119/diagnostic-archive.mjs';
+import {bindNumberSpinner} from '../v120/ui-components.mjs';
+import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader} from '../v120/model.mjs';
+import {clampEnvelopeTimes,envelopeDuration} from '../v120/envelope-time.mjs';
+import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels} from '../v120/envelope-graph.mjs';
+import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v120/modulation-demos.mjs';
+import {createTopology,topologyStamp} from '../v120/topology-v103.mjs';
+import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v120/envelope-profiles.mjs';
+import {DiagnosticSession} from '../v120/diagnostic-archive.mjs';
 import {inflateRawSync} from 'node:zlib';
 
-const config=parseIni(readFileSync(new URL('../v119/config-v119.ini',import.meta.url),'utf8'));
+const config=parseIni(readFileSync(new URL('../v120/config-v120.ini',import.meta.url),'utf8'));
 const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:0,level:1,release:1,endLevel:0,enabled:true};
 let checks=0;
 function check(condition,label){assert.ok(condition,label);checks++;console.log('PASS',label);}
 
 // Import the actual editor's functions without booting its browser UI. This adapter
 // is test-only; production has no test hooks or extra call path.
-const appURL=new URL('../v119/app.mjs',import.meta.url);
+const appURL=new URL('../v120/app.mjs',import.meta.url);
 const appText=readFileSync(appURL,'utf8');
 const appAdapter=appText.replace(/from\s+(['"])(\.\/[^'"]+)\1/g,(_m,q,p)=>'from '+q+new URL(p,appURL).href+q).replace(/\bboot\(\);\s*$/,`
 export function setTestState(c,kind,all,capped){
@@ -58,11 +59,11 @@ for(const kind of ['amp','freq']){
  drag(el,-80);
  const up=read(),actual=app.testActual(kind,'attack');
  binding.refresh();
- check(up>0&&actual.includes(0)&&actual.includes(up)&&Number(el.attributes.get('aria-valuenow'))===up,kind+' All attack displays and reads same command with unequal time caps');
+ check(up>0&&actual.every(v=>v===up)&&Number(el.attributes.get('aria-valuenow'))===up,kind+' Global attack updates all envelopes without shortening other stages');
  drag(el,55,20);const down=read();
- check(down<up&&down>0,kind+' All attack decreases from displayed value');
+ check(down<up&&down>0,kind+' Global attack decreases from displayed value');
  drag(el,-40,20);
- check(read()>down,kind+' All attack increases from last displayed value instead of jumping to default');
+ check(read()>down,kind+' Global attack increases from last displayed value instead of jumping to default');
  binding.stop();
 }
 {
@@ -91,22 +92,36 @@ for(const field of ['delay','sustain','startLevel','endLevel']){
 const missingTopology=structuredClone(demo.patches[0]);delete missingTopology.topology;check(!validPreset(missingTopology),'reject missing topology');
 const oldSeq=structuredClone(sequence.sequences[0]);Object.assign(oldSeq.sequence,oldSeq.sequence.performanceData);delete oldSeq.sequence.performanceData;check(!validSequenceItem(oldSeq),'reject old flat sequence schema');
 check(validEnvelope(env),'canonical envelope accepted');
-const capped=limitEnvelopeDuration({...env,delay:2,attack:18,sustain:1,release:1},20,['attack']);
-check(capped.attack===16,'finite time budget limits changed stage only');
+const capped=clampEnvelopeTimes({...env,delay:60,attack:65,sustain:60,release:60},60);
+check(capped.attack===60&&capped.delay===60&&capped.sustain===60&&capped.release===60&&envelopeDuration(capped)===240,'four independent 60-second legs reach 240 seconds');
+check(!validEnvelope({...env,sustain:null})&&validEnvelope({...env,release:null}),'sustain must be finite, release may be infinite');
+check(envelopeGeometry({...env,delay:20,attack:20,sustain:20,release:20}).actual===80,'80 second graph total');
+check(envelopeGeometry(capped).actual===240,'240 second graph total');
+check(envelopeGeometry({...env,release:null}).actual===Infinity,'infinite release graph total');
+const shift=shiftFrequencyEnvelope({...env,startLevel:.5,level:1,endLevel:.25},1);
+check(shift.startLevel===1&&shift.level===2&&shift.endLevel===.5&&shift.attack===env.attack,'frequency shift is shape-preserving in octaves');
+const ampShift=shiftEnvelopeLevels({...env,startLevel:.1,level:.4,endLevel:.2},.3,1);
+check(Math.abs(ampShift.level-.7)<1e-9&&Math.abs(ampShift.endLevel-.5)<1e-9,'amplitude shift preserves shape');
+check(config.freqEnvelopeScale.max===10&&config.envelopeTime.max===60,'configured limits');
+check(builtinNames.join(',')==='Stab,Pluck,Gated,Swell-Fade,Swell-Cut,Infinite'&&['amp','freq'].every(k=>Object.values(builtinProfiles(k)).every(validEnvelope)),'six valid factory profiles');
+const profiles=profileBundle({amp:{Custom:env},freq:{Example:env}});
+check(profiles.applicationVersion===APPLICATION_VERSION&&decodeProfileBundle(profiles).length===2&&!Object.hasOwn(profiles,'patches'),'separate versioned envelope profiles');
+assert.throws(()=>decodeProfileBundle({...profiles,profiles:[{kind:'amp',name:'Custom',envelope:{...env,sustain:null}}]}));
+check(exportHeader('user-prefs').applicationVersion===APPLICATION_VERSION&&demo.applicationVersion===APPLICATION_VERSION&&sequence.applicationVersion===APPLICATION_VERSION,'version metadata in all library export kinds');
 const g=envelopeGeometry({...env,attack:2,sustain:3},{width:200,height:100,log:true,viewport:0,scale:4});
 const p=envelopeGeometry({...env,attack:2,sustain:3},{width:200,height:100,log:true,viewport:1,scale:4});
-check(g.vertices.every((v,i)=>v.x===p.vertices[i].x&&Math.abs(v.y-p.vertices[i].y+25)<1e-8),'viewport translates every graph vertex without modifying timings');
+check(g.vertices.every((v,i)=>v.x===p.vertices[i].x&&Math.abs(v.y-p.vertices[i].y+25)<1e-8)&&g.axis===p.axis,'viewport translates graph vertices while center line stays centered');
 let seed=193;const rng=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/2**32);
-for(const kind of ['amp','freq','master'])check(Array.from({length:1000},()=>generateEnvelope(config,kind,rng)).every(e=>validEnvelope(e)&&['delay','attack','sustain','release'].reduce((s,k)=>s+(e[k]??0),0)<=20+1e-8),'1000 random '+kind+' envelopes within duration budget');
+for(const kind of ['amp','freq','master'])check(Array.from({length:1000},()=>generateEnvelope(config,kind,rng)).every(e=>validEnvelope(e)&&['delay','attack','sustain','release'].every(k=>e[k]===null?k==='release':e[k]>=0&&e[k]<=60)),'1000 random '+kind+' envelopes within independent time limits');
 
 // Execute the real AudioWorklet class with a device-frame clock and mock port.
 globalThis.sampleRate=48000;globalThis.currentFrame=0;
 const processors={};
 globalThis.AudioWorkletProcessor=class{constructor(){this.messages=[];this.port={postMessage:m=>this.messages.push(m),onmessage:null};}};
 globalThis.registerProcessor=(name,cls)=>processors[name]=cls;
-await import('../v119/engine-v119.mjs');
+await import('../v120/engine-v120.mjs');
 const Engine=processors['patch-matrix'],Probe=processors['patch-output-probe'];
-const held={...env,startLevel:1,sustain:null,release:.05};
+const held={...env,startLevel:1,sustain:0,release:null};
 const freq={...env,startLevel:1,level:1,endLevel:1};
 function make(factor,pan,diagnosticCapture=false){globalThis.currentFrame=0;const e=new Engine({processorOptions:{diagnosticCapture,oversampling:factor,topology:topologyStamp(t),frequencies:[250,530,.5,1.5],volume:.67,wet:0,decay:1,reverbUnlocked:false,pins:[{source:0,row:t.output,gain:.6,pan,ampEnv:held}],masterEnv:held,sourceEnvs:t.oscillators.map(()=>freq),modulation:config.modulation}});e.port.onmessage({data:{type:'source',on:true,id:1}});return e;}
 function render(e,n,frame=0,probe=null){let energy=[0,0];for(let i=0;i<n;i++){globalThis.currentFrame=frame+i*128;const l=new Float32Array(128),r=new Float32Array(128);e.process([],[[l,r]]);if(probe)probe.process([[l,r]],[[new Float32Array(128),new Float32Array(128)]]);for(let j=0;j<128;j++){energy[0]+=l[j]**2;energy[1]+=r[j]**2;}}return energy;}
@@ -116,11 +131,11 @@ for(const factor of [1,2,4,8])for(const pan of [-1,0,1]){
 }
 const hold=make(1,0),energy=render(hold,100);globalThis.currentFrame=12800;hold.port.onmessage({data:{type:'source',on:false,id:1}});
 const releasing=render(hold,10,12800);render(hold,40,14080);
-check(energy[0]>0&&releasing[0]>0&&render(hold,30,19200).every(x=>x===0)&&hold.messages.find(m=>m.type==='source-stopped').releaseSeconds===.05,'infinite sustain releases and stops PCM');
+check(energy[0]>0&&releasing[0]>0&&render(hold,30,19200).every(x=>x===0)&&hold.messages.some(m=>m.type==='source-stopped'),'infinite release is stopped by Stop and dry PCM ends');
 
 function unzipLocal(zip){const data=Buffer.from(zip),out=new Map();let offset=0;while(data.readUInt32LE(offset)===0x04034b50){const m=data.readUInt16LE(offset+8),len=data.readUInt32LE(offset+18),nameLen=data.readUInt16LE(offset+26),extra=data.readUInt16LE(offset+28),name=data.subarray(offset+30,offset+30+nameLen).toString(),start=offset+30+nameLen+extra,bytes=data.subarray(start,start+len);out.set(name,(m===8?inflateRawSync(bytes):bytes).toString());offset=start+len;}return out;}
 for(const mode of ['light','heavy']){
- const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:119});
+ const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:120});
  render(e,110,0,probe);session.markStop(110*128/sampleRate);e.port.onmessage({data:{type:'source',on:false,id:1}});
  probe.port.onmessage({data:{type:'diagnostic-postroll',seconds:1}});
  render(e,380,110*128,probe);e.port.onmessage({data:{type:'diagnostic-flush',flushId:'test'}});
@@ -131,6 +146,6 @@ for(const mode of ['light','heavy']){
 const root=new URL('../',import.meta.url);
 const sw=readFileSync(new URL('sw.js',root),'utf8');
 check([...sw.matchAll(/"\.\/([^"]*)"/g)].every(m=>!m[1]||existsSync(new URL(m[1],root))),'all service-worker asset paths resolve');
-const dir=new URL('v119/',root);
+const dir=new URL('v120/',root);
 check(readdirSync(dir).filter(x=>x.endsWith('.mjs')).every(f=>[...readFileSync(new URL(f,dir),'utf8').matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)].every(m=>existsSync(new URL(m[1],dir)))),'all static imports resolve');
 console.log(checks+' regression checks passed');

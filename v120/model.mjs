@@ -1,11 +1,11 @@
 import { readPerformanceData } from './sequence-performance.mjs';
 import { snapSpinner } from './ui-components.mjs';
 import { createTopology, patchTopology } from './topology-v103.mjs';
-import { limitEnvelopeDuration } from './envelope-time.mjs';
+import { clampEnvelopeTimes } from './envelope-time.mjs';
 /** Pure synth data and configuration. No DOM, browser storage or audio context. */
 /** @typedef {{min:number,max:number,default:number,step:number}} RangeConfig */
 /** @typedef {'amp'|'freq'|'master'} EnvelopeKind */
-/** @typedef {{delay:number,attack:number,level:number,startLevel:number,endLevel:number,sustain:number|null,release:number|null,enabled?:boolean}} Envelope */
+/** @typedef {{delay:number,attack:number,level:number,startLevel:number,endLevel:number,sustain:number,release:number|null,enabled?:boolean}} Envelope */
 /** @typedef {{source:number,row:number,gain:number,ampEnv?:Envelope}} Pin */
 /** @typedef {{name:string,frequency:number[],pins:Pin[],envelopes?:{key:string,ampEnv:Envelope}[],sourceEnvs?:Envelope[],masterEnv?:Envelope,volume:number,wet:number,decay:number}} Patch */
 /** @typedef {{pitch:number,patch:string,fixedPatch?:string,randomGroup?:string[],randomPitch?:boolean,volume?:number,softClip?:boolean}} SequenceStep */
@@ -68,10 +68,9 @@ export function parseIni(text){
 }
 /** @param {any} e @returns {e is Envelope} */
 export function validEnvelope(e){
- return !!e&&Number.isFinite(e.delay)&&Number.isFinite(e.attack)&&(e.sustain===null||Number.isFinite(e.sustain))&&Number.isFinite(e.level)&&(e.release===null||Number.isFinite(e.release))&&Number.isFinite(e.startLevel)&&Number.isFinite(e.endLevel);
+ return !!e&&Number.isFinite(e.delay)&&Number.isFinite(e.attack)&&Number.isFinite(e.sustain)&&Number.isFinite(e.level)&&(e.release===null||Number.isFinite(e.release))&&Number.isFinite(e.startLevel)&&Number.isFinite(e.endLevel);
 }
 /** @param {number} v @param {RangeConfig} c */
-export function releaseTime(v,c){return Number(v)>=c.max-1e-9?null:v}
 /** Draw distinct routes within the pin budget. An audio oscillator
  * has OUT exactly when it receives at least one input. Choose active
  * recipients, give each one input/output pair, then draw spare routes.
@@ -114,15 +113,17 @@ export function validPreset(p){
   [p.volume,p.wet,p.decay].every(Number.isFinite);
 }
 export const exchangeFormat='patch-matrix-synth';
+export const APPLICATION_VERSION=120;
+export function exportHeader(kind,scope='all'){return {format:exchangeFormat,version:1,applicationVersion:APPLICATION_VERSION,kind,scope};}
 /** @param {any} item @returns {item is SavedSequence} */
 export function validSequenceItem(item){
  const a=item?.sequence,p=readPerformanceData(a);
  return typeof item?.name==='string'&&item.name.length>0&&item.name.length<=80&&a&&Number.isFinite(p.tempo)&&
-  Number.isFinite(p.masterPitch)&&Array.isArray(a.steps)&&a.steps.length<=100000&&a.steps.every(step=>step&&Number.isFinite(step.pitch)&&typeof step.patch==='string'&&(!step.randomGroup||Array.isArray(step.randomGroup)&&step.randomGroup.every(v=>typeof v==='string')))&&
+  Number.isFinite(p.masterPitch)&&Array.isArray(a.steps)&&a.steps.length<=100000&&a.steps.every(step=>step&&Number.isFinite(step.pitch)&&typeof step.patch==='string'&&(!step.randomGroup||Array.isArray(step.randomGroup)&&step.randomGroup.every(v=>typeof v==='string'))&&(!step.drafts||typeof step.drafts==='object'&&Object.values(step.drafts).every(validPreset)))&&
   (!a.currentPatch||validPreset(a.currentPatch))&&(!a.voiceDrafts||typeof a.voiceDrafts==='object'&&Object.values(a.voiceDrafts).every(validPreset));
 }
 export function decodeBundle(data,kind){
- if(!data||data.format!==exchangeFormat||data.version!==1||data.kind!==kind||
+ if(!data||data.format!==exchangeFormat||data.version!==1||!Number.isInteger(data.applicationVersion)||data.kind!==kind||
   !['all','current'].includes(data.scope)||!Array.isArray(data.patches)||!data.patches.every(validPreset)||
   new Set(data.patches.map(p=>p.name)).size!==data.patches.length)throw Error('Not a supported '+kind+' export.');
  if(kind==='sequences'&&(!Array.isArray(data.sequences)||!data.sequences.every(validSequenceItem)||new Set(data.sequences.map(x=>x.name)).size!==data.sequences.length))throw Error('Invalid sequence data.');
@@ -148,7 +149,7 @@ export function distributedEnvelopeField(c,rule,field,extreme,rng=Math.random){
  if(!p){
   const index=last<2||rng()<extreme?(rng()<.5?0:last):1+Math.floor(rng()*(last-1));
   const v=configuredValue(c.min+index*c.step,c);
-  return field==='release'||field==='sustain'?releaseTime(v,c):v;
+  return field==='release'&&v===c.max&&rng()<.5?null:v;
  }
  const value=envelopeLevelFields.includes(field)?configuredValue(rule.value,c):rule.value;
  if(p===1||rng()<p)return value;
@@ -177,9 +178,7 @@ export function generateEnvelope(config,kind,rng=Math.random,template={}){
  }
  result.enabled=rng()<config.random.envelopeEnabledChance;
  if(kind==='master')result.delay=0;
- // Preserve exact template values when the other sampled times can fit.
- const flexible=['delay','attack','sustain','release'].filter(k=>template[k]?.percent!==100);
- return limitEnvelopeDuration(result,config.envelopeTime.max,flexible);
+ return clampEnvelopeTimes(result,config.envelopeTime.max);
 }
 
 /** Direct output and master amplitude envelopes cannot have a start delay. */

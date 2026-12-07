@@ -474,7 +474,7 @@ synth-envelope[data-no-vertical-drag] .env-drag-line,synth-envelope[data-disable
 #freq-scale{font-weight:750;display:block;min-width:32px}
 .env-octaves{font-size:12px;fill:var(--text);pointer-events:none}
 .env-octave-grid{stroke:var(--muted);stroke-width:.6;opacity:.6;fill:none}
-.env-viewport-drag{stroke:transparent;stroke-width:18;cursor:ns-resize;touch-action:none}
+.env-viewport-drag{fill:transparent;stroke:none;cursor:ns-resize;touch-action:none}.env-octave-grid,.env-octaves,.env-guide,.env-line{pointer-events:none}.env-axis{pointer-events:stroke}
 .env-sustain{fill:var(--pin)}
 #pin-pan-control{display:grid;grid-template-columns:minmax(84px,auto) minmax(0,1fr);align-items:center;gap:3px 8px;margin:0;padding:4px 6px;background:var(--panel);border:1px solid var(--line);border-radius:6px}
 #pin-pan-control label{display:flex;flex-direction:column;margin:0;font-size:.72rem;gap:2px}
@@ -484,3 +484,10 @@ synth-envelope[data-no-vertical-drag] .env-drag-line,synth-envelope[data-disable
 
 /* Keep octave marks legible even on shallow displays; the control pane scrolls. */
 .matrix-control-content #freq-graph svg{height:clamp(108px,16dvh,150px)!important}
+
+.env-profile .profile-picker{flex:1;min-width:0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.profile-dialog{width:min(94vw,27rem);max-height:calc(100dvh - 12px)}
+.profile-dialog[open]{display:flex;flex-direction:column;gap:8px}
+.profile-dialog .step-listbox{min-height:100px;height:min(40dvh,22rem);overflow:auto;flex:1}
+.profile-dialog .patch-search{width:100%;box-sizing:border-box}
+.profile-dialog .patch-list-header button{font-size:1.15rem;line-height:1;border:1px solid var(--line);background:var(--well);color:var(--text);border-radius:5px;padding:4px 8px}
