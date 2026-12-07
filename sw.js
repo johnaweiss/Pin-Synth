@@ -1,4 +1,4 @@
-const CACHE = 'pin-synth-v116-pages-1';
+const CACHE = 'pin-synth-v116-pages-2';
 const ASSETS = [
   "./",
   "./app.mjs",
@@ -9,6 +9,8 @@ const ASSETS = [
   "./envelope-graph.mjs",
   "./envelope-shape.mjs",
   "./envelope-time.mjs",
+  "./icon-192.png",
+  "./icon-512.png",
   "./icon-192.svg",
   "./icon-512.svg",
   "./index.html",
@@ -32,7 +34,7 @@ const ASSETS = [
 const base = new URL(self.registration.scope);
 const paths = new Set(ASSETS.map(p => new URL(p, base).pathname));
 self.addEventListener('install', event => {
- event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS.map(p => new Request(new URL(p, base), {cache:'reload'})))));
+ event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS.map(p => new Request(new URL(p, base), {cache:'reload'})))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', event => {
  event.waitUntil((async () => {
