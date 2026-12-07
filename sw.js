@@ -1,11 +1,11 @@
-const CACHE = 'pin-synth-v116-pages-3';
+const CACHE = 'pin-synth-v117-pages-1';
 const ASSETS = [
   "./",
   "./app.mjs",
-  "./config-v111.ini",
+  "./config-v117.ini",
   "./diagnostic-archive.mjs",
   "./editing.css",
-  "./engine-v111.mjs",
+  "./engine-v117.mjs",
   "./envelope-graph.mjs",
   "./envelope-shape.mjs",
   "./envelope-time.mjs",

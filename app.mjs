@@ -4,12 +4,12 @@ import { modulationDemoBundle, modulationDemoSequenceBundle } from './modulation
 import { DiagnosticSession } from './diagnostic-archive.mjs?v=100';
 import { topologyStamp, patchTopology, createTopology, remapPatch, instrumentRemovalMap } from './topology-v103.mjs';
 import { insertSegment, positionAtFrame, renderedNoteAtFrame, renderFrameAt, outputFrameAt, frameAtBeat } from './transport.mjs?v=82';
-import { topology, configureModelTopology, sources, dests, wavePaths, pinKey, allowedPin, frequencyKeys, names, envelopeKinds, allEnvelopeKinds, envelopeFields, envelopeLevelFields, clone, specialStep, patchAssignment, seqModes, parseIni, validEnvelope, releaseTime, randomTick, validPreset, exchangeFormat, decodeBundle, configuredValue, generateEnvelope, randomCenterFrequency, randomPatchKeys, zeroDelayPin, outputDelayForbidden } from './model.mjs?v=111';
+import { topology, configureModelTopology, sources, dests, wavePaths, pinKey, allowedPin, frequencyKeys, names, envelopeKinds, allEnvelopeKinds, envelopeFields, envelopeLevelFields, clone, specialStep, patchAssignment, seqModes, parseIni, validEnvelope, releaseTime, randomTick, validPreset, exchangeFormat, decodeBundle, configuredValue, generateEnvelope, randomCenterFrequency, randomPatchKeys, zeroDelayPin, outputDelayForbidden } from './model.mjs?v=117';
 import { renderListbox, registerSynthListbox, bindLibraryList } from './listbox.mjs?v=111';
 import { generateLibraryName, literalFilter, newestFirst, planAppendNames, sequenceUsesDeleted, muteDeletedAssignments, undoMutedAssignments, clearNamedPatchDrafts } from './library-data.mjs?v=82';
-import { limitEnvelopeDuration } from './envelope-time.mjs?v=111';
-import { registerEnvelopeGraph, shiftEnvelopeLevels } from './envelope-graph.mjs?v=114';
-import { OutputScope } from './output-scope.mjs?v=114';
+import { limitEnvelopeDuration } from './envelope-time.mjs?v=117';
+import { registerEnvelopeGraph, shiftEnvelopeLevels } from './envelope-graph.mjs?v=117';
+import { OutputScope } from './output-scope.mjs?v=117';
 import { bindNumberSpinner } from './ui-components.mjs';
 import { envelopeShape, migrateEnvelopeTemplate } from './envelope-shape.mjs';
 import { createPersistentStore } from './storage.mjs?v=82';
@@ -245,7 +245,7 @@ function diagnosticFilename(info){
 function beginDiagnostic(audio,mode='matrix'){
  if(!diagnosticEnabled)return null;
  const snapshot=diagnosticPatchSnapshot();
- const session=new DiagnosticSession({kind:'patch-matrix-synth-diagnostic',version:116,engineRevision:111,diagnosticMode:diagnosticDetail,dspFactor:activeDSPFactor,playbackMode:mode,sequenceName:mode==='sequence'?($('saved-sequences').value||'Unsaved sequence'):undefined,sequenceAtStart:mode==='sequence'?sequenceSnapshot():undefined,patchIdentityAtStart:snapshot.identity,nativeTapCapture:diagnosticDetail==='heavy'?'32-device-frames-every-0.125s':'none',centerScalePercent,centerScaleScope:"audio-oscillators",globalAmpEnabled,globalFreqEnabled,deviceSampleIntervalMs:100,startedAt:new Date().toISOString(),performanceTimeOrigin:performance.timeOrigin??null,deviceRate:audio.sampleRate,dspRate:audio.sampleRate*activeDSPFactor,topology:topologyStamp(topology),patchAtStart:snapshot.patch,reverbUnlocked,userAgent:navigator.userAgent,baseLatency:audio.baseLatency??null,outputLatency:audio.outputLatency??null});
+ const session=new DiagnosticSession({kind:'patch-matrix-synth-diagnostic',version:117,engineRevision:117,diagnosticMode:diagnosticDetail,dspFactor:activeDSPFactor,playbackMode:mode,sequenceName:mode==='sequence'?($('saved-sequences').value||'Unsaved sequence'):undefined,sequenceAtStart:mode==='sequence'?sequenceSnapshot():undefined,patchIdentityAtStart:snapshot.identity,nativeTapCapture:diagnosticDetail==='heavy'?'32-device-frames-every-0.125s':'none',centerScalePercent,centerScaleScope:"audio-oscillators",globalAmpEnabled,globalFreqEnabled,deviceSampleIntervalMs:100,startedAt:new Date().toISOString(),performanceTimeOrigin:performance.timeOrigin??null,deviceRate:audio.sampleRate,dspRate:audio.sampleRate*activeDSPFactor,topology:topologyStamp(topology),patchAtStart:snapshot.patch,reverbUnlocked,userAgent:navigator.userAgent,baseLatency:audio.baseLatency??null,outputLatency:audio.outputLatency??null});
  for(const e of preDiagnosticEvents)session.event(e);preDiagnosticEvents=[];
  session.event({type:'capture-start',atMs:performance.now(),contextSeconds:audio.currentTime});
  diagnosticSession=session;diagnosticStatus='Recording '+(diagnosticDetail==='heavy'?'Heavy replay + native tap windows':'Light output and state')+' · exports automatically after Stop audio.';startDiagnosticDevicePoll(session,audio);renderAudioDiagnostics();
@@ -306,7 +306,7 @@ function logSync(type,details={}){
 function exportSyncLog(){
  const first=Math.max(0,syncLogCount-syncLogSize),events=[];
  for(let i=first;i<syncLogCount;i++)events.push(syncLog[i%syncLogSize]);
- const report={version:'palette-116',storage:storage.mode,generated:new Date().toISOString(),sampleRate:ctx?.sampleRate??lastAudioRate,tempo:sequence?.tempo,events};
+ const report={version:'palette-117',storage:storage.mode,generated:new Date().toISOString(),sampleRate:ctx?.sampleRate??lastAudioRate,tempo:sequence?.tempo,events};
  const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)+'\n'],{type:'text/plain'}));
  const link=document.createElement('a');link.href=url;link.download='synth-sync-log.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
@@ -325,7 +325,7 @@ function clickFeedbackTrace(){
   const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v100.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
   feedbackTraceState='idle';feedbackTraceReport=null;
  }else if(feedbackTraceState==='recording'&&node){feedbackTraceState='waiting';node.port.postMessage({type:'feedback-trace-stop'});}
- else if(feedbackTraceState==='idle'&&node&&running&&!seqRunning&&!busy){feedbackTraceState='recording';feedbackTraceReport={version:116,engineRevision:111,patch:currentPreset('Current'),sampleRate:ctx?.sampleRate,dspFactor:activeDSPFactor};node.port.postMessage({type:'feedback-trace-start'});}
+ else if(feedbackTraceState==='idle'&&node&&running&&!seqRunning&&!busy){feedbackTraceState='recording';feedbackTraceReport={version:117,engineRevision:117,patch:currentPreset('Current'),sampleRate:ctx?.sampleRate,dspFactor:activeDSPFactor};node.port.postMessage({type:'feedback-trace-start'});}
  renderFeedbackTrace();
 }
 function receiveFeedbackTrace(m){
@@ -3664,7 +3664,7 @@ function acceptMatrixSignal(m){
  const reason=!connected?'Connect an oscillator to OUT.':volume===0?'Output volume is zero.':'Check output-pin and master envelopes, and source frequency envelopes. Tap Trigger to restart.';
  const level=span=>span>0.00002?Math.round(20*Math.log10(Math.max(span/2,1e-8)))+' dBFS':'silent';
  let message=!connected?'Connect an oscillator to OUT.'+(m.span>0.00002?' · Reverb tail':''):m.span>0.00002?'Output signal · '+(m.channels?'L '+level(m.channels[0].span)+' · R '+level(m.channels[1].span):level(m.span)):'No varying audio · '+reason;
- if(m.engineRevision!==111)message+=' · Audio engine version mismatch; reload the page.';
+ if(m.engineRevision!==117)message+=' · Audio engine version mismatch; reload the page.';
  if(m.dspRate)message+=' · DSP '+(m.dspRate/1000).toFixed(1).replace(/\.0$/,'')+' kHz';
  if(Array.isArray(m.limited)&&m.limited.length)message+=' · '+m.limited.map(i=>names[i]).join(', ')+' at internal bandwidth limit';
  if(Number.isFinite(m.masterEnvelope)&&m.masterEnvelope<.9999)message+=' · Master env '+Math.round(m.masterEnvelope*100)+'%';
@@ -3912,7 +3912,7 @@ async function startAudioTest(kind){
    gain.gain.setValueAtTime(.055,t+7.96);gain.gain.linearRampToValueAtTime(0,t+8);
    osc.connect(gain);gain.connect(audio.destination);osc.start(t);osc.stop(t+8.01);
   }else{
-   const url=typeof OFFLINE_WORKLET_SOURCE==='string'?URL.createObjectURL(new Blob([OFFLINE_WORKLET_SOURCE],{type:'text/javascript'})):'./engine-v111.mjs';
+   const url=typeof OFFLINE_WORKLET_SOURCE==='string'?URL.createObjectURL(new Blob([OFFLINE_WORKLET_SOURCE],{type:'text/javascript'})):'./engine-v117.mjs';
    try{await audio.audioWorklet.addModule(url);}finally{if(typeof OFFLINE_WORKLET_SOURCE==='string')URL.revokeObjectURL(url);}
    if(audioTest!==test)return;
    const t=createTopology(2,2),env={delay:0,attack:0,startLevel:1,level:1,release:null,endLevel:1,enabled:false};
@@ -3937,7 +3937,7 @@ async function startPlayback(mode='matrix',stepVolume=1){
   await resumeAudio(audio);
   if(audio.state!=='running')throw Error('Audio device is not running. Tap Start again.');
   if(!node){
-   const moduleURL=typeof OFFLINE_WORKLET_SOURCE==='string'?URL.createObjectURL(new Blob([OFFLINE_WORKLET_SOURCE],{type:'text/javascript'})):'./engine-v111.mjs';
+   const moduleURL=typeof OFFLINE_WORKLET_SOURCE==='string'?URL.createObjectURL(new Blob([OFFLINE_WORKLET_SOURCE],{type:'text/javascript'})):'./engine-v117.mjs';
    try{await ctx.audioWorklet.addModule(moduleURL);}finally{if(typeof OFFLINE_WORKLET_SOURCE==='string')URL.revokeObjectURL(moduleURL);}
    activeDSPFactor=dspFactor();
    $('audio-rate').textContent=audio.sampleRate.toLocaleString()+' Hz · DSP '+(audio.sampleRate*activeDSPFactor).toLocaleString()+' Hz';
@@ -3969,7 +3969,7 @@ async function startPlayback(mode='matrix',stepVolume=1){
    clearTimeout(readyTimer);startupReadyResolve=undefined;
    if(node!==worklet||ctx!==audio||audio.state!=='running')throw Error('Audio startup interrupted. Tap Start again.');
    if(!ready){logSync('startup-settle-timeout',{contextSeconds:audio.currentTime});throw Error('Audio render clock did not settle. Tap Start again.');}
-   if(ready.engineRevision!==111)throw Error('Audio engine version mismatch (expected 111, received '+ready.engineRevision+'). Reload the page.');
+   if(ready.engineRevision!==117)throw Error('Audio engine version mismatch (expected 117, received '+ready.engineRevision+'). Reload the page.');
    if(capture){sampleDiagnosticDevice(capture,audio);capture.event({type:'audible-start-ready',atMs:performance.now(),contextSeconds:audio.currentTime,workletReady:!!ready,frame:ready?.frame??null});}
 
   }
@@ -3988,7 +3988,7 @@ async function boot(){
  try{
   let ini;
   if(typeof OFFLINE_CONFIG==='string')ini=OFFLINE_CONFIG;
-  else{const response=await fetch('config-v111.ini',{cache:'no-cache'});if(!response.ok)throw Error('Cannot load config.ini');ini=await response.text();}
+  else{const response=await fetch('config-v117.ini',{cache:'no-cache'});if(!response.ok)throw Error('Cannot load config.ini');ini=await response.text();}
   config=parseIni(ini);readStartingTopology();readDSPPreference();readPerformancePreferences();
   readDiagnosticPreference();renderAudioDiagnostics();
   $('diagnostic-download').addEventListener('click',downloadDiagnostic);

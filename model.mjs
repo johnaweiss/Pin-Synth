@@ -2,7 +2,7 @@
 import { readPerformanceData } from './sequence-performance.mjs?v=109';
 import { createTopology, patchTopology } from './topology-v103.mjs';
 // @ts-ignore Browser version query imports the same typed module.
-import { limitEnvelopeDuration } from './envelope-time.mjs?v=109';
+import { limitEnvelopeDuration } from './envelope-time.mjs?v=117';
 import { migrateEnvelopeTemplate } from './envelope-shape.mjs';
 /** Pure synth data and configuration. No DOM, browser storage or audio context. */
 /** @typedef {{min:number,max:number,default:number,step:number}} RangeConfig */
