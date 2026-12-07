@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {mountEnvelopeEditors,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../v125/ui-components.mjs';
-import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v125/popup-panel.mjs';
-import {ScopeComparison,drawVanillaScope} from '../v125/scope-comparison.mjs';
-import {scopeWindow,autoScopeMilliseconds} from '../v125/output-scope.mjs';
+import {mountEnvelopeEditors,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../v126/ui-components.mjs';
+import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v126/popup-panel.mjs';
+import {ScopeComparison,drawVanillaScope} from '../v126/scope-comparison.mjs';
+import {scopeWindow,autoScopeMilliseconds} from '../v126/output-scope.mjs';
 let checks=0;
 function check(value,label){assert.ok(value,label);checks++;console.log('PASS',label);}
 class El{
@@ -89,14 +89,24 @@ check(scopeWindow(left,1000,3).from===7&&scopeWindow(right,1000,3).from===8,'ind
 check(scopeWindow(right,1000,3,0,'falling').from===6,'falling edge trigger');
 check(scopeWindow(Uint8Array.from([120,120,140,140,120,140,140,140]),1000,3,128).from===5,'byte-domain midpoint edge trigger');
 check(autoScopeMilliseconds([1000,200])===10&&autoScopeMilliseconds([0])===5,'parameter-based auto window, no waveform scan');
+const beforeFreeze=comparison.analysers.slice();
 freeze.emit('click');
-check(freeze.attrs['aria-pressed']==='true'&&source.connections.size===1&&raf.size===0&&active.at(-1)===false,'freeze releases audio observation and frequency telemetry');
-freeze.emit('click');
+check(freeze.attrs['aria-pressed']==='true'&&source.connections.size===2&&raf.size===0&&active.at(-1)===false,'freeze retains stereo trigger history while pausing animation and telemetry');
+freeze.emit('click');frame(220);
+check(comparison.analysers.every((a,i)=>a===beforeFreeze[i])&&comparison.edgeSelect.value==='rising'&&comparison.heldWindows[0].triggered,'unfreeze resumes selected edge without rebuilding analysers');
+check(!scopeWindow(new Float32Array(64).fill(.2),1000,64).triggered&&scopeWindow(new Float32Array(64),1000,64,0,'free').triggered,'missing edge distinguished from free run');
 comparison.observer.callback([{isIntersecting:false}]);
 check(source.connections.size===1&&source.connections.has(destination)&&raf.size===0,'out-of-view scope releases analyser and animation without disconnecting speakers');
 comparison.observer.callback([{isIntersecting:true}]);
 comparison.select('original');
 check(source.connections.size===2&&source.connections.has(destination)&&raf.size===1,'switch back preserves output');
+const originals=comparison.analysers.slice();
+for(const a of originals)a.getFloatTimeDomainData=b=>{for(let i=0;i<b.length;i++)b[i]=i%8<4?-.5:.5;};
+frame(500);const previous=comparison.heldWindows.slice();
+freeze.emit('click');
+for(const a of originals)a.getFloatTimeDomainData=b=>b.fill(.4);
+freeze.emit('click');frame(560);
+check(comparison.heldWindows.every((w,i)=>w===previous[i]&&w.triggered)&&comparison.status.textContent.includes('L locked')&&comparison.edgeSelect.value==='rising','original scope retains individually locked traces through freeze and a missing edge');
 comparison.setGraph(null,null);
 check(source.connections.size===1&&raf.size===0,'audio stop releases all scope resources');
 const repeat=new El();renderRepeatButton(repeat,true);
@@ -108,4 +118,6 @@ check(followScrollTarget(0,1000,400,-100)===0&&followScrollTarget(500,1000,400,3
 check(followScrollTarget(200,1000,400,140)===340,'Follow centers an interior row');
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 check((html.match(/class="popup-panel /g)||[]).length===10&&!html.includes('class="popup-grip"'),'all ten popups use shared generated chrome');
+check(html.indexOf('id="matrix-tuners"')<html.indexOf('id="matrix-envelope-drawer"')&&html.indexOf('id="pin-pan-control"')<html.indexOf('id="pin-editor"')&&html.indexOf('id="pin-editor"')<html.indexOf('id="frequency-editor"'),'shared matrix tuner section above envelopes in pan/amplitude/frequency order');
+check((html.match(/src="v126\/logo.svg"/g)||[]).length===3&&html.indexOf('id="output-stop-audio"')>html.indexOf('id="output-screen-header"'),'shared logo on all three screens and stop-audio in Output');
 console.log(checks+' component checks passed');

@@ -1,12 +1,13 @@
 /** Time-domain edge trigger and original grid/peak renderer. */
 export function scopeWindow(samples,rate,milliseconds,origin=0,edge='rising'){
- const count=Math.max(2,Math.min(samples.length,Math.round(rate*milliseconds/1000)));
+ const reserve=edge==='free'?0:Math.min(Math.floor(samples.length/4),Math.max(1,Math.round(rate*.03)));
+ const count=Math.max(2,Math.min(samples.length-reserve,Math.round(rate*milliseconds/1000)));
  const latest=samples.length-count,first=Math.max(1,latest-Math.max(count,Math.round(rate*.03)));
- let from=latest;
+ let from=latest,triggered=edge==='free';
  if(edge!=='free')for(let i=latest;i>=first;i--){
-  if(edge==='falling'?samples[i-1]>=origin&&samples[i]<origin:samples[i-1]<=origin&&samples[i]>origin){from=i;break;}
+  if(edge==='falling'?samples[i-1]>=origin&&samples[i]<origin:samples[i-1]<=origin&&samples[i]>origin){from=i;triggered=true;break;}
  }
- return {from,count};
+ return {from,count,triggered};
 }
 export function autoScopeMilliseconds(frequencies,rate=48000){
  let lowest=Infinity;

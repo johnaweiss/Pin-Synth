@@ -450,10 +450,6 @@ synth-envelope[data-no-vertical-drag] .env-drag-line,synth-envelope[data-disable
 .env-octave-grid{stroke:var(--muted);stroke-width:.6;opacity:.6;fill:none}
 .env-viewport-drag{fill:transparent;stroke:none;cursor:ns-resize;touch-action:none}.env-octave-grid,.env-octaves,.env-guide,.env-line{pointer-events:none}.env-axis{pointer-events:stroke}
 .env-sustain{fill:var(--pin)}
-#pin-pan-control{display:grid;grid-template-columns:minmax(84px,auto) minmax(0,1fr);align-items:center;gap:3px 8px;margin:0;padding:4px 6px;background:var(--panel);border:1px solid var(--line);border-radius:6px}
-#pin-pan-control label{display:flex;flex-direction:column;margin:0;font-size:.72rem;gap:2px}
-#pin-pan-control input{margin:0;height:25px;min-width:0;width:100%}
-#pin-pan-control .bounds{grid-column:2;display:flex;margin:0;font-size:.6rem}
 .matrix-palette .matrix-control-frame{max-height:100%;overflow-y:auto;overscroll-behavior:contain}
 
 /* Keep octave marks legible even on shallow displays; the control pane scrolls. */
@@ -479,3 +475,9 @@ synth-envelope[data-no-vertical-drag] .env-drag-line,synth-envelope[data-disable
 #pin-volume.mixed-values{accent-color:var(--muted)}
 #pin-volume.mixed-values::-webkit-slider-thumb{background:var(--muted)}
 #pin-volume.mixed-values::-moz-range-thumb{background:var(--muted)}
+
+.matrix-control-content .matrix-tuner-section{display:flex;flex-direction:column;gap:8px;padding:6px}
+.matrix-control-content .matrix-tuner-section .editor{margin:0;padding:4px 2px}
+.matrix-control-content .matrix-tuner-section .editor:not([hidden])~.editor:not([hidden]){border-top:1px solid var(--line);padding-top:9px}
+
+.matrix-tuner-section .pan-editor .bounds{display:flex;grid-column:1/-1}

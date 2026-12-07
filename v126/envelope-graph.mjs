@@ -1,5 +1,6 @@
 /** Envelope editor: independent timing stages, amplitude or logarithmic frequency. */
 import {bindNumberSpinner,jogSpinnerRate} from './ui-components.mjs';
+import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from './frequency-envelope.mjs';
 import {clampEnvelopeTimes,envelopeDuration} from './envelope-time.mjs';
 const defaults={width:300,height:92,maxLevel:1,log:false,octaveMin:-12,octaveMax:12,scale:4,viewport:0};
 const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
@@ -40,11 +41,12 @@ export function visibleEnvelopeLegs(mixedFields=[],held=false){
  const vertices=[levels[0],...time.map((t,i)=>t&&levels[i])];
  return {legs:vertices.slice(1).map((v,i)=>v&&vertices[i]),handles:vertices.slice(1)};
 }
-export function fitFrequencyViewport(envelope,minimumScale=1,minimum=-12,maximum=12){
+export function fitFrequencyViewport(envelope,minimumScale=1,minimum=-12,maximum=12,maxSpan=10){
  const points=['startLevel','level','endLevel'].map(f=>oct(envelope[f],{octaveMin:minimum}));
  if(envelope.release===null)points.pop();
  const lo=Math.min(...points),hi=Math.max(...points);
- const scale=clamp(Math.ceil(hi-lo+Math.min(1,Math.max(0,maximum-minimum-(hi-lo)))),minimumScale,maximum-minimum);
+ const limit=Math.min(maxSpan,maximum-minimum);
+ const scale=clamp(Math.ceil(hi-lo+Math.min(1,Math.max(0,limit-(hi-lo)))),Math.min(minimumScale,limit),limit);
  return {scale,viewport:clamp((lo+hi)/2,minimum+scale/2,maximum-scale/2)};
 }
 export function separateEnvelopeHandles(points,width=300,height=92){const placed=[];for(const p of points){const offsets=[[0,0],[16,0],[-16,0],[0,-16],[0,16],[32,0],[-32,0],[16,-16],[-16,-16],[16,16],[-16,16]];placed.push(offsets.map(([dx,dy])=>({x:clamp(p.x+dx,0,width),y:clamp(p.y+dy,0,height)})).find(q=>placed.every(a=>Math.hypot(a.x-q.x,a.y-q.y)>=15))??p);}return placed;}
@@ -56,8 +58,8 @@ export function registerEnvelopeGraph(config){
   finiteTime(field){return this.lastFinite.get(this.scope+':'+field)??config[(this.id==='freq-graph'?'freq':'amp')+field[0].toUpperCase()+field.slice(1)].default;}
   rememberTimes(){for(const f of ['release'])if(Number.isFinite(this.env[f]))this.lastFinite.set(this.scope+':'+f,this.env[f]);}
   clampViewport(v){const lo=octaves.min+this.scale/2,hi=octaves.max-this.scale/2;return lo<=hi?clamp(v,lo,hi):(octaves.min+octaves.max)/2;}
-  setScale(v){this.requestedScale=v;this.scale=Math.min(v,octaves.max-octaves.min);this.viewport=this.clampViewport(this.viewport);this.options.scale=this.scale;this.options.viewport=this.viewport;this.paint();}
-  fit(){if(!this.options.log)return;const v=fitFrequencyViewport(this.env,this.requestedScale??scaleConfig.default,octaves.min,octaves.max);this.scale=v.scale;this.viewport=v.viewport;this.options.scale=v.scale;this.options.viewport=v.viewport;}
+  setScale(v){this.requestedScale=clamp(v,scaleConfig.min,scaleConfig.max);this.fit();this.paint();}
+  fit(){if(!this.options.log)return;const v=fitFrequencyViewport(this.env,this.requestedScale??scaleConfig.default,octaves.min,octaves.max,scaleConfig.max);this.scale=v.scale;this.viewport=v.viewport;this.options.scale=v.scale;this.options.viewport=v.viewport;}
   followLevel(value,fraction=.5){if(!this.options.log)return;const v=oct(value,this.options);const y=levelY(value,this.options);if(y<0||y>this.options.height)this.viewport=this.clampViewport(v+(fraction-.5)*this.scale);this.options.viewport=this.viewport;}
   observeSize(){const svg=this.querySelector('svg');this.observer?.disconnect();this.observer=new ResizeObserver(([e])=>{const {width,height}=e.contentRect;if(width<=0||height<=0)return;const freq=this.id==='freq-graph',left=freq?39:13,margin=left+13;this.plotWidth=graphPlotWidth(width,height,margin);this.options.width=this.plotWidth;svg.setAttribute('viewBox',(-left)+' -12 '+(this.plotWidth+margin)+' 116');this.paint();});this.observer.observe(svg);}
   disconnectedCallback(){this.observer?.disconnect();this.stop();}
@@ -70,7 +72,7 @@ export function registerEnvelopeGraph(config){
    const svg=this.querySelector('svg'),start=()=>{this.gestureDuration=envelopeGeometry(this.env,this.options).duration;this.editing=true;this.dispatchEvent(new CustomEvent('envelopestart',{bubbles:true}));},end=()=>{this.gestureDuration=null;this.editing=false;this.dispatchEvent(new CustomEvent('envelopeend',{bubbles:true}));this.paint();};
    const pixels=()=>Math.max(.001,Math.hypot(svg.getScreenCTM()?.a??1,svg.getScreenCTM()?.b??0)*this.options.width*times.step/(this.gestureDuration||envelopeGeometry(this.env,this.options).duration));
    const screenY=()=>Math.max(.001,Math.hypot(svg.getScreenCTM()?.c??0,svg.getScreenCTM()?.d??1));
-   const make=(id,time,field,tap)=>{const step=isFreq?1/12:config.ampLevel.step,vertical=field?{min:isFreq?octaves.min:0,max:()=>isFreq?octaves.max:this.options.maxLevel,step,pixelsPerTick:()=>screenY()*this.options.height*step/(isFreq?this.scale:this.options.maxLevel),getValue:()=>isFreq?oct(this.env[field],this.options):this.env[field],setValue:v=>{const value=isFreq?2**v:v;if(isFreq)this.followLevel(value);this.change({[field]:value});},jog:isFreq}:undefined;
+   const make=(id,time,field,tap)=>{const step=isFreq?1/12:config.ampLevel.step,vertical=field?{min:isFreq?octaves.min:0,max:()=>isFreq?octaves.max:this.options.maxLevel,step,pixelsPerTick:()=>screenY()*this.options.height*step/(isFreq?this.scale:this.options.maxLevel),getValue:()=>isFreq?oct(this.env[field],this.options):this.env[field],setValue:v=>{const value=isFreq?2**v:v;this.change({[field]:value});if(isFreq){this.followLevel(this.env[field]);this.paint();}},jog:isFreq}:undefined;
     return bindNumberSpinner(this.querySelector('[data-handle='+id+']'),{min:times.min,max:times.max,step:times.step,axis:'x',desktopJog:false,pixelsPerTick:pixels,getValue:()=>this.env[time]===null?times.max:this.env[time],setValue:v=>this.change({[time]:v}),onStart:start,onEnd:end,onTap:tap,isEnabled:()=>!this.disabled,horizontalEnabled:()=>id!=='delay'||!this.noDelay,vertical,fling:false,coalesce:true});
    };
    this.spinners=[make('delay','delay','startLevel'),make('apex','attack','level'),make('sustain','sustain',null),make('duration','release','endLevel',()=>this.change({release:this.env.release===null?this.finiteTime('release'):null}))];
@@ -107,7 +109,7 @@ export function registerEnvelopeGraph(config){
    this.rememberTimes();this.paint();
   }
   stop(){this.finishDrag?.();this.spinners.forEach(s=>s.stop());}
-  change(values,levelShift=undefined){if(this.noDelay)delete values.delay;const fields=Object.keys(values),e=clampEnvelopeTimes({...this.env,...values},times.max);if(fields.every(k=>e[k]===this.env[k]))return;this.env=e;this.rememberTimes();this.paint();this.dispatchEvent(new CustomEvent('envelopechange',{detail:{envelope:{...e},fields,levelShift},bubbles:true}));}
+  change(values,levelShift=undefined){if(this.noDelay)delete values.delay;let fields=Object.keys(values),e=clampEnvelopeTimes({...this.env,...values},times.max);if(this.options.log&&!this.options.mixed){e=limitFrequencyEnvelope(e,frequencyEnvelopeLimits(config),fields.length===1?fields[0]:null);fields=Object.keys(e).filter(k=>e[k]!==this.env[k]);}if(fields.every(k=>e[k]===this.env[k]))return;this.env=e;this.rememberTimes();this.paint();this.dispatchEvent(new CustomEvent('envelopechange',{detail:{envelope:{...e},fields,levelShift},bubbles:true}));}
   paint(){
    const line=this.querySelector('.env-line');if(!line)return;const o=this.options,g=envelopeGeometry(this.env,o),w=o.width;
    this.querySelector('[data-plot-clip]').setAttribute('width',w);
@@ -119,7 +121,7 @@ export function registerEnvelopeGraph(config){
    envelopeHandles.forEach((h,i)=>{const el=this.querySelector('[data-handle='+h.id+']'),p={...points[i],y:clamp(points[i].y,0,o.height)},q=placed[i];el.style.display=visible.handles[i]?'':'none';if(!visible.handles[i])return;el.setAttribute('cx',q.x);el.setAttribute('cy',q.y);el.setAttribute('aria-disabled',String(this.disabled));if(p.x!==q.x||p.y!==q.y)guide+='M'+p.x+' '+p.y+'L'+q.x+' '+q.y;});
    this.querySelector('.env-guide').setAttribute('d',guide);
    this.querySelector('[data-handle=duration]').classList.toggle('env-held-end',g.held);
-   if(o.log){const display=document.getElementById('freq-scale');if(display){display.textContent=String(Math.min(this.scale,scaleConfig.max));const unit=document.getElementById('freq-scale-unit');if(unit)unit.textContent=this.scale>scaleConfig.max?'Auto '+this.scale+' oct':'oct';display.title=this.scale>scaleConfig.max?'Automatic fit exceeds manual 10-octave limit':'Drag, scroll or type to set visible octave span';}}
+   if(o.log){const display=document.getElementById('freq-scale');if(display){display.textContent=String(this.requestedScale??scaleConfig.default);const unit=document.getElementById('freq-scale-unit');if(unit)unit.textContent=this.scale>(this.requestedScale??scaleConfig.default)?'Auto '+this.scale+' oct':'oct';display.title='Minimum visible octave span; auto-fit never exceeds 10 octaves';}}
    this.querySelector('[data-scale]').textContent=o.mixed?'Mixed values · omitted legs':g.held?'∞':Number(g.actual.toFixed(3))+' s';this.spinners.forEach(s=>s.refresh());for(const [id,field] of [['sustain','sustain'],['duration','release']])this.querySelector('[data-handle='+id+']').setAttribute('aria-valuetext',this.env[field]===null?'Infinite':this.env[field]+' seconds');
   }
  });

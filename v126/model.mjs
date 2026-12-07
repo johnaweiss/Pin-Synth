@@ -1,3 +1,4 @@
+import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from './frequency-envelope.mjs';
 import { readPerformanceData } from './sequence-performance.mjs';
 import { snapSpinner } from './ui-components.mjs';
 import { createTopology, patchTopology } from './topology-v103.mjs';
@@ -113,7 +114,15 @@ export function randomPatchKeys(t,count,rng=Math.random){
   pool.push(...group.inputs,...group.outputs);
  }
  while(result.length<budget)result.push(take(pool));
- return result;
+ const used=new Set();
+ for(const key of result){const [source,row]=key.split(':').map(Number),src=t.sources[source],dst=t.ports[row];if(src.audio)used.add(src.osc);if(dst.osc>=0)used.add(dst.osc);}
+ const order=[...used].sort((a,b)=>a-b),remap=new Map(order.map((n,i)=>[n,i]));
+ return result.map(key=>{const [source,row]=key.split(':').map(Number),src=t.sources[source],dst=t.ports[row];return pinKey(src.audio?t.oscillators[remap.get(src.osc)].sourceOffset+(source-t.oscillators[src.osc].sourceOffset):source,dst.osc>=0?t.oscillators[remap.get(dst.osc)].inputOffset+(row-t.oscillators[dst.osc].inputOffset):row);});
+}
+// Pan is generated independently for each output route; no selected/global
+// editor setting or existing pin memory enters random generation.
+export function randomPatchRoutes(t,count,config,rng=Math.random){
+ return randomPatchKeys(t,count,rng).map(key=>({key,gain:randomTick(config.pinVolume,true,rng),...(Number(key.split(':')[1])===t.output?{pan:randomTick(config.pinPan,false,rng)}:{})}));
 }
 /** @param {RangeConfig} c @param {boolean} nonzero */
 export function randomTick(c,nonzero=false,rng=Math.random){
@@ -131,7 +140,7 @@ export function validPreset(p){
   [p.volume,p.wet,p.decay].every(Number.isFinite);
 }
 export const exchangeFormat='patch-matrix-synth';
-export const APPLICATION_VERSION=125;
+export const APPLICATION_VERSION=126;
 export function exportHeader(kind,scope='all'){return {format:exchangeFormat,version:1,applicationVersion:APPLICATION_VERSION,kind,scope};}
 /** @param {any} item @returns {item is SavedSequence} */
 export function validSequenceItem(item){
@@ -196,7 +205,7 @@ export function generateEnvelope(config,kind,rng=Math.random,template={}){
  }
  result.enabled=rng()<config.random.envelopeEnabledChance;
  if(kind==='master')result.delay=0;
- return clampEnvelopeTimes(result,config.envelopeTime.max);
+ return clampEnvelopeTimes(kind==='freq'?limitFrequencyEnvelope(result,frequencyEnvelopeLimits(config)):result,config.envelopeTime.max);
 }
 
 /** Direct output and master amplitude envelopes cannot have a start delay. */

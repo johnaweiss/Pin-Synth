@@ -18,11 +18,12 @@ export class ScopeComparison{
  constructor({modeSelect,canvas,freeze,windowSelect,rangeSelect,edgeSelect,rangeLabel,status,onAutoActive=()=>{}}){
   Object.assign(this,{modeSelect,canvas,freeze,windowSelect,rangeSelect,edgeSelect,rangeLabel,status,onAutoActive});
   this.mode=modeSelect.value||'original';this.audio=null;this.source=null;this.visible=false;this.frozen=false;this.autoActive=false;
-  this.splitter=null;this.analysers=[];this.libraries=[];this.buffers=[];this.frame=null;this.last=-Infinity;this.frequencies=[];
+  this.splitter=null;this.analysers=[];this.libraries=[];this.buffers=[];this.heldBuffers=[];this.heldWindows=[];this.frame=null;this.last=-Infinity;this.frequencies=[];
   this.g=canvas.getContext('2d',{alpha:false});
   modeSelect.addEventListener('change',()=>this.select(modeSelect.value));
-  freeze.addEventListener('click',()=>{this.frozen=!this.frozen;freeze.setAttribute('aria-pressed',String(this.frozen));freeze.textContent=this.frozen?'Frozen':'Freeze';this.sync();});
-  windowSelect.addEventListener('change',()=>{this.resizeBuffers();this.sync();});
+  freeze.addEventListener('click',()=>{this.frozen=!this.frozen;freeze.setAttribute('aria-pressed',String(this.frozen));freeze.textContent=this.frozen?'Frozen':'Freeze';if(!this.frozen){this.last=-Infinity;this.resizeBuffers();}this.sync();});
+  edgeSelect.addEventListener('change',()=>{this.heldWindows=[];});
+  windowSelect.addEventListener('change',()=>{this.heldWindows=[];if(!this.frozen)this.resizeBuffers();this.sync();});
   document.addEventListener('visibilitychange',()=>this.sync());
   this.observer=new IntersectionObserver(([entry])=>{this.visible=entry.isIntersecting;this.sync();},{threshold:.02});
   this.observer.observe(canvas);
@@ -32,7 +33,7 @@ export class ScopeComparison{
  }
  select(mode){if(!scopeModes.includes(mode)||mode===this.mode)return;this.detach();this.mode=mode;this.sync();}
  setGraph(audio,source){this.detach();this.audio=audio;this.source=source;this.frequencies=[];this.sync();}
- setFrequencies(frequencies){this.frequencies=frequencies;this.resizeBuffers();}
+ setFrequencies(frequencies){this.frequencies=frequencies;if(!this.frozen)this.resizeBuffers();}
  windowMs(){return this.windowSelect.value==='auto'?autoScopeMilliseconds(this.frequencies,this.audio?.sampleRate):Number(this.windowSelect.value)||5;}
  resize(){
   const w=Math.max(1,Math.round(this.canvas.clientWidth)),h=Math.max(1,Math.round(this.canvas.clientHeight));
@@ -43,7 +44,7 @@ export class ScopeComparison{
   if(this.frame!==null)cancelAnimationFrame(this.frame);this.frame=null;
   if(this.splitter){try{this.source.disconnect(this.splitter);}catch{}try{this.splitter.disconnect();}catch{}}
   for(const library of this.libraries)library.analyser.disconnect();
-  this.splitter=null;this.analysers=[];this.libraries=[];this.buffers=[];
+  this.splitter=null;this.analysers=[];this.libraries=[];this.buffers=[];this.heldBuffers=[];this.heldWindows=[];
   if(this.autoActive){this.autoActive=false;this.onAutoActive(false);}
  }
  resizeBuffers(){
@@ -53,13 +54,15 @@ export class ScopeComparison{
   if(this.analysers[0]?.fftSize===size&&this.buffers.length)return;
   for(const analyser of this.analysers)analyser.fftSize=size;
   this.buffers=this.analysers.map(a=>this.mode==='original'?new Float32Array(size):new Uint8Array(size));
+  this.heldBuffers=this.buffers.map(b=>new b.constructor(b.length));this.heldWindows=[];
   for(let c=0;c<this.libraries.length;c++){const l=this.libraries[c];l.analyser.fftSize=size;l.timeDomain=this.buffers[c];}
  }
  sync(){
-  if(!this.visible||document.hidden||this.frozen||!this.audio||!this.source){
+  if(!this.visible||document.hidden||!this.audio||!this.source){
    this.detach();if(!this.frozen&&this.visible&&!this.audio)this.clear();
    this.status.textContent=this.frozen?'Frozen':this.audio?'Out of view':'Stopped';return;
   }
+  if(this.frozen){if(this.frame!==null)cancelAnimationFrame(this.frame);this.frame=null;if(this.autoActive){this.autoActive=false;this.onAutoActive(false);}this.status.textContent='Frozen';return;}
   try{
    if(!this.splitter){
     this.resize();this.splitter=this.audio.createChannelSplitter(2);this.source.connect(this.splitter);
@@ -75,7 +78,7 @@ export class ScopeComparison{
   }catch(err){this.detach();this.status.textContent='Scope unavailable: '+err.message;}
  }
  tick(time){
-  this.frame=null;if(!this.splitter)return;
+  this.frame=null;if(!this.splitter||this.frozen)return;
   // Original is limited to 25fps; native alternatives use the display cadence.
   if(this.mode!=='original'||time-this.last>=40){
    this.last=time;this.resize();
@@ -85,19 +88,25 @@ export class ScopeComparison{
     if(this.mode==='library')this.libraries[c].read();
     else if(byte)a.getByteTimeDomainData(b);else a.getFloatTimeDomainData(b);
    }
-   const windows=this.buffers.map(b=>scopeWindow(b,rate,ms,byte?128:0,this.edgeSelect.value));
-   const range=scopeAmplitudeRange(this.buffers,windows,this.rangeSelect.value,byte);
+   const edge=this.edgeSelect.value,windows=this.buffers.map(b=>scopeWindow(b,rate,ms,byte?128:0,edge));
+   // On an edge miss, keep the last locked trace instead of silently free-running.
+   const display=edge==='free'?this.buffers:this.heldBuffers;
+   if(edge!=='free')for(let c=0;c<2;c++){
+    if(windows[c].triggered||!this.heldWindows[c]||this.heldWindows[c].count!==windows[c].count){this.heldBuffers[c].set(this.buffers[c]);this.heldWindows[c]=windows[c];}
+    else windows[c]=this.heldWindows[c];
+   }
+   const range=scopeAmplitudeRange(display,windows,this.rangeSelect.value,byte);
    this.clear();
    for(let c=0;c<2;c++){
     this.g.strokeStyle=scopeColors[c];this.g.lineWidth=this.mode==='library'?2:1.5;
     const w=windows[c];
-    if(this.mode==='original')drawOriginalTrace(this.g,this.buffers[c],w,range);
-    else if(this.mode==='vanilla')drawVanillaScope(this.g,this.buffers[c],w.from,w.count,range);
-    else this.libraries[c].drawWindow(this.g,0,0,this.canvas.width,this.canvas.height,w.from,w.count,range);
+    if(this.mode==='original')drawOriginalTrace(this.g,display[c],w,range);
+    else if(this.mode==='vanilla')drawVanillaScope(this.g,display[c],w.from,w.count,range);
+    else {const library=this.libraries[c];library.timeDomain=display[c];library.drawWindow(this.g,0,0,this.canvas.width,this.canvas.height,w.from,w.count,range);library.timeDomain=this.buffers[c];}
    }
    const label='±'+range+' · '+Number((windows[0].count*1000/rate).toPrecision(3))+' ms';
    if(this.rangeLabel.textContent!==label)this.rangeLabel.textContent=label;
-   const status=rate/1000+' kHz · '+this.analysers[0].fftSize+' samples';
+   const status=rate/1000+' kHz · '+this.analysers[0].fftSize+' samples'+(edge==='free'?' · Free run':windows.map((w,c)=>' · '+(c?'R':'L')+' '+(w.triggered?'locked':'waiting')).join(''));
    if(this.status.textContent!==status)this.status.textContent=status;
   }
   if(this.splitter)this.frame=requestAnimationFrame(t=>this.tick(t));
