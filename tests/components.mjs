@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {mountEnvelopeEditors} from '../v121/ui-components.mjs';
-import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v121/popup-panel.mjs';
-import {ScopeComparison,drawVanillaScope} from '../v121/scope-comparison.mjs';
+import {mountEnvelopeEditors,jogSpinnerRate} from '../v122/ui-components.mjs';
+import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v122/popup-panel.mjs';
+import {ScopeComparison,drawVanillaScope} from '../v122/scope-comparison.mjs';
 let checks=0;
 function check(value,label){assert.ok(value,label);checks++;console.log('PASS',label);}
 class El{
@@ -88,5 +88,5 @@ check(source.connections.size===2&&source.connections.has(destination)&&!baselin
 comparison.setGraph(null,null);
 check(source.connections.size===1&&raf.size===0,'audio stop releases all scope resources');
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
-check((html.match(/class="popup-panel /g)||[]).length===11&&!html.includes('class="popup-grip"'),'all eleven popups use shared generated chrome');
+check((html.match(/class="popup-panel /g)||[]).length===10&&!html.includes('class="popup-grip"'),'all ten popups use shared generated chrome');
 console.log(checks+' component checks passed');

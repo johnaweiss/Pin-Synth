@@ -5,7 +5,7 @@ import { DiagnosticSession } from './diagnostic-archive.mjs';
 import { topologyStamp, patchTopology, createTopology, remapPatch, instrumentRemovalMap } from './topology-v103.mjs';
 import { insertSegment, positionAtFrame, renderedNoteAtFrame, renderFrameAt, outputFrameAt, frameAtBeat } from './transport.mjs';
 import { topology, configureModelTopology, sources, dests, wavePaths, pinKey, allowedPin, frequencyKeys, names, envelopeKinds, envelopeFields, envelopeLevelFields, clone, specialStep, patchAssignment, seqModes, parseIni, validEnvelope, randomTick, validPreset, validSequenceItem, exportHeader, APPLICATION_VERSION, decodeBundle, configuredValue, generateEnvelope, randomCenterFrequency, randomPatchKeys, zeroDelayPin, outputDelayForbidden } from './model.mjs';
-import { renderListbox, registerSynthListbox, bindLibraryList } from './listbox.mjs';
+import { renderListbox, registerSynthListbox, bindLibraryList, setPickerLabel } from './listbox.mjs';
 import { generateLibraryName, literalFilter, newestFirst, planAppendNames, sequenceUsesDeleted, muteDeletedAssignments, undoMutedAssignments, clearNamedPatchDrafts } from './library-data.mjs';
 import { clampEnvelopeTimes } from './envelope-time.mjs';
 import { registerEnvelopeGraph, shiftEnvelopeLevels, shiftFrequencyEnvelope } from './envelope-graph.mjs';
@@ -16,7 +16,7 @@ import { createPersistentStore } from './storage.mjs';
 const $=id=>document.getElementById(id);
 const storage=createPersistentStore({factory:globalThis.indexedDB,journal:(()=>{try{return globalThis.localStorage;}catch{return undefined;}})(),onError:message=>error(message)});
 let reverbUnlocked=false;
-let matrixAllMode=false,matrixMoreOpen=false,activePalette="matrix-palette";
+let matrixAllMode=false,activePalette="matrix-palette";
 let hoverQuiet=false,outputScope=null;
 let config,masterEnv,sourceEnvs=[],selectedMaster=false,pins=new Map(),selectedPin=null,selectedSource=null,frequency=[],volume,wet,decay,ctx,node,running=false,tailing=false,busy=false,sourceId=0;
 const cells=new Map(),sourceButtons=[],inputButtons=[];
@@ -299,7 +299,7 @@ function renderFeedbackTrace(){
 function clickFeedbackTrace(){
  if(feedbackTraceState==='ready'){
   const url=URL.createObjectURL(new Blob([JSON.stringify(feedbackTraceReport)+'\n'],{type:'text/plain'}));
-  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v121.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v122.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
   feedbackTraceState='idle';feedbackTraceReport=null;
  }else if(feedbackTraceState==='recording'&&node){feedbackTraceState='waiting';node.port.postMessage({type:'feedback-trace-stop'});}
  else if(feedbackTraceState==='idle'&&node&&running&&!seqRunning&&!busy){feedbackTraceState='recording';feedbackTraceReport={version:APPLICATION_VERSION,engineRevision:APPLICATION_VERSION,patch:currentPreset('Current'),sampleRate:ctx?.sampleRate,dspFactor:activeDSPFactor};node.port.postMessage({type:'feedback-trace-start'});}
@@ -541,7 +541,7 @@ function envelopeControlValue(kind,field,envs){
 }
 function envelopeReadout(kind,field,value){
  if(value===undefined)return '—';
- if(envelopeLevelFields.includes(field)){if(kind==='freq'){if(value===0)return '0 Hz';const n=Math.log2(value);return (n>0?'+':'')+fmt(n)+' oct';}return pct(value);}
+ if(envelopeLevelFields.includes(field)){if(kind==='freq'){if(value===0)return '−∞ st';const n=Math.log2(value);return (n>0?'+':'')+fmt(n*12)+' st';}return pct(value);}
  if(value===null)return '∞';
  return fmt(value)+' s';
 }
@@ -588,19 +588,26 @@ function setScopedEnvelopeEnabled(enabled){
  }
  renderEnvelopeUI();commitPatchChange(before);
 }
-const selectedProfiles={amp:null,freq:null};
+const selectedProfiles={amp:null,freq:null},profileOrigins=new Map();
+const profileScope=(kind,targets=envelopeTargets(kind))=>kind+':'+targets.map(String).sort().join(',');
 const factoryProfiles=Object.fromEntries(envelopeKinds.map(k=>[k,builtinProfiles(k)]));
 let profileKind='amp';
 function profileChoices(kind){return {...factoryProfiles[kind],...Object.fromEntries(Object.entries(envelopeProfiles[kind]??{}).filter(([name,e])=>!isBuiltinProfile(name)&&validEnvelope(e)))};}
 function renderEnvelopeProfileButtons(kind,targets){
  const disabled=newRandomMode||seqPreviewPending||!targets.length;
- const name=selectedProfiles[kind],picker=$(kind+'-profile');
- picker.textContent=name??'Envelope profiles…';picker.disabled=disabled;$(kind+'-profile-save').disabled=disabled;
+ const picker=$(kind+'-profile'),choices=profileChoices(kind),scope=profileScope(kind,targets);
+ const shapes=targets.map(k=>liveInspection()?liveEnvelope(kind,k):getEnvelope(kind,k));
+ const matches=e=>shapes.length>0&&shapes.every(shape=>envelopeFields.every(f=>shape?.[f]===e[f]));
+ const exact=Object.keys(choices).find(n=>matches(choices[n]));
+ const origin=profileOrigins.get(scope),name=exact??(Object.hasOwn(choices,origin)?origin:null);
+ selectedProfiles[kind]=name??null;if(exact)profileOrigins.set(scope,exact);
+ setPickerLabel(picker,name,!!name&&!matches(choices[name]));picker.disabled=disabled;$(kind+'-profile-save').disabled=disabled;
  $(kind+'-profile-delete').disabled=disabled||!name||isBuiltinProfile(name);
 }
 function persistProfiles(){storage.write(envelopeProfileKey,clone(envelopeProfiles));}
 function refreshEnvelopeProfiles(kind,selected=selectedProfiles[kind]){
  selectedProfiles[kind]=selected&&Object.hasOwn(profileChoices(kind),selected)?selected:null;
+ if(selectedProfiles[kind])profileOrigins.set(profileScope(kind),selectedProfiles[kind]);else profileOrigins.delete(profileScope(kind));
  renderEnvelopeProfileButtons(kind,envelopeTargets(kind));
  if($('envelope-profile-dialog').open&&profileKind===kind)renderProfileList();
 }
@@ -611,7 +618,7 @@ function renderProfileList(){
   const kind=profileKind,shape=profileChoices(kind)[name];
   if(!shape)return;
   const before=beginPatchChange('Apply envelope profile');applyEnvelopeValues(kind,envelopeTargets(kind),shape);
-  selectedProfiles[kind]=name;$('envelope-profile-dialog').close();renderEnvelopeUI();commitPatchChange(before);
+  selectedProfiles[kind]=name;profileOrigins.set(profileScope(kind),name);$('envelope-profile-dialog').close();renderEnvelopeUI();commitPatchChange(before);
  });
 }
 function deleteProfiles(kind,keys){
@@ -621,7 +628,7 @@ function deleteProfiles(kind,keys){
  persistProfiles();refreshEnvelopeProfiles(kind);return true;
 }
 function exportProfiles(keys=null){
- downloadData(keys?'pin-synth-v121-selected-profiles.json':'pin-synth-v121-envelope-profiles.json',profileBundle(envelopeProfiles,keys?profileKind:null,keys));
+ downloadData(keys?'pin-synth-v122-selected-profiles.json':'pin-synth-v122-envelope-profiles.json',profileBundle(envelopeProfiles,keys?profileKind:null,keys));
 }
 async function importProfiles(raw){
  const incoming=decodeProfileBundle(raw),staged=clone(envelopeProfiles),conflicts=[];
@@ -640,7 +647,7 @@ function setupEnvelopeProfiles(){
  const dialog=$('envelope-profile-dialog'),id='envelope-profile-list';
  for(const kind of envelopeKinds){
   envelopeProfiles[kind]??={};
-  $(kind+'-profile').addEventListener('click',()=>{profileKind=kind;$('envelope-profile-heading').textContent=(kind==='amp'?'Amplitude':'Frequency')+' envelope profiles';$('envelope-profile-search').value='';dialog.showModal();managedLists.get(id)?.clear();renderProfileList();});
+  $(kind+'-profile').addEventListener('click',()=>{profileKind=kind;$('envelope-profile-heading').textContent=(kind==='amp'?'Amplitude':'Frequency')+' envelope profiles';$('envelope-profile-search').value='';if(!dialog.open)dialog.show();managedLists.get(id)?.clear();renderProfileList();});
   $(kind+'-profile-save').addEventListener('click',()=>{
    const targets=envelopeTargets(kind),envs=targets.map(k=>liveInspection()?liveEnvelope(kind,k):getEnvelope(kind,k)).filter(Boolean);
    if(!envs.length)return;
@@ -678,10 +685,10 @@ function renderEnvelopeKind(kind,targets,envs){
  const graph={...(activeEnvs[0]??defaultEnvelope(type))},dist=newRandomMode;
  const multi=!allEnvelopeScope()&&extraSelectedPins.size>0;
  const noDelay=kind==='amp'&&(multi?pinSelectionKeys().every(k=>outputDelayForbidden(k)):outputDelayForbidden(key)||!dist&&targets.length>0&&targets.every(k=>outputDelayForbidden(k)));
- let mixed=false,mixedLevels=false;
+ let mixed=false,mixedLevels=false;const mixedFields=[];
  for(const field of envelopeFields){
   const out=$(kind+'-'+field+'-value'),v=field==='delay'&&noDelay?0:envelopeControlValue(kind,field,envs);
-  if(v!==undefined)graph[field]=v;else{mixed=true;if(envelopeLevelFields.includes(field))mixedLevels=true;}
+  if(v!==undefined)graph[field]=v;else{mixed=true;mixedFields.push(field);if(envelopeLevelFields.includes(field))mixedLevels=true;}
   out.textContent=envelopeReadout(kind,field,v);envelopeValueSpinners.get(kind+'-'+field)?.refresh();
   const spin=$(kind+'-'+field+'-distribution');
   spin.hidden=!dist||field==='delay'&&noDelay;spin.disabled=seqPreviewPending||field==='delay'&&noDelay;
@@ -694,7 +701,7 @@ function renderEnvelopeKind(kind,targets,envs){
   }
  }
  graph.enabled=enabled??true;
- if(activePalette==='matrix-palette')$(kind+'-graph').configure?.(graph,{maxLevel:kind==='freq'?2**config.freqEnvelopeOctave.max:fieldConfig(kind,key,'level').max,log:kind==='freq',octaveMin:config.freqEnvelopeOctave.min,octaveMax:config.freqEnvelopeOctave.max,scope:(dist?'new:':'current:')+(key??'all'),disabled:seqPreviewPending||!dist&&!targets.length,mixed:!dist&&mixed,bypassed,noDelay,verticalDrag:allEnvelopeScope()||!mixedLevels});
+ if(activePalette==='matrix-palette')$(kind+'-graph').configure?.(graph,{maxLevel:kind==='freq'?2**config.freqEnvelopeOctave.max:fieldConfig(kind,key,'level').max,log:kind==='freq',octaveMin:config.freqEnvelopeOctave.min,octaveMax:config.freqEnvelopeOctave.max,scope:(dist?'new:':'current:')+(key??'all'),disabled:seqPreviewPending||!dist&&!targets.length,mixed:!dist&&mixed,mixedFields:dist?[]:mixedFields,bypassed,noDelay,verticalDrag:allEnvelopeScope()||!mixedLevels});
 
 }
 function envelopeDisplay(kind,automatic=false){
@@ -879,7 +886,7 @@ function updatePins(){
 // enabled; no selection is the bulk connected-pins scope.
 function pinGainScope(){
  if(seqPreviewPending||selectedPin===null&&(selectedSource!==null||selectedMaster))return null;
- const connected=liveInspection()?seqLiveNote.patch.pins.length:pins.size;
+ const connected=liveInspection()?seqLiveNote.patch.pins.some(p=>p.row!==topology.output):[...pins.keys()].some(key=>Number(key.split(':')[1])!==topology.output);
  if(allEnvelopeScope())return connected?'all':null;
  return connectedSelectedPins().length?'pin':null;
 }
@@ -896,9 +903,11 @@ function updatePinReadout(){
  const gain=valuesSelected.length&&valuesSelected.every(v=>v===valuesSelected[0])?valuesSelected[0]:null;
  $('remove').disabled=!active;$('remove').textContent=extraSelectedPins.size?'Remove pins':'Remove pin';$('pin-volume').disabled=!scope;
  syncMatrixControls();
+ $('pin-editor').querySelector('h2').textContent=all?'Mod Pins Amplitude':'Pin volume';$('pin-volume').classList.remove('mixed-values');
  if(all){
-  $('pin-description').textContent='All connected pins';
-  const values=liveInspection()?seqLiveNote.patch.pins.map(p=>p.gain):[...pins.values()],same=values.length&&values.every(v=>v===values[0]);
+  $('pin-description').textContent='All connected modulation pins';
+  const values=liveInspection()?seqLiveNote.patch.pins.filter(p=>p.row!==topology.output).map(p=>p.gain):[...pins].filter(([key])=>Number(key.split(':')[1])!==topology.output).map(([,v])=>v),same=values.length&&values.every(v=>v===values[0]);
+  $('pin-volume').classList.toggle('mixed-values',!same);
   if(sliderEdit?.id!=='pin-volume')$('pin-volume').value=same?values[0]:config.pinVolume.default;
   $('pin-value').textContent=same?Math.round(values[0]*100):'—';return;
  }
@@ -1101,10 +1110,10 @@ function matchingSavedPatch(patch=matrixSaveSnapshot('Current')){
 }
 function updateSaveButton(){
  const active=activeNamedPatch(),saved=matchingSavedPatch(),button=$('save'),newButton=$('save-new');
- button.textContent='Save';button.disabled=seqPreviewPending||!active;
- button.title=active?'Overwrite '+active.name+' in all sequences':'Select a saved patch, or use Save As';
+ button.textContent='Save';button.disabled=false;
+ button.title=active?'Overwrite '+active.name+' in all sequences':'Save this new patch';
  if(newButton){newButton.disabled=seqPreviewPending;newButton.title='Save a new independent named patch';}
- if(presetPlaceholder){presetPlaceholder.textContent='Patches ('+presets.length+')';presetPlaceholder.title=active?.name??saved?.name??'Saved patches';}
+ if(presetPlaceholder)setPickerLabel(presetPlaceholder,active?.name??saved?.name,!!active&&!saved);
 }
 let patchSaveNoticeTimer;
 function showSavedPatchName(name){
@@ -1387,7 +1396,7 @@ function wireFileExchange(button,input,kind){
  if(button)$(button).addEventListener('click',()=>$(input).click());
  $(input).addEventListener('change',async e=>{
   const file=e.target.files?.[0];e.target.value='';if(!file)return;
-  try{if(file.size>50*1024*1024)throw Error('File exceeds 50 MB.');if(await importBundle(JSON.parse(await file.text()),kind)){if(kind==='patches')setMatrixMore(false);}}
+  try{if(file.size>50*1024*1024)throw Error('File exceeds 50 MB.');if(await importBundle(JSON.parse(await file.text()),kind)){if(kind==='patches')closeSavedPatchList();}}
   catch(e){error('Import failed: '+e.message);}
  });
 }
@@ -1482,7 +1491,7 @@ function renderInstrumentCommands(){
   const b=$(id);b.disabled=false;b.title=maxed?'Maximum 10 — cannot add another':'Add with standard center frequency; stops audio automatically';
  }
 }
-function setAddMenu(open){$('matrix-add-menu').hidden=!open;$('matrix-add-toggle').setAttribute('aria-expanded',String(open));if(open){setMatrixMore(false);renderInstrumentCommands();}}
+function setAddMenu(open){$('matrix-add-menu').hidden=!open;$('matrix-add-toggle').setAttribute('aria-expanded',String(open));if(open){closeSavedPatchList();renderInstrumentCommands();}}
 let addQueue=Promise.resolve();
 function addInstrument(audio){
  setAddMenu(false);
@@ -1518,7 +1527,7 @@ function settingsBundle(){
 }
 function setupInstrumentSettings(){
  const dialog=$('instrument-settings');
- $('export-settings').addEventListener('click',()=>downloadData('pin-synth-v121-user-prefs.json',settingsBundle()));
+ $('export-settings').addEventListener('click',()=>downloadData('pin-synth-v122-user-prefs.json',settingsBundle()));
  const counts=[['default-oscillators','audioCount',config.defaultOscillators],['default-lfos','lfoCount',config.defaultLfos]].map(([id,key,range])=>{
   const el=$(id),getValue=()=>Number(el.value);
   const setValue=v=>{el.value=String(v);binding.refresh();};
@@ -1526,11 +1535,11 @@ function setupInstrumentSettings(){
   return {key,setValue,stop:binding.stop};
  });
  dialog.addEventListener('close',()=>counts.forEach(c=>c.stop()));
- $('global-settings').addEventListener('click',()=>{$('global-menu').hidden=true;$('global-menu-toggle').setAttribute('aria-expanded','false');counts.forEach(c=>c.setValue(startingTopology[c.key]));const diagnostic=$('settings-diagnostic-enabled'),heavy=$('settings-diagnostic-heavy');diagnostic.checked=diagnosticEnabled;diagnostic.disabled=diagnosticPreferenceLocked();heavy.checked=diagnosticDetail==='heavy';heavy.disabled=diagnostic.disabled||!diagnostic.checked;const dsp=$('dsp-factor');dsp.value=String(dspFactor());dsp.disabled=busy||seqRunning||!!audioTest;dialog.showModal?.();});
+ $('global-settings').addEventListener('click',()=>{$('global-menu').hidden=true;$('global-menu-toggle').setAttribute('aria-expanded','false');counts.forEach(c=>c.setValue(startingTopology[c.key]));const diagnostic=$('settings-diagnostic-enabled'),heavy=$('settings-diagnostic-heavy');diagnostic.checked=diagnosticEnabled;diagnostic.disabled=diagnosticPreferenceLocked();heavy.checked=diagnosticDetail==='heavy';heavy.disabled=diagnostic.disabled||!diagnostic.checked;const dsp=$('dsp-factor');dsp.value=String(dspFactor());dsp.disabled=busy||seqRunning||!!audioTest;if(!dialog.open)dialog.show();});
  $('settings-diagnostic-enabled').addEventListener('change',()=>{const enabled=$('settings-diagnostic-enabled');$('settings-diagnostic-heavy').disabled=enabled.disabled||!enabled.checked;});
  $('instrument-settings-form').addEventListener('submit',e=>{
   e.preventDefault();if(e.submitter?.value==='cancel'){dialog.close?.();return;}
-  try{const t=createTopology(Number($('default-oscillators').value),Number($('default-lfos').value));startingTopology={audioCount:t.audioCount,lfoCount:t.lfoCount};localStorage.setItem(instrumentKey,JSON.stringify(startingTopology));if(!$('settings-diagnostic-enabled').disabled)setDiagnosticPreference($('settings-diagnostic-enabled').checked,$('settings-diagnostic-heavy').checked?'heavy':'light');const dsp=$('dsp-factor'),nextDSP=dsp.disabled?null:Number(dsp.value);dialog.close?.();if(nextDSP!==null)setDSPPreference(nextDSP);}
+  try{const t=createTopology(Number($('default-oscillators').value),Number($('default-lfos').value));startingTopology={audioCount:t.audioCount,lfoCount:t.lfoCount};localStorage.setItem(instrumentKey,JSON.stringify(startingTopology));if(!diagnosticPreferenceLocked()&&!$('settings-diagnostic-enabled').disabled)setDiagnosticPreference($('settings-diagnostic-enabled').checked,$('settings-diagnostic-heavy').checked?'heavy':'light');const dsp=$('dsp-factor'),nextDSP=dsp.disabled?null:Number(dsp.value);dialog.close?.();if(nextDSP!==null)setDSPPreference(nextDSP);}
   catch(e){error(e.message);}
  });
  $('matrix-remove-instrument').addEventListener('click',removeInstrument);
@@ -1705,7 +1714,7 @@ function persistSequence(){
  if(sequenceSaveTimer){clearTimeout(sequenceSaveTimer);sequenceSaveTimer=0;}
  if(sequenceIdleSave&&typeof cancelIdleCallback==='function'){cancelIdleCallback(sequenceIdleSave);sequenceIdleSave=0;}
  try{storage.write(sequenceKey,encodeSequenceRecord({...sequence,performanceData:sequencePerformanceSnapshot()}));storage.syncUndo('sequence',sequenceHistory)}catch{}
- renderSequenceHistory();
+ renderSequenceHistory();renderSavedSequences();
 }
 function deferSequenceSave(){
  // Storage is synchronous; never write it repeatedly during slider motion.
@@ -2011,15 +2020,14 @@ function setupPopups(){
  const options=[
   ['global-menu',()=>{$('global-menu').hidden=true;$('global-menu-toggle').setAttribute('aria-expanded','false');},()=>[$('global-menu-toggle')]],
   ['matrix-add-menu',()=>setAddMenu(false),()=>[$('matrix-add-toggle')]],
-  ['matrix-more',()=>setMatrixMore(false),()=>[$('matrix-more-toggle')]],
   ['saved-patch-pane',closeSavedPatchList,()=>[$('saved-patches')]],
   ['sequence-more',closeSequenceMenu,()=>[$('sequence-more-toggle'),$('import-conflict-dialog')]],
   ['step-pane',closeStepPane,()=>seqPickers],
-  ...['instrument-settings','duplicate-dialog','shortcut-dialog','import-conflict-dialog','envelope-profile-dialog'].map(id=>[id,() => $(id).close?.('cancel'),()=>[],true])
+  ...['instrument-settings','shortcut-dialog','envelope-profile-dialog','duplicate-dialog','import-conflict-dialog'].map(id=>[id,() => $(id).close?.('cancel'),()=>[],['duplicate-dialog','import-conflict-dialog'].includes(id),true])
  ];
- for(const [id,close,triggers,modal] of options){
+ for(const [id,close,triggers,modal,dialog] of options){
   const resize=['step-pane','saved-patch-pane','sequence-more','envelope-profile-dialog'].includes(id);
-  bindPopupPanel($(id),{close,triggers,modal,resizable:resize,minHeight:id==='step-pane'?360:210});
+  bindPopupPanel($(id),{close,triggers,modal,dialog,dismissOutside:modal||!['step-pane','saved-patch-pane','sequence-more','instrument-settings','shortcut-dialog','envelope-profile-dialog'].includes(id),resizable:resize,minHeight:id==='step-pane'?360:210});
  }
 }
 function setupStepPane(){
@@ -2385,7 +2393,7 @@ function setupGlobalMenu(){
   try{if(await importBundle(modulationDemoSequenceBundle(),'sequences',{demoOnly:true}))switchPalette('sequencer-panel');}
   catch(e){error('Could not import demo sequence: '+e.message);}
  });
- $('global-shortcuts').addEventListener('click',()=>{close();shortcuts.showModal?.();});
+ $('global-shortcuts').addEventListener('click',()=>{close();if(!shortcuts.open)shortcuts.show();});
  document.addEventListener?.('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){close();button.focus?.();e.preventDefault();}});
 }
 function selectedStepIndices(){
@@ -2499,7 +2507,7 @@ function syncMatrixControls(){
  const pinId=$('selected-pin-id'),label=!all?selectedPinLabel():'';
  if(pinId.textContent!==label)pinId.textContent=label;pinId.title=label;hide('selected-pin-id',!label);
  $('matrix-control-title').textContent=all?'Global envelopes':selectedMaster?'Master envelope':selectedPin!==null?(extraSelectedPins.size?'Selected pin envelopes':'Pin envelopes'):'Source envelope';
- $('matrix-deselect').textContent=all?'Global: ON':'Global: OFF';$('matrix-deselect').setAttribute('aria-pressed',String(all));$('matrix-deselect').disabled=!picked;
+ $('matrix-deselect').textContent='Global';$('matrix-deselect').setAttribute('aria-pressed',String(all));$('matrix-deselect').disabled=!picked;
 }
 function toggleMatrixAll(){
  stopEnvelopeGestures();
@@ -2511,17 +2519,11 @@ function deselectMatrix(){
  stopEnvelopeGestures();newRandomMode=false;$('envelope-new-random').setAttribute('aria-pressed','false');matrixAllMode=false;
  extraSelectedPins.clear();selectedPin=null;selectedSource=null;selectedMaster=false;updatePins();updateFrequencyUI();
 }
-function setMatrixMore(open){
- if(open)setAddMenu(false);
- matrixMoreOpen=!!open;if(!open)closeSavedPatchList();
- $('matrix-more').hidden=!matrixMoreOpen;
- $('matrix-more-toggle').setAttribute('aria-expanded',String(matrixMoreOpen));
-}
 function switchPalette(id){
  if(!paletteIds.includes(id))return;
  if(activePalette!==id){
   stopEnvelopeGestures();finishSequenceChange();
-  closeStepPane();closeSavedPatchList();closeSequenceMenu();setMatrixMore(false);setAddMenu(false);
+  closeStepPane();closeSavedPatchList();closeSequenceMenu();closeSavedPatchList();setAddMenu(false);
   clearPinDrag();cancelPointerDrag();stopDragScroll();stepDrag=null;clearStepPreview();
   // Keep every control, its state and scroll position alive; only visibility changes.
   activePalette=id;
@@ -2543,12 +2545,11 @@ function advancePalette(direction){
 }
 function setupPaletteScreens(){
  $('matrix-deselect').addEventListener('click',toggleMatrixAll);
- $('matrix-more-toggle').addEventListener('click',()=>{closeSavedPatchList();setMatrixMore(!matrixMoreOpen);});
  document.addEventListener?.('keydown',e=>{
   if(e.defaultPrevented||$('shortcut-dialog').open)return;
   if(e.key==='Escape'&&pinDrag)return;
   if(e.key==='Escape'){
-   if(matrixMoreOpen){setMatrixMore(false);$('matrix-more-toggle').focus?.();}
+   if(!$('saved-patch-pane').hidden){closeSavedPatchList();$('saved-patches').focus?.();}
    else if(activePalette==='matrix-palette'&&!$('matrix-control-frame').hidden&&!textEditingTarget(e.target)&&!$('saved-patch-pane').contains?.(e.target)){
     if(matrixAllMode||!(selectedPin!==null||selectedSource!==null||selectedMaster))closeMatrixControls();else toggleMatrixAll();
    }
@@ -2558,8 +2559,7 @@ function setupPaletteScreens(){
    if(e.key==='ArrowLeft'||e.key==='ArrowUp'){e.preventDefault();advancePalette(-1);}
   }
  });
- $('matrix-more').addEventListener('click',e=>{if(['export','reset'].includes(e.target.id))setMatrixMore(false);});
- setMatrixMore(false);switchPalette(activePalette);
+ closeSavedPatchList();switchPalette(activePalette);
 }
 function setupSequenceView(){
  try{seqFollow=localStorage.getItem(sequenceViewKey)==='follow';}catch{}
@@ -2678,6 +2678,7 @@ function selectSequenceStep(i,toggle=true,extend=false,keepRange=false,positionP
  // Active playback is never disturbed by an editor selection. Paused
  // positioning is explicit and the worklet owns the next beat deadline.
  if(positionPaused&&seqPaused)positionPausedStep(i);
+ if(stepPaneIndex>=0&&stepPaneIndex!==i){seqPickers[stepPaneIndex]?.setAttribute('aria-expanded','false');clearStepPaneAudition();stepPaneIndex=i;const step=sequence.steps[i];stepPaneChoice=stepBaseAssignment(step)==='random'?(step.fixedPatch??'current'):stepBaseAssignment(step);stepPaneGroupChoice=null;seqPickers[i]?.setAttribute('aria-expanded','true');renderStepPane();}
 }
 function ensureEditingStep(){
  if(!seqRunning)return !seqPreviewPending;
@@ -2759,11 +2760,11 @@ function editPinGain(value){
  const scope=pinGainScope();
  if(!scope)return;
  if(scope==='all'){
-  const transform=base=>({...base,pins:base.pins.map(p=>({...p,gain:value}))});
+  const transform=base=>{const output=patchTopology(base).output;return {...base,pins:base.pins.map(p=>p.row===output?p:{...p,gain:value})};};
   if(seqRunning&&seqSelected<0){
    const voice=seqLiveNote?.voice??null,patch=stepPatchFor(seqActive,voice);if(patch&&seqActive>=0)rememberStepPatch(seqActive,voice,transform(patch));
-   for(const key of pins.keys())pins.set(key,value);
-  }else{for(const key of pins.keys())pins.set(key,value);sendPatch(false,transform);}
+   for(const key of pins.keys())if(Number(key.split(':')[1])!==topology.output)pins.set(key,value);
+  }else{for(const key of pins.keys())if(Number(key.split(':')[1])!==topology.output)pins.set(key,value);sendPatch(false,transform);}
   updatePinReadout();$('pin-value').textContent=Math.round(value*100);return;
  }
  const keys=new Set(connectedSelectedPins());if(!keys.size)return;
@@ -2913,6 +2914,8 @@ function sequenceSnapshot(){
 function renderSavedSequences(){
  const picker=$('saved-sequences');
  if(!savedSequences.some(x=>x.name===picker.value))picker.value='';
+ const active=savedSequences.find(x=>x.name===picker.value);
+ setPickerLabel($('sequence-more-toggle'),active?.name,!!active&&!!sequence&&JSON.stringify(encodeSequenceRecord(sequenceSnapshot()))!==JSON.stringify(encodeSequenceRecord(active.sequence)));
  $('saved-sequence-heading').textContent='Saved sequences ('+savedSequences.length+') · newest first';
  if(!seqMore)return;
  const sorted=newestFirst(savedSequences,item=>item.createdAt);
@@ -3641,7 +3644,8 @@ function acceptMatrixSignal(m){
  if(activePalette==='matrix-palette'&&output.textContent!==message){output.textContent=message;output.title=message;}
  logSync('matrix-signal',{peak:m.peak,span:m.span,channels:m.channels,frequency:m.frequency,renderFrequency:m.renderFrequency,dspRate:m.dspRate,engineRevision:m.engineRevision,sync:m.sync,masterEnvelope:m.masterEnvelope,outputEnvelopes:m.outputEnvelopes,limited:m.limited,frame:m.frame,outputPins:connected,state:ctx?.state,renderGaps:m.renderGaps,renderGapFrames:m.renderGapFrames,underrunEvents:device?.underrunEvents,underrunDuration:device?.underrunDuration});
 }
-function error(message){$('error').textContent=message;$('error').hidden=false;if(activePalette==='sequencer-panel')setSequenceHealth(message);}
+let noticeTimer;
+function error(message){const el=$('error');clearTimeout(noticeTimer);el.textContent=message;el.classList.add('visible');noticeTimer=setTimeout(()=>el.classList.remove('visible'),5000);}
 function setSequenceHealth(message){
  const el=$('sequence-health');el.textContent=message;el.hidden=!message;
 }
@@ -3870,7 +3874,7 @@ async function startAudioTest(kind){
    gain.gain.setValueAtTime(.055,t+7.96);gain.gain.linearRampToValueAtTime(0,t+8);
    osc.connect(gain);gain.connect(audio.destination);osc.start(t);osc.stop(t+8.01);
   }else{
-   await audio.audioWorklet.addModule(new URL('./engine-v121.mjs',import.meta.url));
+   await audio.audioWorklet.addModule(new URL('./engine-v122.mjs',import.meta.url));
    if(audioTest!==test)return;
    const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:1,level:1,release:null,endLevel:1,enabled:false};
    const patch={name:'Audio diagnostic',topology:topologyStamp(t),frequency:[440,440,1,1],pins:[{source:0,row:t.output,gain:.5,pan:-1,ampEnv:env},{source:3,row:t.output,gain:.5,pan:1,ampEnv:env}],sourceEnvs:Array(4).fill(env),masterEnv:env,volume:.12,wet:0,decay:.1};
@@ -3888,13 +3892,13 @@ async function startPlayback(mode='matrix',stepVolume=1){
  if(busy||running)return;
  busy=true;cancelTailWatchdog();
  if(emergencyStopping&&outputSafetyGain&&ctx){const g=outputSafetyGain.gain;g.cancelScheduledValues?.(ctx.currentTime);g.setValueAtTime(1,ctx.currentTime);emergencyStopping=false;}
- transport();$('error').hidden=true;
+ transport();$('error').classList.remove('visible');
  try{
   const audio=getAudioContext();
   await resumeAudio(audio);
   if(audio.state!=='running')throw Error('Audio device is not running. Tap Start again.');
   if(!node){
-   await ctx.audioWorklet.addModule(new URL('./engine-v121.mjs',import.meta.url));
+   await ctx.audioWorklet.addModule(new URL('./engine-v122.mjs',import.meta.url));
    activeDSPFactor=dspFactor();
    $('audio-rate').textContent=audio.sampleRate.toLocaleString()+' Hz · DSP '+(audio.sampleRate*activeDSPFactor).toLocaleString()+' Hz';
    const capture=beginDiagnostic(audio,mode);
@@ -3942,17 +3946,25 @@ async function startPlayback(mode='matrix',stepVolume=1){
 }
 async function boot(){
  try{
-  const response=await fetch(new URL('./config-v121.ini',import.meta.url));if(!response.ok)throw Error('Cannot load configuration');const ini=await response.text();
+  const response=await fetch(new URL('./config-v122.ini',import.meta.url));if(!response.ok)throw Error('Cannot load configuration');const ini=await response.text();
   config=parseIni(ini);readStartingTopology();readDSPPreference();readPerformancePreferences();
   readDiagnosticPreference();renderAudioDiagnostics();
   $('diagnostic-download').addEventListener('click',downloadDiagnostic);
   for(const action of ['click','input','change','keydown','pointerdown','pointerup'])document.addEventListener(action,recordDiagnosticUI,true);
   $('feedback-trace').addEventListener('click',clickFeedbackTrace);$('test-native').addEventListener('click',()=>startAudioTest('native'));$('test-worklet').addEventListener('click',()=>startAudioTest('worklet'));
   mountEnvelopeEditors($('envelope-grid'));registerSynthListbox();registerEnvelopeGraph(config);
-   const scaleButton=$('freq-scale');const sc=config.freqEnvelopeScale;let scale=sc.default;try{const saved=Number(localStorage.getItem('pin-synth-frequency-viewport-scale'));if(saved>=sc.min&&saved<=sc.max)scale=saved;}catch{}const applyScale=v=>{scale=v;scaleButton.textContent=String(v);$('freq-graph').setScale(v);try{localStorage.setItem('pin-synth-frequency-viewport-scale',String(v));}catch{}};const scaleBinding=bindNumberSpinner(scaleButton,{...sc,getValue:()=>scale,setValue:v=>{applyScale(v);scaleBinding.refresh();},pixelsPerTick:12,fling:false});applyScale(scale);scaleBinding.refresh();
+   const scaleButton=$('freq-scale');const sc=config.freqEnvelopeScale;let scale=sc.default;try{const saved=Number(localStorage.getItem('pin-synth-frequency-viewport-scale'));if(saved>=sc.min&&saved<=sc.max)scale=saved;}catch{}const applyScale=v=>{scale=v;scaleButton.textContent=String(v);$('freq-graph').setScale(v);try{localStorage.setItem('pin-synth-frequency-viewport-scale',String(v));}catch{}};const scaleBinding=bindNumberSpinner(scaleButton,{...sc,getValue:()=>Math.min(sc.max,$('freq-graph').scale??scale),setValue:v=>{applyScale(v);scaleBinding.refresh();},pixelsPerTick:12,fling:false});applyScale(scale);scaleBinding.refresh();
   if(typeof IntersectionObserver==='function'){try{outputScope=new ScopeComparison({modeSelect:$('scope-implementation'),baselinePanel:$('scope-baseline'),alternateCanvas:$('scope-alternate-canvas'),alternateStatus:$('scope-alternate-status'),baseline:{panel:$('matrix-scope'),canvas:$('scope-canvas'),enabled:$('scope-enabled'),freeze:$('scope-freeze'),channel:$('scope-channel'),windowSelect:$('scope-window'),rangeSelect:$('scope-range'),rangeLabel:$('scope-range-label'),status:$('scope-status')}});}catch{$('scope-status').textContent='Scope unavailable';}}
   // Load existing browser data before enabling editing or painting the matrix.
-  await storage.open([presetKey,stateKey,sequenceKey,savedSequencesKey,envelopeProfileKey]);
+  const storageMode=await storage.open([presetKey,stateKey,sequenceKey,savedSequencesKey,envelopeProfileKey]);
+  $('update-available').addEventListener('click',async()=>{
+   if(storageMode!=='indexeddb'){error('Cannot confirm that current edits will survive the update. Export a backup before reloading.');return;}
+   if(!approve('Install update? Your current unsaved settings will be retained. Playback will stop.'))return;
+   stopEnvelopeGestures();finishSliderEdit();finishSequenceChange();persistState();if(sequence)persistSequence();storage.checkpoint();
+   if(await storage.flush()===false){error('Update cancelled: unable to save current settings.');return;}
+   try{await navigator.serviceWorker?.getRegistration().then(reg=>reg?.update());}catch{}
+   location.reload();
+  });
    envelopeProfiles=storage.read(envelopeProfileKey,{amp:{},freq:{}});setupEnvelopeProfiles();
   history=storage.readUndo('patch').filter(entry=>(!entry.saved||entry.libraryDelete)&&(!entry.editor||validPreset(entry.editor)));sequenceHistory=storage.readUndo('sequence');
   undoSerial=Math.max(history.at(-1)?.undoOrder??0,sequenceHistory.at(-1)?.undoOrder??0);
@@ -3984,10 +3996,10 @@ async function boot(){
     renderEnvelopeUI();
    });
    for(const field of envelopeFields){
-    const valueControl=$(kind+'-'+field+'-value'),level=envelopeLevelFields.includes(field),log=kind==='freq'&&level,range=log?config.freqEnvelopeOctave:level?envConfig(kind,field):config.envelopeTime;
+    const valueControl=$(kind+'-'+field+'-value'),level=envelopeLevelFields.includes(field),log=kind==='freq'&&level,range=log?{min:config.freqEnvelopeOctave.min*12,max:config.freqEnvelopeOctave.max*12,default:config.freqEnvelopeOctave.default*12,step:1}:level?envConfig(kind,field):config.envelopeTime;
     const current=()=>envelopeControlValue(kind,field,envelopeReadFields(kind,envelopeTargets(kind)));
-    const get=()=>{const v=current();return log?(v>0?Math.log2(v):range.min):v===null?range.max:Number.isFinite(v)?v:range.default;};
-    const set=v=>{const next=log?2**v:v;if(newRandomMode)setTemplateField(kind,field,next);else applyEnvelopeValues(kind,envelopeTargets(kind),{[field]:next});renderEnvelopeUI();};
+    const get=()=>{const v=current();return log?(v>0?Math.log2(v)*12:range.min):v===null?range.max:Number.isFinite(v)?v:range.default;};
+    const set=v=>{const next=log?2**(v/12):v;if(newRandomMode)setTemplateField(kind,field,next);else applyEnvelopeValues(kind,envelopeTargets(kind),{[field]:next});renderEnvelopeUI();};
     const enabled=()=>!seqPreviewPending&&(newRandomMode||envelopeTargets(kind).length>0)&&!(kind==='amp'&&field==='delay'&&(newRandomMode?outputDelayForbidden(templateFieldKey(kind,field)):envelopeTargets(kind).every(k=>outputDelayForbidden(k))));
     const valueBinding=bindNumberSpinner(valueControl,{min:range.min,max:range.max,step:range.step,getValue:get,setValue:set,onStart:()=>{if(newRandomMode)beginTemplateGesture();else beginSliderEdit(kind+'-'+field);},onEnd:()=>{if(newRandomMode)finishTemplateGesture();else finishSliderEdit();},isEnabled:enabled,onTap:field==='release'?()=>{const v=current()===null?$(kind+'-graph').finiteTime(field):null;if(newRandomMode)setTemplateField(kind,field,v);else applyEnvelopeValues(kind,envelopeTargets(kind),{[field]:v});renderEnvelopeUI();}:undefined});
     envelopeValueSpinners.set(kind+'-'+field,valueBinding);
@@ -4006,7 +4018,7 @@ async function boot(){
   wireSlider('output-volume',v=>editOutputField('volume',v));
   wireSlider('wet',v=>editOutputField('wet',v));
   wireSlider('tail',v=>editOutputField('decay',v));
-  $('play').addEventListener('click',startStop);$('reset').addEventListener('click',newPatch);$('reset').disabled=false;$('random').addEventListener('click',randomPatch);$('random').disabled=false;$('back').addEventListener('click',backPatch);$('save').addEventListener('click',()=>{if(activeNamedPatch())savePreset();});$('save-new')?.addEventListener('click',()=>savePreset(true));updateSaveButton();
+  $('play').addEventListener('click',startStop);$('reset').addEventListener('click',newPatch);$('reset').disabled=false;$('random').addEventListener('click',randomPatch);$('random').disabled=false;$('back').addEventListener('click',backPatch);$('save').addEventListener('click',()=>{if(seqPreviewPending){error('Patch is loading; retry when it is ready.');return;}savePreset();});$('save-new')?.addEventListener('click',()=>savePreset(true));updateSaveButton();
   wireFileExchange(null,'patch-file','patches');wirePickerAudio($('saved-patches'));
   readPresets();setupSequence();setupInstrumentSettings();updateBack();transport();
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){finishSliderEdit();persistState();if(sequence)persistSequence();void storage.flush()}if(seqRunning){logSync('visibility',{state:document.visibilityState,...deviceClockDiagnostics(ctx)});if(document.visibilityState==='visible'){acquireScreenWake();recoverAudio();}}});

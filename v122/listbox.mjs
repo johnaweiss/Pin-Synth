@@ -67,6 +67,7 @@ export function registerSynthListbox(){
  if(typeof customElements==='undefined'||customElements.get('synth-listbox'))return;
  customElements.define('synth-listbox',class extends HTMLElement{
   /** @param {Choice[]} choices @param {Selection} selected @param {(value:string,event?:MouseEvent)=>void} choose @param {Disabled} [disabled] */
+  connectedCallback(){setListVisibleLines(this,Number(this.getAttribute('visible-lines')));}
   render(choices,selected,choose,disabled=false){renderListbox(this,choices,selected,choose,disabled);}
  });
 }
@@ -176,4 +177,17 @@ export function bindLibraryList(list,search,toolbar,actions){
   get highlighted(){return [...highlights];},
   get selecting(){return mode;}
  };
+}
+
+/** A collapsed picker always names its current item, including its edit state. */
+export function pickerLabel(name,modified=false){
+ return name?(modified?name+' · unsaved':name):'Unsaved';
+}
+export function setPickerLabel(element,name,modified=false){
+ element.textContent=pickerLabel(name,modified);
+ element.title=name?(modified?name+' — modified, unsaved':name):'Unsaved';
+}
+export function setListVisibleLines(list,lines){
+ if(Number.isInteger(lines)&&lines>0)list.style.setProperty('--list-visible-lines',String(lines));
+ else list.style.removeProperty('--list-visible-lines');
 }

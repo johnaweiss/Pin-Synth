@@ -25,11 +25,12 @@ export function mountPopupChrome(panel,{resizable=false,doc=panel.ownerDocument}
  panel.classList.add('popup-panel');if(resizable)panel.classList.add('popup-resizable');
  return {handle,resizeTop,resizeBottom};
 }
-export function bindPopupPanel(panel,{close,triggers=()=>[],modal=false,resizable=false,minHeight=210,host=globalThis.window,doc=globalThis.document}={}){
+export function bindPopupPanel(panel,{close,triggers=()=>[],modal=false,dialog=modal,dismissOutside=true,resizable=false,minHeight=210,host=globalThis.window,doc=globalThis.document}={}){
  if(!panel)return;
  const {handle,resizeTop,resizeBottom}=mountPopupChrome(panel,{resizable,doc});
  let x=0,y=0,drag=null,resize=null;
- const visible=()=>modal?panel.open:!panel.hidden;
+ const visible=()=>dialog?panel.open:!panel.hidden;
+ if(dialog&&!modal)panel.classList.add('modeless');
  const margin=Number.parseFloat(host?.getComputedStyle?.(panel)?.getPropertyValue('--popup-viewport-margin'))||4;
  const bounds=()=>{
   const v=host?.visualViewport;
@@ -85,6 +86,6 @@ export function bindPopupPanel(panel,{close,triggers=()=>[],modal=false,resizabl
   }else if(panel.contains?.(e.target)||triggers().some(t=>t&&(t===e.target||t.contains?.(e.target))))return;
   close?.();
  };
- if(modal)panel.addEventListener('pointerdown',outside);
- else doc?.addEventListener?.('pointerdown',outside);
+ if(dismissOutside){if(modal)panel.addEventListener('pointerdown',outside);
+ else doc?.addEventListener?.('pointerdown',outside);}
 }

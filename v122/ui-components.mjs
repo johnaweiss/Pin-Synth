@@ -50,9 +50,9 @@ export function bindNumberSpinner(element,options){
  function setVertical(value){const v=snapSpinner(value,vertical.min,typeof vertical.max==='function'?vertical.max():vertical.max,vertical.step);if(v!==vertical.getValue())vertical.setValue(v);}
  function stop(){flush();drag=null;if(activeSpinner===stop)activeSpinner=null;if(frame!==null&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(frame);frame=null;velocity=0;if(active){active=false;onEnd();}}
  function jog(now){
-  frame=null;if(!drag?.jog)return;
+  frame=null;if(!drag?.jog&&!drag?.verticalJog)return;
   const elapsed=Math.max(0,Math.min(100,now-lastTime));lastTime=now;
-  setTick(position+jogSpinnerRate(drag.offset)*elapsed);
+  if(drag.verticalJog){drag.verticalPosition+=jogSpinnerRate(drag.startY-drag.currentY)*elapsed*vertical.step;setVertical(drag.verticalPosition);const accepted=vertical.getValue();if(Math.abs(accepted-drag.verticalPosition)>vertical.step)drag.verticalPosition=accepted;}else setTick(position+jogSpinnerRate(drag.offset)*elapsed);
   frame=requestAnimationFrame(jog);
  }
  function typeValue(initial){
@@ -82,7 +82,7 @@ export function bindNumberSpinner(element,options){
    drag.axis=lockedDragAxis(drag.axis,e.clientX-drag.startX,e.clientY-drag.startY);
    if(!drag.axis)return;
    drag.moved=true;
-   if(drag.axis==='y'){const value=drag.verticalOrigin-(e.clientY-drag.startY)/drag.verticalPixels*vertical.step;queue(()=>setVertical(value));e.preventDefault();return;}
+   if(drag.axis==='y'){if(vertical.jog&&drag.mouse){drag.currentY=e.clientY;if(!drag.verticalJog){drag.verticalJog=true;drag.verticalPosition=vertical.getValue();lastTime=performance.now();frame=requestAnimationFrame(jog);}e.preventDefault();return;}const value=drag.verticalOrigin-(e.clientY-drag.startY)/drag.verticalPixels*vertical.step;queue(()=>setVertical(value));e.preventDefault();return;}
    if(!horizontalEnabled()){e.preventDefault();return;}
   }
   const point=coord(e),dt=Math.max(1,e.timeStamp-drag.time),instant=(point-drag.last)/dt;
@@ -92,7 +92,7 @@ export function bindNumberSpinner(element,options){
  handle.addEventListener('pointerup',e=>{
   if(drag?.id!==e.pointerId)return;
   flush();
-  if(drag.jog){const tap=!drag.moved;stop();if(tap&&onTap){start();onTap();stop();}return;}
+  if(drag.jog||drag.verticalJog){const tap=!drag.moved;stop();if(tap&&onTap){start();onTap();stop();}return;}
   const age=e.timeStamp-drag.time,canThrow=fling&&horizontalEnabled()&&(!vertical||drag.axis==='x')&&!drag.mouse&&shouldThrowSpinner(drag.velocity,age,drag.last-drag.start)&&typeof requestAnimationFrame==='function';
   velocity=Math.max(-.18,Math.min(.18,drag.velocity));const tap=!drag.moved;drag=null;
   if(tap&&onTap){onTap();stop();return;}
@@ -120,10 +120,10 @@ export function bindNumberSpinner(element,options){
 const envelopeTimeControls=[['delay','Delay'],['attack','Attack'],['sustain','Sustain'],['release','Release']];
 const envelopeLevelControls=[['startLevel','Start'],['level','Max'],['endLevel','End']];
 export function mountEnvelopeEditors(host){
- const row=(kind,fields,style)=>'<div class="env-'+style+'-row">'+fields.map(([field,label])=>'<div class="env-value"><span>'+label+'</span><output id="'+kind+'-'+field+'-value" tabindex="0">—</output><button class="distribution-spin" id="'+kind+'-'+field+'-distribution" type="button" aria-label="'+label+' New Random distribution" hidden>0%</button></div>').join('')+'</div>';
+ const row=(kind,fields,style)=>'<div class="env-'+style+'-row"><span class="env-row-label">'+(style==='time'?'Duration':kind==='freq'?'Frequency':'Amplitude')+'</span>'+fields.map(([field,label])=>'<div class="env-value"><span>'+label+'</span><output id="'+kind+'-'+field+'-value" tabindex="0">—</output><button class="distribution-spin" id="'+kind+'-'+field+'-distribution" type="button" aria-label="'+label+' New Random distribution" hidden>0%</button></div>').join('')+'</div>';
  host.innerHTML=[['amp','Amplitude'],['freq','Frequency']].map(([kind,title])=>{
   const graph='<synth-envelope id="'+kind+'-graph"></synth-envelope>';
-  const viewport=kind==='freq'?'<div class="freq-graph-row"><div class="freq-scale-control"><output id="freq-scale" tabindex="0" aria-label="Vertical frequency scale in octaves" title="Drag, scroll or type to set visible octave span">4</output><span>oct</span></div>'+graph+'</div>':graph;
-  return '<div class="envelope-editor" id="'+kind+'-editor"><div class="env-heading"><div class="env-title"><h3 id="'+kind+'-heading">'+title+' envelope</h3><span class="env-bypass-status" id="'+kind+'-envelope-status" hidden></span></div></div><div class="env-profile"><button type="button" class="profile-picker" id="'+kind+'-profile" aria-haspopup="dialog">Envelope profiles…</button><button type="button" id="'+kind+'-profile-save">Save</button><button type="button" id="'+kind+'-profile-delete">Delete</button></div>'+viewport+'<div class="env-values" aria-label="'+title+' envelope parameters">'+row(kind,envelopeTimeControls,'time')+row(kind,envelopeLevelControls,'level')+'</div></div>';
+  const viewport=kind==='freq'?'<div class="freq-graph-row"><div class="freq-scale-control"><output id="freq-scale" tabindex="0" aria-label="Vertical frequency scale in octaves" title="Drag, scroll or type to set visible octave span">4</output><span id="freq-scale-unit">oct</span></div>'+graph+'</div>':graph;
+  return '<div class="envelope-editor" id="'+kind+'-editor"><div class="env-heading"><div class="env-title"><h3 id="'+kind+'-heading">'+title+' envelope</h3><span class="env-bypass-status" id="'+kind+'-envelope-status" hidden></span></div></div><div class="env-profile"><button type="button" class="profile-picker" id="'+kind+'-profile" aria-haspopup="dialog">Unsaved</button><button type="button" id="'+kind+'-profile-save">Save</button><button type="button" id="'+kind+'-profile-delete">Delete</button></div>'+viewport+'<div class="env-values" aria-label="'+title+' envelope parameters">'+row(kind,envelopeTimeControls,'time')+row(kind,envelopeLevelControls,'level')+'</div></div>';
  }).join('');
 }

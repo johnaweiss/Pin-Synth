@@ -1,18 +1,18 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-version="122">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#15191c">
-<title>Pin Synth v121</title>
+<title>Pin Synth v122</title>
 <link rel="manifest" href="/Pin-Synth/manifest.webmanifest?v=3">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="icon" href="./icon-192.png" type="image/png">
-<link rel="stylesheet" href="v121/style.css">
-<link rel="stylesheet" href="v121/palettes.css">
-<link rel="stylesheet" href="v121/editing.css">
-<link rel="stylesheet" href="v121/screens.css">
-<link rel="stylesheet" href="v121/components.css">
+<link rel="stylesheet" href="v122/style.css">
+<link rel="stylesheet" href="v122/palettes.css">
+<link rel="stylesheet" href="v122/editing.css">
+<link rel="stylesheet" href="v122/screens.css">
+<link rel="stylesheet" href="v122/components.css">
 </head>
 <body>
 <div class="global-menu-anchor">
@@ -29,26 +29,20 @@
   <button id="import-modulation-demo-sequence" type="button">Import demo sequence</button>
   <div class="drawer-heading">Preferences</div>
   <button id="global-dark-mode" type="button" aria-pressed="true">Dark Mode: ON</button>
-  <button id="global-settings" type="button">Settings</button>
+  <button id="global-settings" type="button">Settings</button><button id="update-available" type="button" hidden>Update avail</button>
   <button id="global-shortcuts" type="button">Keyboard shortcuts</button>
  </nav>
 </div>
-<dialog id="instrument-settings" class="popup-panel duplicate-dialog" aria-labelledby="instrument-settings-title"><form id="instrument-settings-form" method="dialog"><header class="popup-header"><h2 id="instrument-settings-title">Settings</h2><button class="popup-close" value="cancel" formnovalidate aria-label="Close settings">×</button></header><p>Starting counts for a new or reset matrix. Saved patches keep their own instruments.</p><label class="instrument-setting" for="default-oscillators">Audio oscillators <output id="default-oscillators" aria-label="Starting audio oscillator count">2</output></label><label class="instrument-setting" for="default-lfos">LFOs <output id="default-lfos" aria-label="Starting LFO count">2</output></label><label class="instrument-setting" for="dsp-factor">Internal DSP rate <select id="dsp-factor" title="Changing the rate restarts matrix playback. Stop the sequencer before changing its rate."><option value="1" selected>1× (lowest CPU)</option><option value="2">2×</option><option value="4">4×</option><option value="8">8× (highest CPU)</option></select></label><p class="envelope-caption">Changing the DSP rate restarts matrix playback. Stop the sequencer before changing its rate.</p><label class="instrument-setting diagnostic-setting" for="settings-diagnostic-enabled">Enable diagnostic logging <input type="checkbox" role="switch" id="settings-diagnostic-enabled" checked></label><label class="instrument-setting diagnostic-setting" for="settings-diagnostic-heavy"><span>Detail</span><span class="diagnostic-detail-switch"><span>Light</span><input type="checkbox" role="switch" id="settings-diagnostic-heavy" aria-label="Heavy diagnostic mode (off selects Light)"><span>Heavy</span></span></label><p class="envelope-caption" id="diagnostic-detail-description">Light: output audio, device interruptions, state checkpoints and events. Heavy: adds short synchronized native tap windows; full internal calculations can be replayed offline without burdening playback.</p><p class="envelope-caption">One ZIP per Start–Stop cycle, including one second after audio stops. Change while playback is stopped.</p><div class="audio-diagnostic-controls"><button type="button" id="test-native">Device tone</button><button type="button" id="test-worklet">Engine tone</button></div><p class="envelope-caption">8-second click tests. Device tone bypasses the synth; Engine tone uses a simple dry sine patch. Your patch is not changed.</p><p class="envelope-caption" id="settings-audio-gap-summary" role="status">No playback measured.</p><div class="audio-diagnostic-controls"><button type="button" id="diagnostic-download" disabled>Download last ZIP</button></div><p class="envelope-caption" id="diagnostic-status" role="status">Ready to record a diagnostic ZIP.</p><div class="duplicate-actions"><button class="save-button" id="export-settings" type="button">Export settings</button><button class="seq-tool" value="cancel" formnovalidate>Cancel</button><button class="save-button" value="apply">Apply</button></div></form></dialog>
+<dialog id="instrument-settings" class="popup-panel duplicate-dialog" aria-labelledby="instrument-settings-title"><form id="instrument-settings-form" method="dialog"><header class="popup-header"><h2 id="instrument-settings-title">Settings</h2><button class="popup-close" value="cancel" formnovalidate aria-label="Close settings">×</button></header><p>Starting counts for a new or reset matrix. Saved patches keep their own instruments.</p><label class="instrument-setting" for="default-oscillators">Audio oscillators <output id="default-oscillators" aria-label="Starting audio oscillator count">2</output></label><label class="instrument-setting" for="default-lfos">LFOs <output id="default-lfos" aria-label="Starting LFO count">2</output></label><label class="instrument-setting" for="dsp-factor">Internal DSP rate <select id="dsp-factor" title="Changing the rate restarts matrix playback. Stop the sequencer before changing its rate."><option value="1" selected>1× (lowest CPU)</option><option value="2">2×</option><option value="4">4×</option><option value="8">8× (highest CPU)</option></select></label><p class="envelope-caption">Changing the DSP rate restarts matrix playback. Stop the sequencer before changing its rate.</p><label class="instrument-setting diagnostic-setting" for="settings-diagnostic-enabled">Enable diagnostic logging <input type="checkbox" role="switch" id="settings-diagnostic-enabled" checked></label><label class="instrument-setting diagnostic-setting" for="settings-diagnostic-heavy"><span>Detail</span><span class="diagnostic-detail-switch"><span>Light</span><input type="checkbox" role="switch" id="settings-diagnostic-heavy" aria-label="Heavy diagnostic mode (off selects Light)"><span>Heavy</span></span></label><p class="envelope-caption" id="diagnostic-detail-description">Light: output audio, device interruptions, state checkpoints and events. Heavy: adds short synchronized native tap windows; full internal calculations can be replayed offline without burdening playback.</p><p class="envelope-caption">One ZIP per Start–Stop cycle, including one second after audio stops. Change while playback is stopped.</p><div class="audio-diagnostic-controls"><button type="button" id="test-native">Device tone</button><button type="button" id="test-worklet">Engine tone</button></div><p class="envelope-caption">8-second click tests. Device tone bypasses the synth; Engine tone uses a simple dry sine patch. Your patch is not changed.</p><p class="envelope-caption" id="settings-audio-gap-summary" role="status">No playback measured.</p><div class="audio-diagnostic-controls"><button type="button" id="diagnostic-download" disabled>Download last ZIP</button></div><p class="envelope-caption" id="diagnostic-status" role="status">Ready to record a diagnostic ZIP.</p><div class="audio-diagnostic-controls"><button type="button" id="feedback-trace" disabled>Capture feedback trace</button></div><p class="envelope-caption" id="feedback-trace-status">Start the matrix, capture during clicking, then stop capture to save the trace.</p><div class="duplicate-actions"><button class="save-button" id="export-settings" type="button">Export settings</button><button class="seq-tool" value="cancel" formnovalidate>Cancel</button><button class="save-button" value="apply">Apply</button></div></form></dialog>
 <dialog id="envelope-profile-dialog" class="popup-panel duplicate-dialog profile-dialog"><div class="popup-header"><h2 id="envelope-profile-heading">Envelope profiles</h2><button class="popup-close" id="envelope-profile-close" type="button" aria-label="Close envelope profiles">×</button></div><input class="patch-search" id="envelope-profile-search" type="search" autocomplete="off" placeholder="Find profile… (* wildcard)" aria-label="Search envelope profiles"><synth-listbox class="step-listbox" id="envelope-profile-list" role="listbox" aria-label="Envelope profiles"></synth-listbox><div class="library-list-actions" id="envelope-profile-list-actions"></div><input id="envelope-profile-file" type="file" accept=".json,.txt,application/json,text/plain" hidden></dialog>
 <main class="instrument" id="instrument">
  <section class="palette matrix-palette" id="matrix-palette" aria-label="Matrix synthesizer">
  <header class="top palette-screen-header" id="matrix-screen-header">
-  <div><h1>Patch Matrix <span>Synth</span></h1></div>
+  <h1 class="console-brand" data-app-brand>Pin <span>Synth</span></h1>
   <div class="matrix-toolbar" aria-label="Matrix toolbar">
-  <button class="seq-tool" id="matrix-remove-instrument" type="button" disabled>Remove</button><button class="seq-tool" id="matrix-add-toggle" type="button" aria-controls="matrix-add-menu" aria-expanded="false">Add ▾</button>
-  <button class="random-button" id="random" disabled>Random<br>Patch</button><button class="random-button" id="random-envelopes" type="button" disabled>Random<br>Envelope</button><div class="patch-save-anchor"><button class="save-button" id="save" title="Overwrite the active saved patch" disabled>Save</button><button class="save-button" id="save-new" title="Save as a new named patch" disabled>Save As</button><span id="patch-save-notice" class="patch-save-notice" role="status" aria-live="polite" aria-atomic="true"></span></div><button class="save-button" id="back" aria-label="Undo patch change" title="Undo previous patch change" disabled>Undo</button>
-  <button class="seq-tool" id="matrix-more-toggle" type="button" aria-expanded="false" aria-controls="matrix-more">Patches</button>
-  <div id="matrix-add-menu" class="popup-panel matrix-more" role="group" aria-label="Add instrument" hidden><button class="save-button" id="matrix-add-osc" type="button">Oscillator</button><button class="save-button" id="matrix-add-lfo" type="button">LFO</button><p id="matrix-add-reason" class="envelope-caption" hidden></p></div>
-  <div id="matrix-more" class="popup-panel matrix-more" role="group" aria-label="Patch library and controls" hidden>
-    <div class="matrix-more-actions"><div class="saved-patch-anchor"><button id="saved-patches" class="patch-picker" type="button" aria-label="Saved patches — select to play or retrigger" aria-expanded="false" aria-controls="saved-patch-pane" disabled>Patches (0)</button>
-<div id="saved-patch-pane" class="popup-panel saved-patch-pane" role="dialog" aria-label="Saved patches" hidden><div class="popup-header"><h4>Saved patches</h4><button class="popup-close" id="saved-patch-close" type="button" aria-label="Close saved patches">×</button></div><input class="patch-search" id="saved-patch-search" type="search" autocomplete="off" placeholder="Find patch… (* wildcard)" title="* matches one or more characters" aria-label="Search saved patches"><synth-listbox class="step-listbox" id="saved-patch-list" role="listbox" aria-label="Saved patches"></synth-listbox><div class="library-list-actions" id="saved-patch-list-actions"></div></div></div><input id="patch-file" type="file" accept=".json,.txt,application/json,text/plain" hidden><button class="quiet" id="reset" disabled>New</button></div>
-    <details><summary>Help</summary><p>Tap a matrix pin to connect or select it. Tap a singly selected yellow pin again to disconnect it. Ctrl-click adds or removes pins from a multi-selection without changing connections. Drag a connected pin onto another socket, or use Copy and Paste in the global menu or Ctrl+C / Ctrl+V, to copy gain and amplitude envelope after confirmation. Source frequency and frequency envelopes are not copied. Global toggles between the selected pin and all connected pins; Esc switches to All, then clears selection. Select a waveform on the left or an oscillator heading at the top to tune it. Remove deletes the selected instrument and its connections after confirmation; a selected pin identifies its source. The shared controls follow the selection automatically. With no selection, edit all connected pins and sources.</p><p>Audio-rate patching · Select an OUT pin to adjust its stereo pan; All mode adjusts all OUT pins.</p></details>
-  </div>
+<div class="saved-patch-anchor"><button id="saved-patches" class="patch-picker" type="button" aria-label="Saved patches — select to play or retrigger" aria-expanded="false" aria-controls="saved-patch-pane" disabled>Patches (0)</button>
+<div id="saved-patch-pane" class="popup-panel saved-patch-pane" role="dialog" aria-label="Saved patches" hidden><div class="popup-header"><h4>Saved patches</h4><button class="popup-close" id="saved-patch-close" type="button" aria-label="Close saved patches">×</button></div><input class="patch-search" id="saved-patch-search" type="search" autocomplete="off" placeholder="Find patch… (* wildcard)" title="* matches one or more characters" aria-label="Search saved patches"><synth-listbox class="step-listbox" id="saved-patch-list" visible-lines="8" role="listbox" aria-label="Saved patches"></synth-listbox><div class="library-list-actions" id="saved-patch-list-actions"></div><details><summary>Help</summary><p>Tap a matrix pin to connect or select it. Tap a singly selected yellow pin again to disconnect it. Ctrl-click adds or removes pins from a multi-selection without changing connections. Drag a connected pin onto another socket, or use Copy and Paste in the global menu or Ctrl+C / Ctrl+V, to copy gain and amplitude envelope after confirmation. Source frequency and frequency envelopes are not copied. Global toggles between the selected pin and all connected pins; Esc switches to All, then clears selection. Select a waveform on the left or an oscillator heading at the top to tune it. Remove deletes the selected instrument and its connections after confirmation; a selected pin identifies its source. The shared controls follow the selection automatically. With no selection, edit all connected pins and sources.</p><p>Audio-rate patching · Select an OUT pin to adjust its stereo pan; All mode adjusts all OUT pins.</p></details></div></div><button class="save-button" id="reset" disabled>New</button><div class="patch-save-anchor"><button class="save-button" id="save" title="Overwrite the active saved patch" disabled>Save</button><button class="save-button" id="save-new" title="Save as a new named patch" disabled>Save As</button><span id="patch-save-notice" class="patch-save-notice" role="status" aria-live="polite" aria-atomic="true"></span></div><button class="save-button" id="back" aria-label="Undo patch change" title="Undo previous patch change" disabled>Undo</button>  <button class="seq-tool" id="matrix-remove-instrument" type="button" disabled>Remove</button><button class="seq-tool" id="matrix-add-toggle" type="button" aria-controls="matrix-add-menu" aria-expanded="false">Add ▾</button>
+  <button class="random-button" id="random" disabled>Random<br>Patch</button><button class="random-button" id="random-envelopes" type="button" disabled>Random<br>Envelopes</button>  <div id="matrix-add-menu" class="popup-panel matrix-more" role="group" aria-label="Add instrument" hidden><button class="save-button" id="matrix-add-osc" type="button">Oscillator</button><button class="save-button" id="matrix-add-lfo" type="button">LFO</button><p id="matrix-add-reason" class="envelope-caption" hidden></p></div><input id="patch-file" type="file" accept=".json,.txt,application/json,text/plain" hidden>
  </div>
   <div class="transport"><div id="status" class="visually-hidden" role="status">Stopped</div><button class="save-button" id="trigger" type="button" title="Restart all source, pin and master envelopes" disabled>Trigger</button><button class="play" id="play" disabled><span class="play-icon">▶</span> Start</button></div>
  </header>
@@ -64,7 +58,7 @@
 
  </section>
  <section class="panel matrix-control-frame" id="matrix-control-frame" aria-label="Shared matrix controls">
-  <div class="matrix-control-heading"><strong id="matrix-control-title">Pin controls</strong><button class="save-button" id="matrix-deselect" type="button" aria-pressed="true" title="Toggle editing all connected pins without clearing selection">Global: ON</button></div>
+  <div class="matrix-control-heading"><strong id="matrix-control-title">Pin controls</strong><button class="save-button" id="matrix-deselect" type="button" aria-pressed="true" title="Toggle editing all connected pins without clearing selection">Global</button></div>
   <div id="selected-pin-id" class="selected-pin-id" hidden></div>
   <div class="matrix-control-content" id="matrix-control-content">
   <div id="pin-pan-control" class="control"><label for="pin-pan">Stereo pan <output id="pin-pan-value">—</output></label><input type="range" id="pin-pan" disabled><div class="bounds"><span>L</span><span>Center</span><span>R</span></div></div>
@@ -109,7 +103,7 @@
 
  </section>
  <section class="panel palette output-panel" id="output-palette" hidden>
-  <div class="panel-title palette-screen-header" id="output-screen-header"><h2>Stereo output &amp; reverb</h2><button type="button" class="reverb-unlock" id="reverb-unlock" aria-pressed="false" aria-label="Unlock reverb" disabled>Unlock</button></div>
+  <header class="palette-screen-header" id="output-screen-header"><h1 class="console-brand" data-app-brand>Pin <span>Synth</span></h1><h2>Output &amp; reverb</h2><button type="button" class="reverb-unlock" id="reverb-unlock" aria-pressed="false" aria-label="Unlock reverb" disabled>Unlock</button></header>
   <div class="output-scroll" id="output-scroll"><div class="output-controls">
    <div class="control"><label for="output-volume">Output volume <output id="output-value"></output></label><input type="range" id="output-volume" disabled></div>
    <div class="control"><label for="wet">Reverb wet <output id="wet-value"></output></label><input type="range" id="wet" disabled></div>
@@ -118,20 +112,29 @@
   <p class="envelope-caption" id="reverb-mode-description"></p><p class="envelope-caption">Audio device · <output id="audio-rate">Start playback to measure</output></p>
   <p class="envelope-caption" id="audio-gap-summary">No playback measured.</p>
 
-  <div class="audio-diagnostic-controls"><button type="button" id="feedback-trace" disabled>Capture feedback trace</button></div><p class="envelope-caption" id="feedback-trace-status">Start the matrix, capture during clicking, then stop capture to save the trace.</p>
+
   </div>
  </section>
 
  <section class="panel palette sequencer-panel" id="sequencer-panel" aria-label="Step sequencer" hidden>
-  <div class="sequence-status palette-screen-header" id="sequence-status" aria-live="off">Stopped</div>
+  <header class="palette-screen-header"><h1 class="console-brand" data-app-brand>Pin <span>Synth</span></h1><h2>Sequencer</h2><div class="sequence-status" id="sequence-status" aria-live="off">Stopped</div></header>
   <div class="sequence-health" id="sequence-health" role="status" hidden></div>
   <div class="sequence-row-actions" id="sequence-row-actions"><span id="sequence-step-count">8 steps</span><button class="save-button" id="sequence-duplicate" type="button" title="Append copies of selected rows in sequence order" disabled>Duplicate</button><button class="save-button" id="sequence-delete-rows" type="button" title="Remove selected rows and shorten the sequence" disabled>Delete rows</button><button class="save-button" id="sequence-clear-rows" type="button" title="Reset all settings on selected rows to blank Mutes without changing the sequence length" disabled>Clear rows</button><button class="save-button" id="sequence-copy" type="button" disabled>Copy</button><button class="save-button" id="sequence-move" type="button" disabled>Move</button><button class="save-button" id="sequence-target-end" type="button" hidden>End</button><button class="save-button" id="sequence-target-cancel" type="button" hidden>Cancel</button></div>
   <p class="row-edit-hint" id="row-edit-hint" hidden></p>
-  <div class="sequence-scroll" id="sequence-scroll" tabindex="0" aria-label="Scrollable sequencer rows">
+  <div class="seq-performance-toolbar">   <div class="sequence-actions"><button class="save-button" id="sequence-clear" type="button" disabled>Clear sequence</button><button class="save-button" id="sequence-add-row" type="button" disabled>Add row</button><button class="save-button" id="save-sequence" type="button" disabled>Save sequence</button><button id="sequence-play-mode" class="save-button" type="button" title="Switch between Loop and Once">Loop</button><input id="saved-sequences" type="hidden" value=""><button class="save-button" id="sequence-stop" type="button" title="Stop and return to the first step" disabled>Stop</button></div>
+   <input id="sequence-file" type="file" accept=".json,.txt,application/json,text/plain" hidden>
+</div><div class="sequence-scroll" id="sequence-scroll" tabindex="0" aria-label="Scrollable sequencer rows">
    <div class="sequence-steps" id="sequence-steps" aria-label="Sequence steps"></div>
   </div>
-  <div class="seq-toolbar" aria-label="Sequencer toolbar">
-   <button class="seq-tool" id="sequence-more-toggle" type="button" aria-expanded="false" aria-controls="sequence-more">More</button>
+  <div class="seq-performance-bottom">    <div class="seq-livebar">
+     <label for="sequence-tempo">Tempo</label><input id="sequence-tempo" type="range" disabled><output id="sequence-tempo-value">120 BPM</output>
+    </div>
+   <div class="sequence-top">
+    <div class="seq-mode"><label for="sequence-mode">Playback</label><select id="sequence-mode" disabled><option value="forward">Forward</option><option value="random-order">Random order</option><option value="random-pitch">Random pitch</option></select></div>
+    <div class="control sequence-master-control"><label for="sequence-master-pitch">Master pitch <output id="sequence-master-pitch-value">0 oct</output></label><input id="sequence-master-pitch" type="range" title="Octave scale: equal distance per octave" disabled><div class="bounds"><span id="master-pitch-min">−8 oct</span><span>0</span><span id="master-pitch-max">+8 oct</span></div></div>
+   </div>
+</div><div class="seq-toolbar" aria-label="Sequencer toolbar">
+   <button class="seq-tool" id="sequence-more-toggle" type="button" aria-expanded="false" aria-controls="sequence-more">Unsaved</button>
    <button class="seq-tool" id="sequence-follow" type="button" aria-pressed="false" title="Center the playing row automatically">Follow</button>
    <button class="seq-tool" id="sequence-row-mode" type="button" aria-pressed="false" title="Zoom out to see more rows">Zoom out</button>
    <button class="save-button" id="sequence-undo" type="button" disabled>Undo</button>
@@ -151,27 +154,18 @@
 
    </div>
    <div class="popup-panel sequence-more" id="sequence-more" role="dialog" aria-label="Sequencer controls and saved sequences" hidden>
-   <div class="popup-header"><h4>Sequencer</h4><button class="popup-close" id="saved-sequence-close" type="button" aria-label="Close sequencer panel">×</button></div>
-    <div class="seq-livebar">
-     <label for="sequence-tempo">Tempo</label><input id="sequence-tempo" type="range" disabled><output id="sequence-tempo-value">120 BPM</output>
-    </div>
-   <div class="sequence-actions"><button class="save-button" id="sequence-clear" type="button" disabled>Clear sequence</button><button class="save-button" id="sequence-add-row" type="button" disabled>Add row</button><button class="save-button" id="save-sequence" type="button" disabled>Save sequence</button><button id="sequence-play-mode" class="save-button" type="button" title="Switch between Loop and Once">Loop</button><input id="saved-sequences" type="hidden" value=""><button class="save-button" id="sequence-stop" type="button" title="Stop and return to the first step" disabled>Stop</button></div>
-   <input id="sequence-file" type="file" accept=".json,.txt,application/json,text/plain" hidden>
-   <div class="sequence-top">
-    <div class="seq-mode"><label for="sequence-mode">Playback</label><select id="sequence-mode" disabled><option value="forward">Forward</option><option value="random-order">Random order</option><option value="random-pitch">Random pitch</option></select></div>
-    <div class="control sequence-master-control"><label for="sequence-master-pitch">Master pitch <output id="sequence-master-pitch-value">0 oct</output></label><input id="sequence-master-pitch" type="range" title="Octave scale: equal distance per octave" disabled><div class="bounds"><span id="master-pitch-min">−8 oct</span><span>0</span><span id="master-pitch-max">+8 oct</span></div></div>
-   </div>
+   <div class="popup-header"><h4>Saved sequences</h4><button class="popup-close" id="saved-sequence-close" type="button" aria-label="Close sequencer panel">×</button></div>
   <details class="sequence-help-details"><summary>Help</summary><p class="seq-legend" id="sequence-help"><span><i class="seq-edit-key"></i> Selected for editing</span><span><i class="seq-play-key"></i> Playing</span> · Checked rows loop during playback; uncheck all to play the full sequence. Select several rows with their checkboxes, then Move or Copy and tap the destination row (inserts before it). End appends. Tap a step number to select without changing active playback; while paused, this positions the next note. Duplicate makes one or more copies. Shift-click selects a range; Ctrl-click adds or removes individual steps. Panel edits apply only the changed parameter to all selected steps. Drag step numbers to move; Ctrl-drag overwrites, Ctrl+Shift-drag inserts. Ctrl+C copies, Ctrl+X cuts, Ctrl+V pastes over, Ctrl+Shift+V inserts, Ctrl+Z undoes. Tap a patch name to open its Step Pane. Pick a patch to load it into the matrix and audition it at that step’s next natural visit (immediately when stopped or paused), without seeking. Use Random Patch and Add to build a step-specific random group; an empty group uses all saved patches. While a Random Patch pane is open, clicking a patch auditions it on every visit to that step; closing the pane restores its random group. Random Pitch adds a random relative pitch offset. Step volume adjusts that note before reverb, up to 200%; the Clip button enables soft clipping of boosted audio. Follow centers the active row at either zoom level. Expand fills the screen; Shrink restores the normal view. Use the screen tabs, the global menu or swipe the right edge to switch palettes. Pause holds the sequence position and lets reverb decay; Play resumes. Stop resets the sequence. Random playback shuffles all options before repeating.</p></details>
    <h4 id="saved-sequence-heading">Saved sequences · newest first</h4>
    <input class="patch-search" id="saved-sequence-search" type="search" autocomplete="off" placeholder="Find sequence… (* wildcard)" title="* matches one or more characters" aria-label="Search saved sequences">
-   <synth-listbox class="step-listbox" id="saved-sequence-list" role="listbox" aria-label="Saved sequences"></synth-listbox>
+   <synth-listbox class="step-listbox" id="saved-sequence-list" visible-lines="8" role="listbox" aria-label="Saved sequences"></synth-listbox>
    <div class="library-list-actions" id="saved-sequence-list-actions"></div>
 
   </div>
   </div>
  </section>
 
- <div id="error" hidden role="alert"></div>
+ <footer class="console-footer" id="error" role="status" aria-live="polite"></footer>
 </main>
 <dialog id="duplicate-dialog" class="popup-panel duplicate-dialog" aria-labelledby="duplicate-title">
  <form method="dialog">
@@ -190,7 +184,7 @@
 
  <header class="popup-header"><h2 id="import-conflict-title">Import</h2><button class="popup-close" value="cancel" formnovalidate aria-label="Cancel import">×</button></header><p id="import-conflict-description"></p>
  <div class="import-choices"><button class="save-button" value="overwrite" type="submit">Overwrite</button><button class="save-button" id="import-create-new" value="new" type="submit">Create New</button><button class="save-button" value="cancel" type="submit" autofocus>Cancel</button></div>
- </form></dialog><script type="module" src="v121/app.mjs"></script>
+ </form></dialog><script type="module" src="v122/app.mjs"></script>
 <script src="./pwa.js" defer></script>
 </body>
 </html>
