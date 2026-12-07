@@ -1,4 +1,4 @@
-const CACHE = 'pin-synth-v116-pages-2';
+const CACHE = 'pin-synth-v116-pages-3';
 const ASSETS = [
   "./",
   "./app.mjs",
@@ -46,7 +46,9 @@ self.addEventListener('fetch', event => {
  const request=event.request,url=new URL(request.url);
  if(request.method!=='GET'||url.origin!==base.origin||!url.pathname.startsWith(base.pathname))return;
  if(request.mode==='navigate'&&(url.pathname===base.pathname||url.pathname===new URL('./index.html',base).pathname)){
- event.respondWith(caches.open(CACHE).then(cache=>cache.match(new URL('./index.html',base))).then(response=>response||fetch(request)));
+ event.respondWith(fetch(request).catch(async()=> (await caches.open(CACHE)).match(new URL('./index.html',base))));
+ }else if(url.pathname===new URL("./manifest.webmanifest",base).pathname){
+ event.respondWith(fetch(request,{cache:"no-cache"}).catch(async()=> (await caches.open(CACHE)).match(url.href,{ignoreSearch:true})));
  }else if(paths.has(url.pathname)){
  event.respondWith(caches.open(CACHE).then(cache=>cache.match(url.href,{ignoreSearch:true})).then(response=>response||fetch(request)));
  }
