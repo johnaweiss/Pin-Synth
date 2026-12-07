@@ -4,6 +4,9 @@
 - Pin context Solo popup scope: inspect selected pin alone; for audio oscillator pins also solo in actual output. Closing scope must not end solo. Provide explicit exit from solo. Keep capture and measurement overhead low.
 
 ## Batch 3 — matrix and sequencer
+- Shared transport icons across all screens: reproduce the reference shapes in our own consistent icon style (straight right-pointing arrow for Once; rounded circular arrow for Loop; triangle for Play, two vertical bars for Pause, square for Stop). No visible text on these buttons; retain accessible names and tooltips.
+- Reuse the existing shared toolbar/transport button component and consistent icon sizing, color, stroke and visual weight. Place Stop immediately beside Play/Pause. Preserve existing transport semantics, including matrix Stop/tail behavior.
+- Centralize all GUI presentation in shared CSS and design tokens; remove JavaScript-authored styling, inline presentation attributes and duplicate styles. JavaScript may switch semantic state/classes; data-dependent drawing and geometry remain functional rather than static styling.
 - Confirm random pitch and random order independence only if requested; v123 exposes the existing mutually exclusive random-pitch playback mode as a two-state button.
 - Right-click pin menu: Solo, Delete, Copy/Paste envelopes (do not copy source center frequency); preserve multiselection behavior and approval before paste.
 - Redo next to Undo, restoring the exact recorded post-change state (especially random patch); no rerandomization.
