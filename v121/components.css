@@ -1,0 +1,71 @@
+/* Shared application design rules.
+   Component shells own colors, radii, borders, control states and common
+   chrome. Console-specific styles may set anchoring, content layout and
+   dimensions only; don't introduce a separate popup or close-button skin.
+   The three experimental scope canvases are deliberately exempt. */
+:root{
+ --panel-radius:9px;
+ --panel-gap:6px;
+ --panel-shadow:0 5px 20px #0005;
+ --popup-padding:8px;
+ --popup-close-size:34px;
+ --popup-grip-height:24px;
+ --popup-grip-width:38px;
+ --popup-viewport-margin:4px;
+ --popup-backdrop:#0009;
+ --control-radius:5px;
+
+}
+.panel{border-radius:var(--panel-radius)}
+:is(.save-button,.random-button,.seq-tool){border-radius:var(--control-radius)}
+.popup-panel{
+ background:var(--panel);color:var(--text);border:1px solid var(--line);
+ border-radius:var(--panel-radius);box-shadow:var(--panel-shadow);
+ translate:var(--popup-offset,none);
+}
+.popup-panel[hidden],.popup-panel [hidden],.scope-content[hidden]{display:none!important}
+dialog.popup-panel{max-height:calc(100dvh - 2 * var(--popup-viewport-margin));padding:var(--popup-padding)}
+dialog.popup-panel::backdrop{background:var(--popup-backdrop)}
+:is(.panel-title,.popup-header,.matrix-control-heading,.scope-heading){
+ display:flex;align-items:center;justify-content:space-between;gap:var(--panel-gap);
+}
+.popup-header{flex:none;min-width:0}
+.popup-header :is(h2,h3,h4){margin:0;font-size:.9rem;color:var(--accent);font-weight:750}
+.popup-panel .popup-header .popup-close{
+ display:grid;place-items:center;width:var(--popup-close-size);height:var(--popup-close-size);
+ min-width:var(--popup-close-size);min-height:var(--popup-close-size);flex:0 0 var(--popup-close-size);
+ padding:0;background:var(--well);color:var(--text);border:1px solid var(--line);
+ border-radius:var(--control-radius);font-size:1.2rem;line-height:1;cursor:pointer;
+}
+.popup-panel .popup-header .popup-close:hover{border-color:var(--accent);color:var(--accent)}
+.popup-grip{
+ height:var(--popup-grip-height);min-height:var(--popup-grip-height);
+ display:flex;flex:none;align-items:center;justify-content:center;grid-column:1/-1;
+ cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;position:sticky;
+ top:0;z-index:2;background:var(--panel);border-radius:var(--control-radius)
+}
+.popup-grip>span{pointer-events:none;width:var(--popup-grip-width);height:5px;border-radius:5px;background:var(--muted);opacity:.85}
+.popup-dragging .popup-grip{cursor:grabbing}
+.popup-resize-top{
+ position:absolute;right:0;top:0;width:40px;height:var(--popup-grip-height);
+ display:grid;place-items:center;cursor:ns-resize;touch-action:none;color:var(--muted);font-weight:bold;font-size:1rem
+}
+.popup-resize-bottom{
+ display:flex;align-items:center;justify-content:center;flex:0 0 16px;
+ min-height:16px;cursor:ns-resize;touch-action:none;user-select:none
+}
+.popup-resize-bottom span{width:34px;height:3px;border-radius:3px;background:var(--muted);pointer-events:none}
+.popup-resizable.popup-resized{
+ height:var(--popup-height)!important;min-height:0!important;max-height:calc(100dvh - 2 * var(--popup-viewport-margin))!important
+}
+.popup-resizing{cursor:ns-resize}
+.step-listbox button{
+ flex:none;min-height:38px;text-align:left;padding:9px 8px;border:0;
+ border-bottom:1px solid var(--line);background:transparent;color:var(--text);
+ font-size:.9rem;overflow-wrap:anywhere;border-radius:0;
+}
+.step-listbox button[aria-selected=true]{background:var(--c-51441f,#51441f);color:var(--pin);font-weight:700}
+.step-listbox button:focus-visible{outline:2px solid var(--pin);outline-offset:-2px}
+.scope-content{display:flex;flex-direction:column;gap:var(--panel-gap)}
+.scope-heading select{font:inherit;color:var(--text);background:var(--well);border:1px solid var(--line);border-radius:var(--control-radius);padding:4px}
+#scope-alternate-canvas{background:#000}

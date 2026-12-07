@@ -32,7 +32,7 @@ html{scroll-behavior:auto;scroll-snap-type:none;scroll-padding:0}
 .seq-toolbar #sequence-play{font-size:.9rem;min-width:0}
 .sequence-more .seq-livebar{margin-bottom:8px}
 /* Overlay is anchored to the toolbar, not part of the frame's flow. */
-.sequence-more{position:absolute;right:0;bottom:calc(100% + 6px);z-index:8;width:min(100%,23rem);max-height:min(64dvh,27rem);padding:10px;background:var(--c-222a2e,#222a2e);border:1px solid var(--c-56665e,#56665e);border-radius:9px;box-shadow:0 5px 14px #0009;overflow:auto;overscroll-behavior:contain}
+.sequence-more{position:absolute;right:0;bottom:calc(100% + 6px);z-index:8;width:min(100%,23rem);max-height:min(64dvh,27rem);padding:10px;overflow:auto;overscroll-behavior:contain}
 .sequence-more .sequence-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-items:stretch}
 .sequence-more .sequence-actions select{max-width:none;width:100%}
 .sequence-more .sequence-top{flex-direction:column;align-items:stretch;gap:10px;margin-top:12px}
@@ -80,11 +80,9 @@ html{scroll-behavior:auto;scroll-snap-type:none;scroll-padding:0}
    blocks playback, and remains anchored in both zoom modes. */
 .seq-patch{color:var(--text);background:var(--c-20272b,#20272b);border:1px solid var(--c-52645c,#52645c);border-radius:5px;padding:7px 3px;min-height:38px;font-weight:650;white-space:nowrap}
 .seq-patch[aria-expanded="true"]{border-color:var(--pin);color:var(--pin)}
-.step-pane{position:absolute;right:0;bottom:calc(100% + 6px);z-index:9;width:min(100%,34rem);height:min(65dvh,32rem);min-height:210px;display:flex;flex-direction:column;gap:8px;padding:10px;background:var(--c-222a2e,#222a2e);border:1px solid var(--c-64746c,#64746c);border-radius:9px;box-shadow:0 5px 20px #000b}
+.step-pane{position:absolute;right:0;bottom:calc(100% + 6px);z-index:9;width:min(100%,34rem);height:min(65dvh,32rem);min-height:210px;display:flex;flex-direction:column;gap:8px;padding:10px}
 .step-pane[hidden],.step-list-column[hidden]{display:none}
-.step-pane-header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none}
-.step-pane-header h3{font-size:1rem;margin:0}
-.seq-toolbar .step-pane-header button{min-height:36px;width:40px;background:var(--c-29343a,#29343a);color:var(--text);border:1px solid var(--c-64746c,#64746c);border-radius:6px;font-size:1.4rem;line-height:1}
+
 .step-pane-controls{display:grid;grid-template-columns:1fr 1fr;gap:7px;flex:none}
 .seq-toolbar .step-pane-controls button{min-height:40px;font-size:.85rem;padding:5px}
 .step-pane-controls button[aria-pressed="true"]{color:var(--pin);border-color:var(--pin);background:var(--c-51441f,#51441f)}
@@ -94,12 +92,10 @@ html{scroll-behavior:auto;scroll-snap-type:none;scroll-padding:0}
 .step-list-column{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0;gap:5px}
 .step-list-column h4{font-size:.85rem;margin:0;color:var(--accent)}
 .step-listbox{flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;background:var(--c-151b1e,#151b1e);border:1px solid var(--c-465157,#465157);border-radius:5px;scrollbar-gutter:stable}
-.seq-toolbar .step-listbox button{flex:none;min-height:38px;text-align:left;padding:9px 8px;border:0;border-bottom:1px solid var(--c-2a353a,#2a353a);background:transparent;color:var(--text);font-size:.9rem;overflow-wrap:anywhere;border-radius:0}
-.step-listbox button[aria-selected="true"]{background:var(--c-51441f,#51441f);color:var(--pin);font-weight:700}
-.step-listbox button:focus-visible{outline:2px solid var(--pin);outline-offset:-2px}
+
 .step-group-actions{display:flex;gap:5px}
 .seq-toolbar .step-group-actions button{flex:1;min-height:38px;font-size:.85rem}
 .step-group-description{font-size:.73rem;color:var(--muted)}
-@media(max-height:560px){.step-pane{height:min(69dvh,26rem);gap:4px;padding:7px}.step-pane-header button{min-height:30px}.step-pane-controls{gap:4px}.seq-toolbar .step-pane-controls button{min-height:32px}}
+@media(max-height:560px){.step-pane{height:min(69dvh,26rem);gap:4px;padding:7px}.step-pane-controls{gap:4px}.seq-toolbar .step-pane-controls button{min-height:32px}}
 
 .seq-toolbar .step-pane-header .step-pane-title{flex:1;min-width:0;width:auto;text-align:left;background:transparent;border:0;font-size:1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

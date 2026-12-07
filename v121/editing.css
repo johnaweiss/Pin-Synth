@@ -1,19 +1,16 @@
 /* Global navigation remains available within every palette and zoom level. */
 .global-menu-anchor{position:fixed;z-index:100;top:max(5px,env(safe-area-inset-top,0px));right:max(5px,env(safe-area-inset-right,0px));}
 .global-menu-toggle{width:38px;height:38px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--accent);font-size:1.45rem;line-height:1;box-shadow:0 2px 6px #0003}
-.global-menu{position:absolute;right:0;top:calc(100% + 6px);width:190px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px;box-shadow:0 5px 18px #0005;display:grid;gap:4px}
+.global-menu{position:absolute;right:0;top:calc(100% + 6px);width:190px;padding:6px;display:grid;gap:4px}
 .global-menu[hidden],.saved-patch-pane[hidden]{display:none}
 .global-menu button{background:var(--well);color:var(--text);border:1px solid var(--line);border-radius:4px;text-align:left;padding:9px;min-height:42px;font-size:.9rem;font-weight:650}
 .global-menu button:hover,.global-menu-toggle:hover{border-color:var(--accent)}
 .saved-patch-anchor{position:relative;min-width:0;display:flex}
 .saved-patch-anchor>.patch-picker{min-height:44px}
-.saved-patch-pane{position:absolute;z-index:30;top:calc(100% + 6px);right:0;width:min(290px,72vw);height:min(55dvh,24rem);padding:8px;display:flex;flex-direction:column;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 5px 20px #0005}
-.patch-list-header{display:flex;justify-content:space-between;align-items:center}
-.patch-list-header h4{margin:0;font-size:.9rem;color:var(--accent)}
-.matrix-actions .patch-list-header button{min-height:32px;width:32px;background:var(--well);border:1px solid var(--line);border-radius:4px;color:var(--text)}
+.saved-patch-pane{position:absolute;z-index:30;top:calc(100% + 6px);right:0;width:min(290px,72vw);height:min(55dvh,24rem);padding:8px;display:flex;flex-direction:column;gap:6px}
+
 .patch-search{display:block;width:100%;min-width:0;min-height:36px;padding:5px 7px;background:var(--well);color:var(--text);border:1px solid var(--line);border-radius:4px;font-size:1rem}
 .patch-search::placeholder{color:var(--muted)}
-.step-listbox button{flex:none;min-height:38px;text-align:left;padding:9px 8px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--text);font-size:.9rem;overflow-wrap:anywhere;border-radius:0}
 .step-listbox:empty::after{content:"No matching items";display:block;padding:10px;color:var(--muted);font-size:.85rem}
 .seq-step{position:relative}
 .seq-step-label[draggable=true]{cursor:grab;user-select:none}
@@ -137,8 +134,7 @@
 .library-selecting .step-list-option::before{content:"";display:inline-block;border:1px solid currentColor;width:.8em;height:.8em;flex:none;border-radius:2px}
 .library-selecting .step-list-option[aria-selected=true]::before{background:var(--pin);box-shadow:inset 0 0 0 2px var(--panel)}
 .step-listbox .step-list-option{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:pan-y}
-.seq-toolbar .saved-sequence-pane{right:0;left:auto;top:auto;bottom:calc(100% + 6px);width:min(100%,27rem);height:min(59dvh,30rem);z-index:10}
-.seq-toolbar .saved-sequence-pane[hidden]{display:none}
+
 .matrix-toolbar .saved-patch-pane{height:min(64dvh,30rem)}
 .step-pane .library-list-actions button{font-size:.72rem;min-width:0;padding:4px;min-height:30px}
 
@@ -152,8 +148,7 @@
 .global-menu button[aria-current=page]{border-color:var(--accent);color:var(--accent)}
 .drawer-heading{font-size:.68rem;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;padding:5px 4px 1px}
 .drawer-actions{display:flex;flex-wrap:wrap;gap:4px}.drawer-actions button{flex:1}
-.shortcut-dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;width:min(35rem,94vw);padding:12px;box-shadow:0 8px 30px #0008}
-.shortcut-dialog::backdrop{background:#0009}
-.shortcut-dialog header{display:flex;align-items:center;justify-content:space-between;gap:10px}.shortcut-dialog h2{font-size:1rem;margin:0}.shortcut-dialog header button{min-width:36px;min-height:36px;background:var(--well);color:var(--text);border:1px solid var(--line);border-radius:5px;font-size:1.2rem}
+.shortcut-dialog{width:min(35rem,94vw);padding:12px}
+
 .shortcut-dialog dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;margin:8px 0 0;font-size:.83rem}.shortcut-dialog dd{margin:0;text-align:right;color:var(--accent);font-weight:650}
 @media(max-height:560px){.global-menu{grid-template-columns:repeat(2,minmax(0,1fr));width:min(380px,95vw);gap:2px}.drawer-heading,.drawer-actions{grid-column:1/-1}.global-menu button{min-height:28px;font-size:.76rem}.drawer-heading{padding-top:2px}.shortcut-dialog dl{font-size:.72rem;gap:3px 6px}}

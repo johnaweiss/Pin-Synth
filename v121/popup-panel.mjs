@@ -7,13 +7,33 @@ export function popupOffset(rect,bounds,dx,dy){
   y:clamp(dy,bounds.top-rect.top,bounds.bottom-rect.bottom)
  };
 }
-export function bindPopupPanel(panel,{handle,close,triggers=()=>[],modal=false,resizeTop=null,resizeBottom=null,minHeight=210,host=globalThis.window,doc=globalThis.document}={}){
- if(!panel||!handle)return;
+// Single shared structural component. Only anchoring, contents and minimum
+// achievable height are supplied by console-specific code.
+export function mountPopupChrome(panel,{resizable=false,doc=panel.ownerDocument}={}){
+ const container=panel.querySelector(':scope > form')??panel;
+ const make=(className,title,content)=>{
+  const element=doc.createElement('div');element.className=className;
+  element.title=title;element.setAttribute('aria-hidden','true');
+  if(content==='bar')element.append(doc.createElement('span'));else element.textContent=content;
+  return element;
+ };
+ const handle=make('popup-grip','Drag to move panel','bar');
+ const resizeTop=resizable?make('popup-resize-top','Drag vertically to resize panel','↕'):null;
+ const resizeBottom=resizable?make('popup-resize-bottom','Drag vertically to resize panel','bar'):null;
+ if(resizeTop)handle.append(resizeTop);
+ container.prepend(handle);if(resizeBottom)container.append(resizeBottom);
+ panel.classList.add('popup-panel');if(resizable)panel.classList.add('popup-resizable');
+ return {handle,resizeTop,resizeBottom};
+}
+export function bindPopupPanel(panel,{close,triggers=()=>[],modal=false,resizable=false,minHeight=210,host=globalThis.window,doc=globalThis.document}={}){
+ if(!panel)return;
+ const {handle,resizeTop,resizeBottom}=mountPopupChrome(panel,{resizable,doc});
  let x=0,y=0,drag=null,resize=null;
  const visible=()=>modal?panel.open:!panel.hidden;
+ const margin=Number.parseFloat(host?.getComputedStyle?.(panel)?.getPropertyValue('--popup-viewport-margin'))||4;
  const bounds=()=>{
   const v=host?.visualViewport;
-  return {left:(v?.offsetLeft??0)+4,top:(v?.offsetTop??0)+4,right:(v?.offsetLeft??0)+(v?.width??host?.innerWidth??0)-4,bottom:(v?.offsetTop??0)+(v?.height??host?.innerHeight??0)-4};
+  return {left:(v?.offsetLeft??0)+margin,top:(v?.offsetTop??0)+margin,right:(v?.offsetLeft??0)+(v?.width??host?.innerWidth??0)-margin,bottom:(v?.offsetTop??0)+(v?.height??host?.innerHeight??0)-margin};
  };
  function move(dx,dy){
   const r=panel.getBoundingClientRect();
@@ -21,7 +41,7 @@ export function bindPopupPanel(panel,{handle,close,triggers=()=>[],modal=false,r
   panel.style.setProperty('--popup-offset',x+'px '+y+'px');
  }
  handle.addEventListener('pointerdown',e=>{
-  if(e.button!==0||drag||!visible())return;
+  if(e.button!==0||drag||resize||e.target===resizeTop||!visible())return;
   drag={id:e.pointerId,x:e.clientX,y:e.clientY};
   handle.setPointerCapture?.(e.pointerId);panel.classList.add('popup-dragging');
   e.preventDefault();
