@@ -462,3 +462,6 @@ synth-envelope[data-bypassed] .env-line{stroke:var(--muted);stroke-dasharray:4 4
 .scope-caption,.output-scope .envelope-caption{color:var(--muted);margin:0}
 synth-envelope .env-drag-line{fill:none;stroke:transparent;stroke-width:16;stroke-linecap:round;pointer-events:stroke;cursor:ns-resize;touch-action:none}
 synth-envelope[data-no-vertical-drag] .env-drag-line,synth-envelope[data-disabled] .env-drag-line{pointer-events:none;cursor:default}
+
+/* Stereo and envelope profile controls. */
+.matrix-control-content .envelope-grid{gap:18px!important}.env-profile{display:flex;gap:4px;align-items:center;margin:5px 0}.env-profile select{min-width:0;flex:1}.env-profile select,.env-profile button{background:var(--well);color:var(--text);border:1px solid var(--line);border-radius:5px;font:inherit;font-size:.72rem;padding:4px}.scope-freeze{min-width:76px}.scope-freeze[aria-pressed=true]{background:var(--pin);color:#15191c}

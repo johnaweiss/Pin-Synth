@@ -55,7 +55,7 @@ export function parseIni(text){
  // Old custom INI files use the same percent range for all three levels.
  for(const kind of allEnvelopeKinds)for(const suffix of ['StartLevel','EndLevel'])result[kind+suffix]??={...result[kind+'Level'],default:0};
  result.centerFrequencyScale??={default:100,min:1,max:200,step:1};
- for(const key of ['centerFrequencyScale',...frequencyKeys,...allEnvelopeKinds.flatMap(k=>[k+'StartLevel',k+'EndLevel']),'pinVolume','outputVolume','reverbMix','reverbTail','envelopeTime','ampDelay','ampAttack','ampLevel','ampRelease','freqDelay','freqAttack','freqLevel','freqRelease','masterDelay','masterAttack','masterLevel','masterRelease','sequenceTempo','sequencePitch','sequenceMasterPitch','sequenceStepVolume','duplicateCount']){
+ for(const key of ['centerFrequencyScale',...frequencyKeys,...allEnvelopeKinds.flatMap(k=>[k+'StartLevel',k+'EndLevel']),'pinVolume','pinPan','outputVolume','reverbMix','reverbTail','envelopeTime','ampDelay','ampAttack','ampLevel','ampRelease','freqDelay','freqAttack','freqLevel','freqRelease','masterDelay','masterAttack','masterLevel','masterRelease','sequenceTempo','sequencePitch','sequenceMasterPitch','sequenceStepVolume','duplicateCount']){
   const c=result[key];
   if(!c||!['min','max','default','step'].every(x=>Number.isFinite(c[x]))||c.min>c.default||c.default>c.max||c.step<=0)throw Error('Invalid slider: '+key);
  }

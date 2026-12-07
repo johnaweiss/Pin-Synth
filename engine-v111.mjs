@@ -1061,7 +1061,7 @@ class PatchEngine extends AudioWorkletProcessor {
    for(let row=0;row<this.routes.length;row++){for(const p of this.routes[row]){p.connected=false;this.previousRoutes.push(p);}this.routes[row].length=0;}
    this.lastSync.fill(0);this.syncWrapMask=this.nextSyncWrapMask=0;
   }else for(const row of this.routes)for(const p of row){p.wasConnected=p.connected;p.oldTarget=p.target;p.connected=false;p.target=0;}
-  for(const {row,source,gain,ampEnv} of pins){
+  for(const {row,source,gain,ampEnv,pan} of pins){
    if(!this.topology.allowed(source,row))continue;
    const p=this.routePool[row][source]??=( {row,source,gain:0,target:0,connected:false,wasConnected:false,signal:0,pwmSlew1:0,pwmSlew2:0,ampAge:0,ampEnv:null,ampControl:control()} ),list=this.routes[row];
    if(!list.includes(p)){
@@ -1073,6 +1073,7 @@ class PatchEngine extends AudioWorkletProcessor {
    if(retrigger||!p.wasConnected)this.trigger(p,boundary||!p.wasConnected);
    if(!p.wasConnected||p.oldTarget!==gain)routesDirty=true;
    p.connected=true;p.target=gain;if(boundary)p.gain=gain;
+    if(row===this.topology.output){const value=clamp(Number.isFinite(pan)?pan:(this.topology.sources[source].osc%2?1:-1),-1,1);p.leftTarget=Math.sqrt((1-value)/2);p.rightTarget=Math.sqrt((1+value)/2);if(boundary||p.left===undefined){p.left=p.leftTarget;p.right=p.rightTarget;}}
   }
   if(boundary){for(const p of this.previousRoutes)if(!p.connected)delete this.routePool[p.row][p.source];this.previousRoutes.length=0;}
   if(!routesDirty)for(const row of this.routes)for(const p of row)if(p.connected!==p.wasConnected){routesDirty=true;break;}
@@ -1409,7 +1410,7 @@ class PatchEngine extends AudioWorkletProcessor {
    this.outgoing[src.osc].push(p);
   }
   for(const bus of this.buses)bus.routes.length=0;
-  for(const p of this.routes[t.output])this.buses[t.oscillators[sourceOsc(p.source)].bus].routes.push(p);
+  for(const p of this.routes[t.output])for(const bus of this.buses)bus.routes.push(p);
   // Render the acyclic dependency graph in causal order. In a feedback
   // cycle choose a deterministic break, using the previous sample there.
   // At most ten oscillators: bit masks avoid a graph allocation per beat.
@@ -1612,16 +1613,17 @@ class PatchEngine extends AudioWorkletProcessor {
  }
  // Both channels are rendered at the same sample deadline. All common
  // controls are computed once, but every signal/history remains local.
- mixBus(bus,masterGain,reverbIndependent){
+ mixBus(bus,masterGain,reverbIndependent,channel){
   let dry=0,wetInput=0;
   if(this.level===0||!bus.routes.length){bus.internalDry=bus.internalWet=bus.mixSum=bus.rawMixSum=0;return;}
   {
    let mix=0,raw=0;
    const routes=bus.routes;
    for(let i=0;i<routes.length;i++){const p=routes[i];
-    p.gain+=(p.target-p.gain)*this.dspSmooth;
-    const contribution=p.gain*p.signal;mix+=contribution;if(this.diagnosticTapsActive)p.diagnosticValue=contribution;
-    if(reverbIndependent)raw+=p.gain*this.wave[p.source];
+    if(channel===0){p.gain+=(p.target-p.gain)*this.dspSmooth;p.left+=(p.leftTarget-p.left)*this.dspSmooth;p.right+=(p.rightTarget-p.right)*this.dspSmooth;}
+    const weight=channel===0?p.left:p.right,gain=p.gain*weight;
+    const contribution=gain*p.signal;mix+=contribution;if(this.diagnosticTapsActive&&channel===0)p.diagnosticValue=p.gain*p.signal;
+    if(reverbIndependent)raw+=gain*this.wave[p.source];
    }
    if(this.diagnosticTapsActive){bus.mixSum=mix;bus.rawMixSum=reverbIndependent?raw:NaN;}
    dry=Math.tanh(mix)*this.level*masterGain;
@@ -1760,7 +1762,7 @@ class PatchEngine extends AudioWorkletProcessor {
      if(this.running){this.masterAge++;for(let n=0;n<this.frequency.length;n++)this.sourceAges[n]++;}
     }
     const l=this.buses[0],r=this.buses[1];
-    this.mixBus(l,masterGain,independent);this.mixBus(r,masterGain,independent);
+    this.mixBus(l,masterGain,independent,0);this.mixBus(r,masterGain,independent,1);
     if(ci&&i<captureFrames){
      const data=ci.data;let p=ci.used;
      for(let k=0;k<this.wave.length;k++)data[p++]=this.level>0?this.wave[k]:NaN;
