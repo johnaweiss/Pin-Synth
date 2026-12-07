@@ -304,7 +304,7 @@ body:has(#sequencer-panel:not([hidden])){min-width:385px}
 #matrix-add-menu[hidden]{display:none!important}
 .instrument-setting{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0}
 .instrument-setting select{max-width:55%;padding:6px;border:1px solid var(--line);border-radius:4px;background:var(--well);color:var(--text);font:inherit}
-.instrument-setting input{width:4.5rem;padding:6px;border:1px solid var(--line);border-radius:4px;background:var(--well);color:var(--text);font:inherit}
+.instrument-setting output[role=spinbutton]{width:4.5rem;padding:6px;font:inherit}
 /* Stable two-line status area: no row-height changes from long DSP messages. */
 .matrix-stats{height:2.6em;min-height:2.6em;align-items:center;overflow:hidden;font-size:.78rem}
 .matrix-stat-lines{display:grid;grid-template-rows:1.3em 1.3em;min-width:0}
@@ -439,7 +439,7 @@ synth-envelope[data-bypassed] .env-line{stroke:var(--muted);stroke-dasharray:4 4
 #step-pane :is(.library-list-actions,.step-group-actions){justify-content:center;flex-wrap:wrap}
 #step-pane :is(.library-list-actions,.step-group-actions) button{flex:0 0 min(7rem,calc(50% - 3px));width:min(7rem,calc(50% - 3px));min-width:0;white-space:normal}
 
-/* v114: transfer 10% of the previous control-pane width to the matrix.
+/* Transfer 10% of the control-pane width to the matrix.
    Both panes scroll independently; the full editor/scope can be reached
    by ordinary two-finger trackpad scrolling without moving the matrix. */
 .instrument>.matrix-palette{grid-template-columns:minmax(0,1fr) minmax(283.5px,min(32.4%,459px))}
@@ -468,7 +468,7 @@ synth-envelope[data-no-vertical-drag] .env-drag-line,synth-envelope[data-disable
 .matrix-control-content .envelope-grid{gap:18px!important}.env-profile{display:flex;gap:4px;align-items:center;margin:5px 0}.env-profile select{min-width:0;flex:1}.env-profile select,.env-profile button{background:var(--well);color:var(--text);border:1px solid var(--line);border-radius:5px;font:inherit;font-size:.72rem;padding:4px}.scope-freeze{min-width:76px}.scope-freeze[aria-pressed=true]{background:var(--pin);color:#15191c}
 
 /* Numeric envelope controls and a logarithmic plotting viewport. */
-.env-value output[role=spinbutton],#freq-scale{cursor:ns-resize;touch-action:none;user-select:none;border:1px solid var(--line);border-radius:4px;padding:3px;min-width:28px;background:var(--well);color:var(--text);text-align:center;font-variant-numeric:tabular-nums}
+.env-value output[role=spinbutton],#freq-scale,.instrument-setting output[role=spinbutton]{cursor:ns-resize;touch-action:none;user-select:none;border:1px solid var(--line);border-radius:4px;padding:3px;min-width:28px;background:var(--well);color:var(--text);text-align:center;font-variant-numeric:tabular-nums}
 .freq-graph-row{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:5px}
 .freq-scale-control{display:grid;justify-items:center;gap:2px;font-size:.68rem;color:var(--muted)}
 #freq-scale{font-weight:750;display:block;min-width:32px}

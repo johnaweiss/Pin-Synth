@@ -152,7 +152,7 @@ const selectedRows=new Set(),seqLastRandomNames=new Map();
 let sequenceRowSize=8,renderedRowSize=0,seqRowMode=false,seqRowOperation=null;
 const seqCompactLabels=[],seqRowElements=[],seqRowChecks=[];
 let seqFollow=false,seqMore=false,seqFollowFrame=null,seqFollowRow=-1,seqResizeObserver=null;
-let wakeLock=null,wakePending=false,audioRecovery=null,lastAudioRate=null,seqLastClockFrame=-1,seqLastClockAt=0,seqStallReported=false;
+let wakeLock=null,wakePending=false,audioRecovery=null,seqLastClockFrame=-1,seqLastClockAt=0,seqStallReported=false;
 const sequenceViewKey='patch-matrix-sequencer-view-v1';
 let seqSeekToken=0;
 let stepScope='selected',stepEditSerial=0;
@@ -168,8 +168,6 @@ let normalizedLibrary=new WeakMap();let seqSentLibrary=null,playbackStatsSample=
 let seqPatchSerial=0,seqPresentationFrame=null,seqLatestRendered=null,seqDisplayFrame=-1,seqVisualBeat=-1,seqLastPaintTime=0,seqMissingBeat=-1;
 // Diagnostic telemetry stays in memory, on the user's device. No audio,
 // network requests, storage writes or console logging on the audio thread.
-const syncLogSize=4096,syncLog=new Array(syncLogSize);
-let syncLogCount=0;
 // Local, default-on diagnostic recording. No microphone access, server
 // upload, or encoding on the real-time thread. Can be disabled for playing.
 const diagnosticSupported=typeof Blob!=='undefined'&&typeof URL!=='undefined'&&typeof URL.createObjectURL==='function';
@@ -234,7 +232,7 @@ function diagnosticFilename(info){
 function beginDiagnostic(audio,mode='matrix'){
  if(!diagnosticEnabled)return null;
  const snapshot=diagnosticPatchSnapshot();
- const session=new DiagnosticSession({kind:'patch-matrix-synth-diagnostic',version:118,engineRevision:118,diagnosticMode:diagnosticDetail,dspFactor:activeDSPFactor,playbackMode:mode,sequenceName:mode==='sequence'?($('saved-sequences').value||'Unsaved sequence'):undefined,sequenceAtStart:mode==='sequence'?sequenceSnapshot():undefined,patchIdentityAtStart:snapshot.identity,nativeTapCapture:diagnosticDetail==='heavy'?'32-device-frames-every-0.125s':'none',centerScalePercent,centerScaleScope:"audio-oscillators",globalAmpEnabled,globalFreqEnabled,deviceSampleIntervalMs:100,startedAt:new Date().toISOString(),performanceTimeOrigin:performance.timeOrigin??null,deviceRate:audio.sampleRate,dspRate:audio.sampleRate*activeDSPFactor,topology:topologyStamp(topology),patchAtStart:snapshot.patch,reverbUnlocked,userAgent:navigator.userAgent,baseLatency:audio.baseLatency??null,outputLatency:audio.outputLatency??null});
+ const session=new DiagnosticSession({kind:'patch-matrix-synth-diagnostic',version:119,engineRevision:119,diagnosticMode:diagnosticDetail,dspFactor:activeDSPFactor,playbackMode:mode,sequenceName:mode==='sequence'?($('saved-sequences').value||'Unsaved sequence'):undefined,sequenceAtStart:mode==='sequence'?sequenceSnapshot():undefined,patchIdentityAtStart:snapshot.identity,nativeTapCapture:diagnosticDetail==='heavy'?'32-device-frames-every-0.125s':'none',centerScalePercent,centerScaleScope:"audio-oscillators",globalAmpEnabled,globalFreqEnabled,deviceSampleIntervalMs:100,startedAt:new Date().toISOString(),performanceTimeOrigin:performance.timeOrigin??null,deviceRate:audio.sampleRate,dspRate:audio.sampleRate*activeDSPFactor,topology:topologyStamp(topology),patchAtStart:snapshot.patch,reverbUnlocked,userAgent:navigator.userAgent,baseLatency:audio.baseLatency??null,outputLatency:audio.outputLatency??null});
  for(const e of preDiagnosticEvents)session.event(e);preDiagnosticEvents=[];
  session.event({type:'capture-start',atMs:performance.now(),contextSeconds:audio.currentTime});
  diagnosticSession=session;diagnosticStatus='Recording '+(diagnosticDetail==='heavy'?'Heavy replay + native tap windows':'Light output and state')+' · exports automatically after Stop audio.';startDiagnosticDevicePoll(session,audio);renderAudioDiagnostics();
@@ -287,18 +285,7 @@ function finishDiagnostic(session,audio,worklet,reason){
   try{probe.port.postMessage({type:'diagnostic-postroll',seconds:1});}catch{session.finish('probe-message-failed');}
  }else session.finish('probe-unavailable');
 }
-function logSync(type,details={}){
- const at=typeof performance!=='undefined'?performance.now():0;
- syncLog[syncLogCount++%syncLogSize]={atMs:Math.round(at*100)/100,type,session:seqId,...details};
- if(diagnosticSession)diagnosticEvent('telemetry',{event:type,details});
-}
-function exportSyncLog(){
- const first=Math.max(0,syncLogCount-syncLogSize),events=[];
- for(let i=first;i<syncLogCount;i++)events.push(syncLog[i%syncLogSize]);
- const report={version:'palette-118',storage:storage.mode,generated:new Date().toISOString(),sampleRate:ctx?.sampleRate??lastAudioRate,tempo:sequence?.tempo,events};
- const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)+'\n'],{type:'text/plain'}));
- const link=document.createElement('a');link.href=url;link.download='synth-sync-log.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
-}
+function logSync(type,details={}){if(diagnosticSession)diagnosticEvent('telemetry',{event:type,details});}
 // Opt-in local, bounded diagnostic capture; never write or send audio to the network.
 let feedbackTraceState='idle',feedbackTraceReport=null;
 function renderFeedbackTrace(){
@@ -311,10 +298,10 @@ function renderFeedbackTrace(){
 function clickFeedbackTrace(){
  if(feedbackTraceState==='ready'){
   const url=URL.createObjectURL(new Blob([JSON.stringify(feedbackTraceReport)+'\n'],{type:'text/plain'}));
-  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v100.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v119.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
   feedbackTraceState='idle';feedbackTraceReport=null;
  }else if(feedbackTraceState==='recording'&&node){feedbackTraceState='waiting';node.port.postMessage({type:'feedback-trace-stop'});}
- else if(feedbackTraceState==='idle'&&node&&running&&!seqRunning&&!busy){feedbackTraceState='recording';feedbackTraceReport={version:118,engineRevision:118,patch:currentPreset('Current'),sampleRate:ctx?.sampleRate,dspFactor:activeDSPFactor};node.port.postMessage({type:'feedback-trace-start'});}
+ else if(feedbackTraceState==='idle'&&node&&running&&!seqRunning&&!busy){feedbackTraceState='recording';feedbackTraceReport={version:119,engineRevision:119,patch:currentPreset('Current'),sampleRate:ctx?.sampleRate,dspFactor:activeDSPFactor};node.port.postMessage({type:'feedback-trace-start'});}
  renderFeedbackTrace();
 }
 function receiveFeedbackTrace(m){
@@ -541,6 +528,14 @@ function commonEnvelopeField(envs,field){
  const first=read(envs[0]);
  return envs.every(e=>read(e)===first)?first:undefined;
 }
+// The same canonical edit/readout source is used by rendering and every numeric gesture.
+// An All-mode command can be clamped differently by each target's time budget.
+function envelopeReadFields(kind,targets){
+ return allEnvelopeScope()?[globalEnvelopeFields[kind]]:targets.map(k=>liveInspection()?liveEnvelope(kind,k):getEnvelope(kind,k));
+}
+function envelopeControlValue(kind,field,envs){
+ return newRandomMode?templateValue(kind,templateFieldKey(kind,field),field).value:commonEnvelopeField(envs,field);
+}
 function envelopeReadout(kind,field,value){
  if(value===undefined)return '—';
  if(envelopeLevelFields.includes(field)){if(kind==='freq'){if(value===0)return '0 Hz';const n=Math.log2(value);return (n>0?'+':'')+fmt(n)+' oct';}return pct(value);}
@@ -638,7 +633,7 @@ function renderEnvelopeKind(kind,targets,envs){
  const noDelay=kind==='amp'&&(multi?pinSelectionKeys().every(k=>outputDelayForbidden(k)):outputDelayForbidden(key)||!dist&&targets.length>0&&targets.every(k=>outputDelayForbidden(k)));
  let mixed=false,mixedLevels=false;
  for(const field of envelopeFields){
-  const out=$(kind+'-'+field+'-value'),v=field==='delay'&&noDelay?0:dist?templateValue(kind,templateFieldKey(kind,field),field).value:commonEnvelopeField(envs,field);
+  const out=$(kind+'-'+field+'-value'),v=field==='delay'&&noDelay?0:envelopeControlValue(kind,field,envs);
   if(v!==undefined)graph[field]=v;else{mixed=true;if(envelopeLevelFields.includes(field))mixedLevels=true;}
   out.textContent=envelopeReadout(kind,field,v);envelopeValueSpinners.get(kind+'-'+field)?.refresh();
   const spin=$(kind+'-'+field+'-distribution');
@@ -656,17 +651,9 @@ function renderEnvelopeKind(kind,targets,envs){
 
 }
 function envelopeDisplay(kind,automatic=false){
- const key=matrixAllMode?null:kind==='amp'?(selectedMaster?'master':selectedPin):selectedMaster?null:selectedSource;
  const targets=seqPreviewPending?[]:envelopeTargets(kind);
- if(newRandomMode){if(!automatic)renderEnvelopeKind(kind,targets,[]);return;}
- if(key===null){
-  // No random pin/source/master is representative of a patch. Only
-  // display values the user explicitly applied to all targets.
-  if(!automatic)renderEnvelopeKind(kind,targets,[globalEnvelopeFields[kind]]);
-  return;
- }
- if(seqRunning&&key!==null&&liveInspection())renderEnvelopeKind(kind,targets,targets.map(k=>liveEnvelope(kind,k)));
- else if(!automatic||key!==null)renderEnvelopeKind(kind,targets,targets.map(k=>getEnvelope(kind,k)));
+ if(automatic&&(newRandomMode||allEnvelopeScope()))return;
+ renderEnvelopeKind(kind,targets,envelopeReadFields(kind,targets));
 }
 function renderEnvelopeUI(){
  $('random-envelopes').disabled=false;updateTrigger();
@@ -1365,7 +1352,7 @@ function normalizePreset(p,target=topology){
  const routes=[];
  for(const q of p.pins){
   if(!target.allowed(q.source,q.row))continue;
-  const key=pinKey(q.source,q.row),ampEnv=normalizeEnvelope(q.ampEnv??remembered.get(key),'amp',q.row===target.output);
+  const key=pinKey(q.source,q.row),ampEnv=normalizeEnvelope(q.ampEnv,'amp',q.row===target.output);
   routes.push({source:q.source,row:q.row,gain:configuredValue(q.gain,config.pinVolume),ampEnv,...(q.row===target.output?{pan:configuredValue(Number.isFinite(q.pan)?q.pan:defaultPinPan(key,target),config.pinPan)}:{})});
   remembered.set(key,ampEnv);
  }
@@ -1384,8 +1371,9 @@ function fitPatch(p){
  return compiled;
 }
 const instrumentKey='patch-matrix-instrument-v1';
-let startingTopology={audioCount:2,lfoCount:2};
+let startingTopology;
 function readStartingTopology(){
+ startingTopology={audioCount:config.defaultOscillators.default,lfoCount:config.defaultLfos.default};
  try{const v=JSON.parse(localStorage.getItem(instrumentKey));const t=createTopology(v.audioCount,v.lfoCount);startingTopology={audioCount:t.audioCount,lfoCount:t.lfoCount};}catch{}
 }
 function canResizeInstrument(){return !node&&!busy&&!running&&!tailing&&!seqRunning&&!seqStarting;}
@@ -1475,7 +1463,14 @@ function removeInstrument(){
 }
 function setupInstrumentSettings(){
  const dialog=$('instrument-settings');
- $('global-settings').addEventListener('click',()=>{$('global-menu').hidden=true;$('global-menu-toggle').setAttribute('aria-expanded','false');$('default-oscillators').value=startingTopology.audioCount;$('default-lfos').value=startingTopology.lfoCount;const diagnostic=$('settings-diagnostic-enabled'),heavy=$('settings-diagnostic-heavy');diagnostic.checked=diagnosticEnabled;diagnostic.disabled=diagnosticPreferenceLocked();heavy.checked=diagnosticDetail==='heavy';heavy.disabled=diagnostic.disabled||!diagnostic.checked;const dsp=$('dsp-factor');dsp.value=String(dspFactor());dsp.disabled=busy||seqRunning||!!audioTest;dialog.showModal?.();});
+ const counts=[['default-oscillators','audioCount',config.defaultOscillators],['default-lfos','lfoCount',config.defaultLfos]].map(([id,key,range])=>{
+  const el=$(id),getValue=()=>Number(el.value);
+  const setValue=v=>{el.value=String(v);binding.refresh();};
+  const binding=bindNumberSpinner(el,{...range,getValue,setValue,fling:false});
+  return {key,setValue,stop:binding.stop};
+ });
+ dialog.addEventListener('close',()=>counts.forEach(c=>c.stop()));
+ $('global-settings').addEventListener('click',()=>{$('global-menu').hidden=true;$('global-menu-toggle').setAttribute('aria-expanded','false');counts.forEach(c=>c.setValue(startingTopology[c.key]));const diagnostic=$('settings-diagnostic-enabled'),heavy=$('settings-diagnostic-heavy');diagnostic.checked=diagnosticEnabled;diagnostic.disabled=diagnosticPreferenceLocked();heavy.checked=diagnosticDetail==='heavy';heavy.disabled=diagnostic.disabled||!diagnostic.checked;const dsp=$('dsp-factor');dsp.value=String(dspFactor());dsp.disabled=busy||seqRunning||!!audioTest;dialog.showModal?.();});
  $('settings-diagnostic-enabled').addEventListener('change',()=>{const enabled=$('settings-diagnostic-enabled');$('settings-diagnostic-heavy').disabled=enabled.disabled||!enabled.checked;});
  $('instrument-settings-form').addEventListener('submit',e=>{
   e.preventDefault();if(e.submitter?.value==='cancel'){dialog.close?.();return;}
@@ -2523,7 +2518,7 @@ function setupSequenceView(){
   if(e.key==='Escape'&&seqMore&&!$('import-conflict-dialog').open){closeSequenceMenu();$('sequence-more-toggle').focus?.();}
  });
  $('sequence-more').addEventListener('click',e=>{
-  if(['sequence-add-row','sequence-clear','sequence-stop','sync-log','save-sequence'].includes(e.target.id))closeSequenceMenu();
+  if(['sequence-add-row','sequence-clear','sequence-stop','save-sequence'].includes(e.target.id))closeSequenceMenu();
  });
 
  $('sequence-scroll').addEventListener('dragover',e=>{if(stepDrag){e.preventDefault();trackDragScroll(e);}});
@@ -3209,7 +3204,6 @@ function setupSequence(){
  $('save-sequence').addEventListener('click',saveSequence);$('save-sequence').disabled=false;
  wireFileExchange(null,'sequence-file','sequences');
  $('sequence-undo').addEventListener('click',undoSequence);
- $('sync-log').addEventListener('click',exportSyncLog);$('sync-log').disabled=false;
  $('sequence-play').addEventListener('click',toggleSequence);setupSequenceView();renderSequenceTransport();
 }
 function reconcileSequenceRows(){
@@ -3568,7 +3562,7 @@ function acceptMatrixSignal(m){
  const reason=!connected?'Connect an oscillator to OUT.':volume===0?'Output volume is zero.':'Check output-pin and master envelopes, and source frequency envelopes. Tap Trigger to restart.';
  const level=span=>span>0.00002?Math.round(20*Math.log10(Math.max(span/2,1e-8)))+' dBFS':'silent';
  let message=!connected?'Connect an oscillator to OUT.'+(m.span>0.00002?' · Reverb tail':''):m.span>0.00002?'Output signal · '+(m.channels?'L '+level(m.channels[0].span)+' · R '+level(m.channels[1].span):level(m.span)):'No varying audio · '+reason;
- if(m.engineRevision!==118)message+=' · Audio engine version mismatch; reload the page.';
+ if(m.engineRevision!==119)message+=' · Audio engine version mismatch; reload the page.';
  if(m.dspRate)message+=' · DSP '+(m.dspRate/1000).toFixed(1).replace(/\.0$/,'')+' kHz';
  if(Array.isArray(m.limited)&&m.limited.length)message+=' · '+m.limited.map(i=>names[i]).join(', ')+' at internal bandwidth limit';
  if(Number.isFinite(m.masterEnvelope)&&m.masterEnvelope<.9999)message+=' · Master env '+Math.round(m.masterEnvelope*100)+'%';
@@ -3728,7 +3722,7 @@ function getAudioContext(){
   // scheduling jitter. Playback mode requests a native continuous-playback
   // buffer instead; the browser reports its actual latency.
   ctx=new Audio({latencyHint:'playback'});playbackStatsAt=-Infinity;playbackStatsSample=null;
-  const audio=ctx;lastAudioRate=audio.sampleRate;$('audio-rate').textContent=audio.sampleRate.toLocaleString()+' Hz';audio.addEventListener('statechange',()=>{
+  const audio=ctx;$('audio-rate').textContent=audio.sampleRate.toLocaleString()+' Hz';audio.addEventListener('statechange',()=>{
    if(ctx!==audio)return;
    if(!seqRunning){if(audio.state==='closed'){closeAudioOutput();running=false;transport();return;}if(running&&audio.state!=='running'){logSync('matrix-audio-state',{state:audio.state});$('matrix-signal').textContent='Audio device '+audio.state+' · tap Stop, then Start.';}return;}
    logSync('audio-state',{state:audio.state,beat:seqLatestRendered?.beat,...deviceClockDiagnostics(audio)});
@@ -3816,7 +3810,7 @@ async function startAudioTest(kind){
    gain.gain.setValueAtTime(.055,t+7.96);gain.gain.linearRampToValueAtTime(0,t+8);
    osc.connect(gain);gain.connect(audio.destination);osc.start(t);osc.stop(t+8.01);
   }else{
-   await audio.audioWorklet.addModule(new URL('./engine-v118.mjs',import.meta.url));
+   await audio.audioWorklet.addModule(new URL('./engine-v119.mjs',import.meta.url));
    if(audioTest!==test)return;
    const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:1,level:1,release:null,endLevel:1,enabled:false};
    const patch={name:'Audio diagnostic',topology:topologyStamp(t),frequency:[440,440,1,1],pins:[{source:0,row:t.output,gain:.5,pan:-1,ampEnv:env},{source:3,row:t.output,gain:.5,pan:1,ampEnv:env}],sourceEnvs:Array(4).fill(env),masterEnv:env,volume:.12,wet:0,decay:.1};
@@ -3840,7 +3834,7 @@ async function startPlayback(mode='matrix',stepVolume=1){
   await resumeAudio(audio);
   if(audio.state!=='running')throw Error('Audio device is not running. Tap Start again.');
   if(!node){
-   await ctx.audioWorklet.addModule(new URL('./engine-v118.mjs',import.meta.url));
+   await ctx.audioWorklet.addModule(new URL('./engine-v119.mjs',import.meta.url));
    activeDSPFactor=dspFactor();
    $('audio-rate').textContent=audio.sampleRate.toLocaleString()+' Hz · DSP '+(audio.sampleRate*activeDSPFactor).toLocaleString()+' Hz';
    const capture=beginDiagnostic(audio,mode);
@@ -3871,7 +3865,7 @@ async function startPlayback(mode='matrix',stepVolume=1){
    clearTimeout(readyTimer);startupReadyResolve=undefined;
    if(node!==worklet||ctx!==audio||audio.state!=='running')throw Error('Audio startup interrupted. Tap Start again.');
    if(!ready){logSync('startup-settle-timeout',{contextSeconds:audio.currentTime});throw Error('Audio render clock did not settle. Tap Start again.');}
-   if(ready.engineRevision!==118)throw Error('Audio engine version mismatch (expected 118, received '+ready.engineRevision+'). Reload the page.');
+   if(ready.engineRevision!==119)throw Error('Audio engine version mismatch (expected 119, received '+ready.engineRevision+'). Reload the page.');
    if(capture){sampleDiagnosticDevice(capture,audio);capture.event({type:'audible-start-ready',atMs:performance.now(),contextSeconds:audio.currentTime,workletReady:!!ready,frame:ready?.frame??null});}
 
   }
@@ -3888,7 +3882,7 @@ async function startPlayback(mode='matrix',stepVolume=1){
 }
 async function boot(){
  try{
-  const response=await fetch(new URL('./config-v118.ini',import.meta.url));if(!response.ok)throw Error('Cannot load configuration');const ini=await response.text();
+  const response=await fetch(new URL('./config-v119.ini',import.meta.url));if(!response.ok)throw Error('Cannot load configuration');const ini=await response.text();
   config=parseIni(ini);readStartingTopology();readDSPPreference();readPerformancePreferences();
   readDiagnosticPreference();renderAudioDiagnostics();
   $('diagnostic-download').addEventListener('click',downloadDiagnostic);
@@ -3931,7 +3925,7 @@ async function boot(){
    });
    for(const field of envelopeFields){
     const valueControl=$(kind+'-'+field+'-value'),level=envelopeLevelFields.includes(field),log=kind==='freq'&&level,range=log?config.freqEnvelopeOctave:level?envConfig(kind,field):config.envelopeTime;
-    const current=()=>newRandomMode?templateValue(kind,templateFieldKey(kind,field),field).value:commonEnvelopeField(envelopeTargets(kind).map(t=>liveInspection()?liveEnvelope(kind,t):getEnvelope(kind,t)),field);
+    const current=()=>envelopeControlValue(kind,field,envelopeReadFields(kind,envelopeTargets(kind)));
     const get=()=>{const v=current();return log?(v>0?Math.log2(v):range.min):v===null?range.max:Number.isFinite(v)?v:range.default;};
     const set=v=>{const next=log?2**v:v;if(newRandomMode)setTemplateField(kind,field,next);else applyEnvelopeValues(kind,envelopeTargets(kind),{[field]:next});renderEnvelopeUI();};
     const enabled=()=>!seqPreviewPending&&(newRandomMode||envelopeTargets(kind).length>0)&&!(kind==='amp'&&field==='delay'&&(newRandomMode?outputDelayForbidden(templateFieldKey(kind,field)):envelopeTargets(kind).every(k=>outputDelayForbidden(k))));

@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import {readFileSync,readdirSync,existsSync} from 'node:fs';
+import {bindNumberSpinner} from '../v119/ui-components.mjs';
+import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope} from '../v119/model.mjs';
+import {limitEnvelopeDuration} from '../v119/envelope-time.mjs';
+import {envelopeGeometry} from '../v119/envelope-graph.mjs';
+import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v119/modulation-demos.mjs';
+import {createTopology,topologyStamp} from '../v119/topology-v103.mjs';
+import {DiagnosticSession} from '../v119/diagnostic-archive.mjs';
+import {inflateRawSync} from 'node:zlib';
+
+const config=parseIni(readFileSync(new URL('../v119/config-v119.ini',import.meta.url),'utf8'));
+const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:0,level:1,release:1,endLevel:0,enabled:true};
+let checks=0;
+function check(condition,label){assert.ok(condition,label);checks++;console.log('PASS',label);}
+
+// Import the actual editor's functions without booting its browser UI. This adapter
+// is test-only; production has no test hooks or extra call path.
+const appURL=new URL('../v119/app.mjs',import.meta.url);
+const appText=readFileSync(appURL,'utf8');
+const appAdapter=appText.replace(/from\s+(['"])(\.\/[^'"]+)\1/g,(_m,q,p)=>'from '+q+new URL(p,appURL).href+q).replace(/\bboot\(\);\s*$/,`
+export function setTestState(c,kind,all,capped){
+ config=c;matrixAllMode=all;selectedMaster=!all&&kind==='amp';selectedSource=!all&&kind==='freq'?0:null;selectedPin=null;newRandomMode=false;
+ clearGlobalEnvelopeFields();pins.clear();envelopeSettings.clear();
+ const e={delay:0,attack:0,sustain:0,startLevel:0,level:1,release:1,endLevel:0,enabled:true};
+ sourceEnvs=frequencyKeys.map((_,i)=>({...e,release:capped&&i===0?20:1}));
+ masterEnv={...e,release:capped?20:1};
+ const a=pinKey(0,topology.output),b=pinKey(3,topology.output);
+ pins.set(a,.5);pins.set(b,.5);envelopeSettings.set(a,{...e});envelopeSettings.set(b,{...e});
+}
+export function testRead(kind,field){return envelopeControlValue(kind,field,envelopeReadFields(kind,envelopeTargets(kind)));}
+export function testApply(kind,field,v){applyEnvelopeValues(kind,envelopeTargets(kind),{[field]:v});}
+export function testActual(kind,field){return envelopeTargets(kind).map(k=>getEnvelope(kind,k)[field]);}
+`);
+const app=await import('data:text/javascript;base64,'+Buffer.from(appAdapter).toString('base64'));
+
+// Deterministic pointer events and animation clock; the browser integration is
+// exercised separately using real mouse drags.
+let clock=0,seq=0,raf=new Map();
+const oldPerformance=globalThis.performance,oldRAF=globalThis.requestAnimationFrame,oldCancelRAF=globalThis.cancelAnimationFrame;
+globalThis.performance={now:()=>clock};
+globalThis.requestAnimationFrame=fn=>{raf.set(++seq,fn);return seq;};
+globalThis.cancelAnimationFrame=id=>raf.delete(id);
+class Element{
+ constructor(){this.listeners=new Map();this.attributes=new Map();}
+ addEventListener(type,fn){(this.listeners.get(type)??this.listeners.set(type,[]).get(type)).push(fn);}
+ setAttribute(k,v){this.attributes.set(k,String(v));}
+ setPointerCapture(){}
+ emit(type,overrides={}){const event={pointerId:1,pointerType:'mouse',button:0,clientX:0,clientY:100,timeStamp:clock,preventDefault(){},...overrides};for(const fn of this.listeners.get(type)??[])fn(event);}
+}
+function frames(n){for(let i=0;i<n;i++){clock+=16;const queued=[...raf];raf.clear();for(const [,fn]of queued)fn(clock);}}
+function drag(el,dy,n=50){el.emit('pointerdown');el.emit('pointermove',{clientY:100+dy});frames(n);el.emit('pointerup',{clientY:100+dy});}
+for(const kind of ['amp','freq']){
+ app.setTestState(config,kind,true,true);
+ const el=new Element();
+ const read=()=>app.testRead(kind,'attack')??0;
+ const binding=bindNumberSpinner(el,{min:0,max:20,step:.1,getValue:read,setValue:v=>app.testApply(kind,'attack',v),fling:false});
+ drag(el,-80);
+ const up=read(),actual=app.testActual(kind,'attack');
+ binding.refresh();
+ check(up>0&&actual.includes(0)&&actual.includes(up)&&Number(el.attributes.get('aria-valuenow'))===up,kind+' All attack displays and reads same command with unequal time caps');
+ drag(el,55,20);const down=read();
+ check(down<up&&down>0,kind+' All attack decreases from displayed value');
+ drag(el,-40,20);
+ check(read()>down,kind+' All attack increases from last displayed value instead of jumping to default');
+ binding.stop();
+}
+{
+ // Selected envelope's accepted maximum can be lower than configured max.
+ let v=0;const el=new Element(),binding=bindNumberSpinner(el,{min:0,max:20,step:.1,getValue:()=>v,setValue:x=>{v=Math.min(1,x);},fling:false});
+ el.emit('pointerdown');el.emit('pointermove',{clientY:0});frames(120);
+ check(v===1,'selected spinner reaches effective capped maximum');
+ el.emit('pointermove',{clientY:160});frames(20);
+ check(v<1,'same held gesture reverses immediately from effective cap');
+ el.emit('pointerup');binding.stop();
+}
+for(const range of [config.defaultOscillators,config.defaultLfos,config.freqEnvelopeScale,config.duplicateCount]){
+ let v=range.default;const el=new Element(),b=bindNumberSpinner(el,{...range,getValue:()=>v,setValue:x=>v=x,fling:false});
+ drag(el,-80);const highest=v;drag(el,80);
+ check(highest>range.default&&v<highest,'shared spinner up/down for '+JSON.stringify(range));
+ b.stop();
+}
+globalThis.performance=oldPerformance;globalThis.requestAnimationFrame=oldRAF;globalThis.cancelAnimationFrame=oldCancelRAF;
+
+const demo=modulationDemoBundle(),sequence=modulationDemoSequenceBundle();
+check(decodeBundle(demo,'patches').patches.length===7,'current patch bundle');
+check(decodeBundle(sequence,'sequences').sequences.length===1,'current sequence bundle');
+for(const field of ['delay','sustain','startLevel','endLevel']){
+ const old=structuredClone(demo.patches[0]);delete old.pins[0].ampEnv[field];check(!validPreset(old),'reject incomplete legacy envelope: '+field);
+}
+const missingTopology=structuredClone(demo.patches[0]);delete missingTopology.topology;check(!validPreset(missingTopology),'reject missing topology');
+const oldSeq=structuredClone(sequence.sequences[0]);Object.assign(oldSeq.sequence,oldSeq.sequence.performanceData);delete oldSeq.sequence.performanceData;check(!validSequenceItem(oldSeq),'reject old flat sequence schema');
+check(validEnvelope(env),'canonical envelope accepted');
+const capped=limitEnvelopeDuration({...env,delay:2,attack:18,sustain:1,release:1},20,['attack']);
+check(capped.attack===16,'finite time budget limits changed stage only');
+const g=envelopeGeometry({...env,attack:2,sustain:3},{width:200,height:100,log:true,viewport:0,scale:4});
+const p=envelopeGeometry({...env,attack:2,sustain:3},{width:200,height:100,log:true,viewport:1,scale:4});
+check(g.vertices.every((v,i)=>v.x===p.vertices[i].x&&Math.abs(v.y-p.vertices[i].y+25)<1e-8),'viewport translates every graph vertex without modifying timings');
+let seed=193;const rng=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/2**32);
+for(const kind of ['amp','freq','master'])check(Array.from({length:1000},()=>generateEnvelope(config,kind,rng)).every(e=>validEnvelope(e)&&['delay','attack','sustain','release'].reduce((s,k)=>s+(e[k]??0),0)<=20+1e-8),'1000 random '+kind+' envelopes within duration budget');
+
+// Execute the real AudioWorklet class with a device-frame clock and mock port.
+globalThis.sampleRate=48000;globalThis.currentFrame=0;
+const processors={};
+globalThis.AudioWorkletProcessor=class{constructor(){this.messages=[];this.port={postMessage:m=>this.messages.push(m),onmessage:null};}};
+globalThis.registerProcessor=(name,cls)=>processors[name]=cls;
+await import('../v119/engine-v119.mjs');
+const Engine=processors['patch-matrix'],Probe=processors['patch-output-probe'];
+const held={...env,startLevel:1,sustain:null,release:.05};
+const freq={...env,startLevel:1,level:1,endLevel:1};
+function make(factor,pan,diagnosticCapture=false){globalThis.currentFrame=0;const e=new Engine({processorOptions:{diagnosticCapture,oversampling:factor,topology:topologyStamp(t),frequencies:[250,530,.5,1.5],volume:.67,wet:0,decay:1,reverbUnlocked:false,pins:[{source:0,row:t.output,gain:.6,pan,ampEnv:held}],masterEnv:held,sourceEnvs:t.oscillators.map(()=>freq),modulation:config.modulation}});e.port.onmessage({data:{type:'source',on:true,id:1}});return e;}
+function render(e,n,frame=0,probe=null){let energy=[0,0];for(let i=0;i<n;i++){globalThis.currentFrame=frame+i*128;const l=new Float32Array(128),r=new Float32Array(128);e.process([],[[l,r]]);if(probe)probe.process([[l,r]],[[new Float32Array(128),new Float32Array(128)]]);for(let j=0;j<128;j++){energy[0]+=l[j]**2;energy[1]+=r[j]**2;}}return energy;}
+for(const factor of [1,2,4,8])for(const pan of [-1,0,1]){
+ const [l,r]=render(make(factor,pan),50);
+ check(Number.isFinite(l+r)&&l+r>0&&(pan===-1?r===0:pan===1?l===0:l===r),'DSP '+factor+'x pan '+pan);
+}
+const hold=make(1,0),energy=render(hold,100);globalThis.currentFrame=12800;hold.port.onmessage({data:{type:'source',on:false,id:1}});
+const releasing=render(hold,10,12800);render(hold,40,14080);
+check(energy[0]>0&&releasing[0]>0&&render(hold,30,19200).every(x=>x===0)&&hold.messages.find(m=>m.type==='source-stopped').releaseSeconds===.05,'infinite sustain releases and stops PCM');
+
+function unzipLocal(zip){const data=Buffer.from(zip),out=new Map();let offset=0;while(data.readUInt32LE(offset)===0x04034b50){const m=data.readUInt16LE(offset+8),len=data.readUInt32LE(offset+18),nameLen=data.readUInt16LE(offset+26),extra=data.readUInt16LE(offset+28),name=data.subarray(offset+30,offset+30+nameLen).toString(),start=offset+30+nameLen+extra,bytes=data.subarray(start,start+len);out.set(name,(m===8?inflateRawSync(bytes):bytes).toString());offset=start+len;}return out;}
+for(const mode of ['light','heavy']){
+ const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:119});
+ render(e,110,0,probe);session.markStop(110*128/sampleRate);e.port.onmessage({data:{type:'source',on:false,id:1}});
+ probe.port.onmessage({data:{type:'diagnostic-postroll',seconds:1}});
+ render(e,380,110*128,probe);e.port.onmessage({data:{type:'diagnostic-flush',flushId:'test'}});
+ for(const m of [...e.messages,...probe.messages]){if(['diagnostic-stream','diagnostic-checkpoint','diagnostic-chunk'].includes(m.type))session.receive(m);else session.event(m);}
+ const zip=await session.archive({postrollStatus:'complete'}),files=unzipLocal(await zip.arrayBuffer()),manifest=JSON.parse(files.get('manifest.json'));
+ check(files.has('state-checkpoints.jsonl')&&files.has('output.jsonl')&&manifest.streams.output.retainedFrames>sampleRate&&probe.messages.some(m=>m.type==='diagnostic-postroll-done')&&(mode==='heavy'?files.has('internal.jsonl'):!files.has('internal.jsonl')),mode+' diagnostic archive includes checkpoint, output and one second postroll');
+}
+const root=new URL('../',import.meta.url);
+const sw=readFileSync(new URL('sw.js',root),'utf8');
+check([...sw.matchAll(/"\.\/([^"]*)"/g)].every(m=>!m[1]||existsSync(new URL(m[1],root))),'all service-worker asset paths resolve');
+const dir=new URL('v119/',root);
+check(readdirSync(dir).filter(x=>x.endsWith('.mjs')).every(f=>[...readFileSync(new URL(f,dir),'utf8').matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)].every(m=>existsSync(new URL(m[1],dir)))),'all static imports resolve');
+console.log(checks+' regression checks passed');

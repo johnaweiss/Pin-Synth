@@ -9,7 +9,7 @@ import { limitEnvelopeDuration } from './envelope-time.mjs';
 /** @typedef {{source:number,row:number,gain:number,ampEnv?:Envelope}} Pin */
 /** @typedef {{name:string,frequency:number[],pins:Pin[],envelopes?:{key:string,ampEnv:Envelope}[],sourceEnvs?:Envelope[],masterEnv?:Envelope,volume:number,wet:number,decay:number}} Patch */
 /** @typedef {{pitch:number,patch:string,fixedPatch?:string,randomGroup?:string[],randomPitch?:boolean,volume?:number,softClip?:boolean}} SequenceStep */
-/** @typedef {{tempo:number,masterPitch:number,mode:string,locked?:boolean,steps:SequenceStep[],currentPatch?:Patch,voiceDrafts?:Record<string,Patch>}} Sequence */
+/** @typedef {{tempo:number,masterPitch:number,mode:string,steps:SequenceStep[],currentPatch?:Patch,voiceDrafts?:Record<string,Patch>}} Sequence */
 /** @typedef {{name:string,sequence:Sequence}} SavedSequence */
 
 export const topology=createTopology();
@@ -50,7 +50,7 @@ export function parseIni(text){
   result[section][key]=Number(value);
  }
  for(const o of topology.oscillators)result[o.id]??=result[o.audio?'osc1':'lfo1'];
- for(const key of ['centerFrequencyScale',...frequencyKeys,...allEnvelopeKinds.flatMap(k=>[k+'StartLevel',k+'EndLevel',k+'Sustain']),'pinVolume','pinPan','freqEnvelopeOctave','freqEnvelopeScale','outputVolume','reverbMix','reverbTail','envelopeTime','ampDelay','ampAttack','ampLevel','ampRelease','freqDelay','freqAttack','freqLevel','freqRelease','masterDelay','masterAttack','masterLevel','masterRelease','sequenceTempo','sequencePitch','sequenceMasterPitch','sequenceStepVolume','duplicateCount']){
+ for(const key of ['centerFrequencyScale',...frequencyKeys,...allEnvelopeKinds.flatMap(k=>[k+'StartLevel',k+'EndLevel',k+'Sustain']),'pinVolume','pinPan','freqEnvelopeOctave','freqEnvelopeScale','outputVolume','reverbMix','reverbTail','envelopeTime','ampDelay','ampAttack','ampLevel','ampRelease','freqDelay','freqAttack','freqLevel','freqRelease','masterDelay','masterAttack','masterLevel','masterRelease','sequenceTempo','sequencePitch','sequenceMasterPitch','sequenceStepVolume','duplicateCount','defaultOscillators','defaultLfos']){
   const c=result[key];
   if(!c||!['min','max','default','step'].every(x=>Number.isFinite(c[x]))||c.min>c.default||c.default>c.max||c.step<=0)throw Error('Invalid slider: '+key);
  }
@@ -68,7 +68,7 @@ export function parseIni(text){
 }
 /** @param {any} e @returns {e is Envelope} */
 export function validEnvelope(e){
- return e&&(e.delay===undefined||Number.isFinite(e.delay))&&Number.isFinite(e.attack)&&(e.sustain===undefined||e.sustain===null||Number.isFinite(e.sustain))&&Number.isFinite(e.level)&&(e.release===null||Number.isFinite(e.release))&&Number.isFinite(e.startLevel)&&Number.isFinite(e.endLevel);
+ return !!e&&Number.isFinite(e.delay)&&Number.isFinite(e.attack)&&(e.sustain===null||Number.isFinite(e.sustain))&&Number.isFinite(e.level)&&(e.release===null||Number.isFinite(e.release))&&Number.isFinite(e.startLevel)&&Number.isFinite(e.endLevel);
 }
 /** @param {number} v @param {RangeConfig} c */
 export function releaseTime(v,c){return Number(v)>=c.max-1e-9?null:v}
@@ -110,6 +110,7 @@ export function validPreset(p){
  return p&&typeof p.name==='string'&&p.name.length>0&&p.name.length<=80&&
   Array.isArray(p.sourceEnvs)&&p.sourceEnvs.length===t.oscillators.length&&p.sourceEnvs.every(validEnvelope)&&validEnvelope(p.masterEnv)&&Array.isArray(p.frequency)&&p.frequency.length===t.oscillators.length&&p.frequency.every(Number.isFinite)&&
   Array.isArray(p.pins)&&p.pins.every(q=>q&&Number.isInteger(q.source)&&q.source>=0&&q.source<t.sources.length&&Number.isInteger(q.row)&&q.row>=0&&q.row<t.ports.length&&Number.isFinite(q.gain)&&validEnvelope(q.ampEnv))&&
+  (p.envelopes===undefined||Array.isArray(p.envelopes)&&p.envelopes.every(e=>e&&typeof e.key==='string'&&validEnvelope(e.ampEnv)))&&
   [p.volume,p.wet,p.decay].every(Number.isFinite);
 }
 export const exchangeFormat='patch-matrix-synth';

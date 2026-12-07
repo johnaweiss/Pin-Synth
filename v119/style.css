@@ -87,8 +87,6 @@ button,input{font:inherit}button{-webkit-tap-highlight-color:transparent;touch-a
 
 .patch-picker{color:var(--accent);background:var(--c-20272b,#20272b);border:1px solid var(--c-759382,#759382);border-radius:6px;padding:6px 24px 6px 9px;font-size:.83rem;font-weight:700;min-width:90px;max-width:155px;text-overflow:ellipsis;cursor:pointer;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%23b7d5bf' stroke-width='1.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-position:right 5px center;background-size:14px;background-repeat:no-repeat}
 .patch-picker:disabled{opacity:.6;cursor:default}
-.seq-lock{width:100%;color:var(--muted);background:var(--c-222a2e,#222a2e);border:1px solid var(--c-465157,#465157);border-radius:5px;padding:5px 3px;font-size:.72rem;font-weight:750}
-.seq-lock[aria-pressed="true"]{color:var(--pin);background:var(--c-51441f,#51441f);border-color:var(--pin)}
 .seq-patch:disabled{opacity:.7;cursor:default}
 @media(max-width:600px){.patch-picker{max-width:140px;padding-left:7px}}
 

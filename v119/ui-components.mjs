@@ -35,7 +35,16 @@ export function bindNumberSpinner(element,options){
  const coord=e=>(e.clientX-(axis==="x"?0:e.clientY))/(drag?.pixels??1);
  const maxTick=Math.floor((max-min)/step+1e-9);
  const tickValue=()=>Math.max(0,Math.min(maxTick,(getValue()-min)/step));
- function setTick(tick){position=Math.max(0,Math.min(maxTick,tick));const value=snapSpinner(min+position*step,min,max,step);if(value!==getValue())setValue(value);}
+ function setTick(tick){
+  position=Math.max(0,Math.min(maxTick,tick));
+  const value=snapSpinner(min+position*step,min,max,step);
+  if(value===getValue())return;
+  setValue(value);
+  // A consumer may clamp the edit to a tighter effective limit (e.g. an
+  // envelope's remaining time). Do not accumulate invisible jog overshoot.
+  const accepted=getValue();
+  if(Math.abs(accepted-value)>step*1e-7)position=tickValue();
+ }
  function flush(){if(moveFrame!==null&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(moveFrame);moveFrame=null;const fn=pending;pending=null;fn?.();}
  function queue(fn){if(!coalesce||typeof requestAnimationFrame!=='function'){fn();return;}pending=fn;if(moveFrame===null)moveFrame=requestAnimationFrame(flush);}
  function setVertical(value){const v=snapSpinner(value,vertical.min,typeof vertical.max==='function'?vertical.max():vertical.max,vertical.step);if(v!==vertical.getValue())vertical.setValue(v);}

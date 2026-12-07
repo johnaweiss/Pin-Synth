@@ -56,7 +56,6 @@ html{scroll-behavior:auto;scroll-snap-type:none;scroll-padding:0}
 .row-edit .seq-pitch-value{font-size:.72rem}
 .row-edit .seq-pitch[type=range]{height:42px;margin:0}
 .row-edit .seq-patch{padding-block:4px;min-height:30px}
-.row-edit .seq-lock{padding-block:3px;min-height:26px}
 .row-targeting .sequence-row{cursor:pointer}
 .row-targeting .seq-step{pointer-events:none}
 .sequence-row-actions button[hidden],.row-edit-hint[hidden]{display:none!important}

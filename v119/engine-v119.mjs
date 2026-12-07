@@ -447,7 +447,7 @@ function softClip(v){
  const t=a-.75,y=.75+t-t*t;return v<0?-y:y;
 }
 // Release null is an infinite hold at the attack endpoint. Attack is always finite.
-const defaultEnvelope={attack:0,startLevel:0,level:1,release:null,endLevel:0};
+const defaultEnvelope={delay:0,attack:0,sustain:0,startLevel:0,level:1,release:null,endLevel:0,enabled:true};
 const DECLICK_SECONDS=.003;
 const CONTROL_FIELDS=['pwmInput','amplitudeInput','frequencyInput','syncInput','amplitudeFactor','phaseBefore','phaseAfter','phaseAdvance','duty','baseRate','highRate','lowRate','trianglePWMFeedback','squarePWMFeedback','squareFMFeedback','bandwidth','comparatorPositive','hardSync','previousAdvance','previousDuty','previousPositive','previousReconstructionValid','previousTrailingSine','previousTrailingTriangle','previousTrailingSquare','feedbackWaveMask'];
 // Mute is a gate on the actual source, not a discontinuity correction.
@@ -465,7 +465,7 @@ function correctSample(next,c,w){
 }
 function envelopeSpec(raw=defaultEnvelope,amplitude=false,rate=sampleRate){
  const shape=raw,maxLevel=amplitude?1:Number.MAX_VALUE;
- const e=limitEnvelopeDuration({delay:Math.max(0,shape.delay??0),attack:Math.max(0,shape.attack),startLevel:clamp(shape.startLevel,0,maxLevel),level:clamp(shape.level,0,maxLevel),endLevel:clamp(shape.endLevel,0,maxLevel),sustain:shape.sustain===null?null:Math.max(0,shape.sustain??0),release:shape.release,enabled:shape.enabled!==false});
+ const e=limitEnvelopeDuration({delay:Math.max(0,shape.delay),attack:Math.max(0,shape.attack),startLevel:clamp(shape.startLevel,0,maxLevel),level:clamp(shape.level,0,maxLevel),endLevel:clamp(shape.endLevel,0,maxLevel),sustain:shape.sustain===null?null:Math.max(0,shape.sustain),release:shape.release,enabled:shape.enabled!==false});
  const a=Math.round(e.attack*rate),d=Math.round(e.delay*rate),s=e.sustain===null?Infinity:Math.round(e.sustain*rate);
  let r=e.release===null?Infinity:Math.round(Math.max(0,e.release)*rate);
  // A nominally instant amplitude release after a finite attack would
@@ -1601,7 +1601,7 @@ class PatchEngine extends AudioWorkletProcessor {
     const renderFrequency=Array.from(this.step,v=>v*this.dspRate),limited=Array.from(this.rateLimited).flatMap((v,i)=>v?[i]:[]);
     const sync=[];for(let n=0;n<this.topology.audioCount;n++)if(this.routes[this.topology.oscillators[n].inputOffset+3].some(p=>p.connected&&p.target>0))sync.push({osc:n,hz:this.syncCounts[n]*sampleRate/this.meterFrames});
     const outputEnvelopes=this.routes[this.topology.output].filter(p=>p.connected).map(p=>({key:p.source+':'+p.row,value:p.ampControl.value}));
-    this.port.postMessage({type:'matrix-signal',id:this.sourceId,engineRevision:118,wet:this.wet,wetTarget:this.wetTarget,reverbActive:this.buses.some(b=>b.reverb.active),reverbFrames:this.buses.reduce((sum,b)=>sum+b.reverbFrames,0),renderGaps:this.renderGaps,renderGapFrames:this.renderGapFrames,dspRate:this.dspRate,channels,pwm,sync,masterEnvelope:this.masterControl.value,outputEnvelopes,frequency:Array.from(this.frequencyTarget),renderFrequency,limited,peak:Math.max(...channels.map(c=>c.peak)),span:Math.max(...channels.map(c=>c.span)),frame:contextStart+out.length});
+    this.port.postMessage({type:'matrix-signal',id:this.sourceId,engineRevision:119,wet:this.wet,wetTarget:this.wetTarget,reverbActive:this.buses.some(b=>b.reverb.active),reverbFrames:this.buses.reduce((sum,b)=>sum+b.reverbFrames,0),renderGaps:this.renderGaps,renderGapFrames:this.renderGapFrames,dspRate:this.dspRate,channels,pwm,sync,masterEnvelope:this.masterControl.value,outputEnvelopes,frequency:Array.from(this.frequencyTarget),renderFrequency,limited,peak:Math.max(...channels.map(c=>c.peak)),span:Math.max(...channels.map(c=>c.span)),frame:contextStart+out.length});
     this.resetMeter();
    }
   }
@@ -1610,7 +1610,7 @@ class PatchEngine extends AudioWorkletProcessor {
    this.startupReadyFrames+=out.length;
    if(this.startupReadyFrames>=sampleRate*.75){
     this.startupReadyPending=false;
-    this.port.postMessage({type:'startup-ready',engineRevision:118,frame:contextStart+out.length,stableFrames:this.startupReadyFrames});
+    this.port.postMessage({type:'startup-ready',engineRevision:119,frame:contextStart+out.length,stableFrames:this.startupReadyFrames});
    }
   }
   this.lastContextEnd=contextStart+out.length;

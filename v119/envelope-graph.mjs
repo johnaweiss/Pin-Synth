@@ -14,7 +14,7 @@ export const envelopeHandles=[
 ];
 export function shiftEnvelopeLevels(envelope,delta,maxLevel){const e=envelope,levels=[e.startLevel,e.level,e.endLevel],shift=clamp(delta,-Math.min(...levels),maxLevel-Math.max(...levels));return {...e,startLevel:e.startLevel+shift,level:e.level+shift,endLevel:e.endLevel+shift};}
 export function envelopeGeometry(envelope,options=defaults){
- const o={...defaults,...options},e=envelope,delay=e.delay??0,sustain=e.sustain??0,held=e.release===null,holdSustain=e.sustain===null;
+ const o={...defaults,...options},e=envelope,delay=e.delay,sustain=e.sustain??0,held=e.release===null,holdSustain=e.sustain===null;
  const pos=t=>clamp(t/o.maxDuration*o.width,0,o.width),height=l=>levelY(l,o);
  const start=pos(delay),x=pos(delay+e.attack),s=holdSustain?o.width:pos(delay+e.attack+sustain),end=held||holdSustain?o.width:pos(delay+e.attack+sustain+e.release);
  const startY=height(e.startLevel),y=height(e.level),endY=height(e.endLevel),base=clamp(height(o.centerLevel??0),0,o.height);
@@ -43,7 +43,7 @@ export function registerEnvelopeGraph(config){
    const pixels=()=>Math.max(.001,Math.hypot(svg.getScreenCTM()?.a??1,svg.getScreenCTM()?.b??0)*this.options.width*times.step/this.options.maxDuration);
    const screenY=()=>Math.max(.001,Math.hypot(svg.getScreenCTM()?.c??0,svg.getScreenCTM()?.d??1));
    const make=(id,time,field,tap)=>{const step=isFreq?octaves.step:config.ampLevel.step,vertical=field?{min:isFreq?octaves.min:0,max:()=>isFreq?octaves.max:this.options.maxLevel,step,pixelsPerTick:()=>screenY()*this.options.height*step/(isFreq?this.scale:this.options.maxLevel),getValue:()=>isFreq?oct(this.env[field],this.options):this.env[field],setValue:v=>this.change({[field]:isFreq?2**v:v})}:undefined;
-    return bindNumberSpinner(this.querySelector('[data-handle='+id+']'),{min:times.min,max:times.max,step:times.step,axis:'x',desktopJog:false,pixelsPerTick:pixels,getValue:()=>this.env[time]===null?times.max:this.env[time]??0,setValue:v=>this.change({[time]:v}),onStart:start,onEnd:end,onTap:tap,isEnabled:()=>!this.disabled,horizontalEnabled:()=>id!=='delay'||!this.noDelay,vertical,fling:false,coalesce:true});
+    return bindNumberSpinner(this.querySelector('[data-handle='+id+']'),{min:times.min,max:times.max,step:times.step,axis:'x',desktopJog:false,pixelsPerTick:pixels,getValue:()=>this.env[time]===null?times.max:this.env[time],setValue:v=>this.change({[time]:v}),onStart:start,onEnd:end,onTap:tap,isEnabled:()=>!this.disabled,horizontalEnabled:()=>id!=='delay'||!this.noDelay,vertical,fling:false,coalesce:true});
    };
    this.spinners=[make('delay','delay','startLevel'),make('apex','attack','level'),make('sustain','sustain',null,()=>this.change({sustain:this.env.sustain===null?this.finiteTime('sustain'):null})),make('duration','release','endLevel',()=>this.change({release:this.env.release===null?this.finiteTime('release'):null}))];
    for(const el of [this.querySelector('.env-drag-line'),this.querySelector('.env-viewport-drag')]){

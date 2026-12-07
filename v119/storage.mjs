@@ -140,5 +140,5 @@ export function createPersistentStore(options={}){
    else journal.removeItem(recoveryKey);
   }catch(e){report(Error('Unable to checkpoint pending edits: '+(e?.message??e)));}
  }
- return {open,read,write,readUndo,syncUndo,flush,checkpoint,get mode(){return mode;}};
+ return {open,read,write,readUndo,syncUndo,flush,checkpoint};
 }
