@@ -1,0 +1,107 @@
+/** Reusable number spinner; drag in ticks, fling with exponential friction. */
+/** @typedef {{min:number,max:number,step:number,getValue:()=>number,setValue:(v:number)=>void,pixelsPerTick?:number|(()=>number),friction?:number,axis?:"x"|"xy",desktopJog?:boolean,vertical?:{min:number,max:number|(()=>number),step:number,getValue:()=>number,setValue:(v:number)=>void,pixelsPerTick:number|(()=>number)},horizontalEnabled?:()=>boolean,fling?:boolean,coalesce?:boolean,onStart?:()=>void,onEnd?:()=>void,onTap?:()=>void,isEnabled?:()=>boolean}} SpinnerOptions */
+/** @param {number} value @param {number} min @param {number} max @param {number} step */
+export function snapSpinner(value,min,max,step){
+ return Number((min+Math.max(0,Math.min(Math.floor((max-min)/step+1e-9),Math.round((value-min)/step)))*step).toPrecision(12));
+}
+/** @param {number} velocity @param {number} elapsed @param {number} friction */
+export function glideSpinner(velocity,elapsed,friction){
+ // Analytic integral: refresh-rate-independent flywheel displacement.
+ const damping=Math.exp(-elapsed/friction);
+ return {delta:velocity*friction*(1-damping),velocity:velocity*damping};
+}
+/** @param {number} velocity @param {number} age @param {number} distance */
+export function shouldThrowSpinner(velocity,age,distance){
+ return Math.abs(velocity)>=.012&&age<=100&&Math.abs(distance)>=1;
+}
+/** Exponential jog response, in ticks per millisecond. Dead zone near center. */
+export function jogSpinnerRate(distance){
+ const d=Math.max(0,Math.min(300,Math.abs(distance))-3);
+ return Math.sign(distance)*.004*Math.expm1(d/35);
+}
+/** Lock at the first movement beyond the dead zone; never reclassify it.
+ * @param {"x"|"y"|null} prior @param {number} dx @param {number} dy */
+export function lockedDragAxis(prior,dx,dy){
+ return prior??(Math.max(Math.abs(dx),Math.abs(dy))<3?null:Math.abs(dx)>=Math.abs(dy)?'x':'y');
+}
+let activeSpinner=null;
+/** @param {HTMLElement|SVGElement} element @param {SpinnerOptions} options */
+export function bindNumberSpinner(element,options){
+ // SVG and HTML support the same pointer and keyboard events.
+ const handle=/** @type {HTMLElement} */(/** @type {unknown} */(element));
+ const {min,max,step,getValue,setValue,pixelsPerTick=12,friction=240,axis="xy",desktopJog=true,vertical,horizontalEnabled=()=>true,fling=true,coalesce=false,onStart=()=>{},onEnd=()=>{},onTap,isEnabled=()=>true}=options;
+ let drag=null,frame=null,position=0,velocity=0,lastTime=0,active=false,pending=null,moveFrame=null;
+ const start=()=>{if(!active){if(activeSpinner&&activeSpinner!==stop)activeSpinner();activeSpinner=stop;active=true;onStart();}};
+ const coord=e=>(e.clientX-(axis==="x"?0:e.clientY))/(drag?.pixels??1);
+ const maxTick=Math.floor((max-min)/step+1e-9);
+ const tickValue=()=>Math.max(0,Math.min(maxTick,(getValue()-min)/step));
+ function setTick(tick){position=Math.max(0,Math.min(maxTick,tick));const value=snapSpinner(min+position*step,min,max,step);if(value!==getValue())setValue(value);}
+ function flush(){if(moveFrame!==null&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(moveFrame);moveFrame=null;const fn=pending;pending=null;fn?.();}
+ function queue(fn){if(!coalesce||typeof requestAnimationFrame!=='function'){fn();return;}pending=fn;if(moveFrame===null)moveFrame=requestAnimationFrame(flush);}
+ function setVertical(value){const v=snapSpinner(value,vertical.min,typeof vertical.max==='function'?vertical.max():vertical.max,vertical.step);if(v!==vertical.getValue())vertical.setValue(v);}
+ function stop(){flush();drag=null;if(activeSpinner===stop)activeSpinner=null;if(frame!==null&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(frame);frame=null;velocity=0;if(active){active=false;onEnd();}}
+ function jog(now){
+  frame=null;if(!drag?.jog)return;
+  const elapsed=Math.max(0,Math.min(100,now-lastTime));lastTime=now;
+  setTick(position+jogSpinnerRate(drag.offset)*elapsed);
+  frame=requestAnimationFrame(jog);
+ }
+ function typeValue(initial){
+  if(!isEnabled()||!horizontalEnabled()||typeof globalThis.prompt!=='function')return;
+  stop();const answer=globalThis.prompt('Enter a value ('+min+'–'+max+')',String(initial??getValue()));
+  if(answer===null||!answer.trim()||!Number.isFinite(Number(answer)))return;
+  start();setTick((Number(answer)-min)/step);stop();
+ }
+ function coast(now){
+  frame=null;
+  const elapsed=Math.max(0,Math.min(100,now-lastTime));lastTime=now;
+  const next=glideSpinner(velocity,elapsed,friction);velocity=next.velocity;setTick(position+next.delta);
+  if(Math.abs(velocity)>.001&&position>0&&position<maxTick)frame=requestAnimationFrame(coast);else stop();
+ }
+ handle.addEventListener('pointerdown',e=>{
+  if(e.button!==0||!isEnabled())return;
+  stop();const pixels=typeof pixelsPerTick==="function"?pixelsPerTick():pixelsPerTick;
+  const point=(e.clientX-(axis==="x"?0:e.clientY))/pixels;start();
+  drag={id:e.pointerId,start:point,last:point,origin:tickValue(),time:e.timeStamp,velocity:0,pixels,moved:false,jog:desktopJog&&e.pointerType==='mouse',mouse:e.pointerType==='mouse',centerY:e.clientY,offset:0,startX:e.clientX,startY:e.clientY,axis:null,verticalOrigin:vertical?.getValue(),verticalPixels:typeof vertical?.pixelsPerTick==='function'?vertical.pixelsPerTick():vertical?.pixelsPerTick};
+  position=drag.origin;if(drag.jog&&typeof requestAnimationFrame==='function'){lastTime=performance.now();frame=requestAnimationFrame(jog);}
+  handle.setPointerCapture?.(e.pointerId);e.preventDefault();
+ });
+ handle.addEventListener('pointermove',e=>{
+  if(drag?.id!==e.pointerId)return;
+  if(drag.jog){drag.offset=drag.centerY-e.clientY;drag.moved=drag.moved||Math.abs(drag.offset)>=3;e.preventDefault();return;}
+  if(vertical){
+   drag.axis=lockedDragAxis(drag.axis,e.clientX-drag.startX,e.clientY-drag.startY);
+   if(!drag.axis)return;
+   drag.moved=true;
+   if(drag.axis==='y'){const value=drag.verticalOrigin-(e.clientY-drag.startY)/drag.verticalPixels*vertical.step;queue(()=>setVertical(value));e.preventDefault();return;}
+   if(!horizontalEnabled()){e.preventDefault();return;}
+  }
+  const point=coord(e),dt=Math.max(1,e.timeStamp-drag.time),instant=(point-drag.last)/dt;
+  drag.velocity=dt>100?instant:drag.velocity*.25+instant*.75;
+  drag.moved=drag.moved||Math.abs((point-drag.start)*drag.pixels)>=3;drag.last=point;drag.time=e.timeStamp;if(drag.moved){const tick=drag.origin+point-drag.start;queue(()=>setTick(tick));}e.preventDefault();
+ });
+ handle.addEventListener('pointerup',e=>{
+  if(drag?.id!==e.pointerId)return;
+  flush();
+  if(drag.jog){const tap=!drag.moved;stop();if(tap&&onTap){start();onTap();stop();}return;}
+  const age=e.timeStamp-drag.time,canThrow=fling&&horizontalEnabled()&&(!vertical||drag.axis==='x')&&!drag.mouse&&shouldThrowSpinner(drag.velocity,age,drag.last-drag.start)&&typeof requestAnimationFrame==='function';
+  velocity=Math.max(-.18,Math.min(.18,drag.velocity));const tap=!drag.moved;drag=null;
+  if(tap&&onTap){onTap();stop();return;}
+  if(canThrow){lastTime=e.timeStamp;frame=requestAnimationFrame(coast);}else stop();
+ });
+ for(const event of ['pointercancel','lostpointercapture'])handle.addEventListener(event,e=>{if(drag?.id===(/** @type {PointerEvent} */ (e)).pointerId){drag=null;stop();}});
+ handle.addEventListener('wheel',e=>{if(!isEnabled()||!horizontalEnabled())return;e.preventDefault();stop();start();setTick(tickValue()+(e.deltaY<0?1:-1));stop();},{passive:false});
+ handle.addEventListener('dblclick',e=>{e.preventDefault();typeValue();});
+ handle.addEventListener('keydown',e=>{
+  if(!isEnabled())return;
+  if(e.key==='F2'||(!onTap&&e.key==='Enter')||/^\d$/.test(e.key)){e.preventDefault();typeValue(/^\d$/.test(e.key)?e.key:undefined);return;}
+  if(onTap&&['Enter',' '].includes(e.key)){e.preventDefault();stop();start();onTap();stop();return;}
+  if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+  if(vertical&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();stop();start();setVertical(vertical.getValue()+(e.key==='ArrowUp'?1:-1)*vertical.step);stop();return;}
+  if(!horizontalEnabled())return;
+  e.preventDefault();stop();start();setTick(e.key==='Home'?0:e.key==='End'?maxTick:tickValue()+(['ArrowUp','ArrowRight'].includes(e.key)?1:-1));stop();
+ });
+ handle.setAttribute('role','spinbutton');handle.setAttribute("tabindex","0");
+ handle.setAttribute('aria-valuemin',String(min));handle.setAttribute('aria-valuemax',String(max));
+ return {stop,refresh(){handle.setAttribute('aria-valuenow',String(getValue()));}};
+}

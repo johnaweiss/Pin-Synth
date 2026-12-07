@@ -1,0 +1,3993 @@
+import { bindPopupPanel } from './popup-panel.mjs?v=106';
+import { readPerformanceData, encodeSequenceRecord } from './sequence-performance.mjs?v=111';
+import { modulationDemoBundle, modulationDemoSequenceBundle } from './modulation-demos.mjs?v=116';
+import { DiagnosticSession } from './diagnostic-archive.mjs?v=100';
+import { topologyStamp, patchTopology, createTopology, remapPatch, instrumentRemovalMap } from './topology-v103.mjs';
+import { insertSegment, positionAtFrame, renderedNoteAtFrame, renderFrameAt, outputFrameAt, frameAtBeat } from './transport.mjs?v=82';
+import { topology, configureModelTopology, sources, dests, wavePaths, pinKey, allowedPin, frequencyKeys, names, envelopeKinds, allEnvelopeKinds, envelopeFields, envelopeLevelFields, clone, specialStep, patchAssignment, seqModes, parseIni, validEnvelope, releaseTime, randomTick, validPreset, exchangeFormat, decodeBundle, configuredValue, generateEnvelope, randomCenterFrequency, randomPatchKeys, zeroDelayPin, outputDelayForbidden } from './model.mjs?v=111';
+import { renderListbox, registerSynthListbox, bindLibraryList } from './listbox.mjs?v=111';
+import { generateLibraryName, literalFilter, newestFirst, planAppendNames, sequenceUsesDeleted, muteDeletedAssignments, undoMutedAssignments, clearNamedPatchDrafts } from './library-data.mjs?v=82';
+import { limitEnvelopeDuration } from './envelope-time.mjs?v=111';
+import { registerEnvelopeGraph, shiftEnvelopeLevels } from './envelope-graph.mjs?v=114';
+import { OutputScope } from './output-scope.mjs?v=114';
+import { bindNumberSpinner } from './ui-components.mjs';
+import { envelopeShape, migrateEnvelopeTemplate } from './envelope-shape.mjs';
+import { createPersistentStore } from './storage.mjs?v=82';
+const $=id=>document.getElementById(id);
+const storage=createPersistentStore({factory:globalThis.indexedDB,legacy:(()=>{try{return globalThis.localStorage;}catch{return undefined;}})(),onError:message=>error(message)});
+let reverbUnlocked=false;
+let matrixControlsClosed=false,matrixEnvelopesOpen=true,matrixTunersOpen=true,matrixAllMode=false,matrixMoreOpen=false,activePalette="matrix-palette";
+let hoverQuiet=false,outputScope=null;
+let config,masterEnv,sourceEnvs=[],selectedMaster=false,pins=new Map(),selectedPin=null,selectedSource=null,frequency=[],volume,wet,decay,ctx,node,running=false,tailing=false,busy=false,sourceId=0;
+const cells=new Map(),sourceButtons=[],inputButtons=[];
+const extraSelectedPins=new Set();
+let pinClipboard=null,pinDrag=null,pinDragSuppressed=false;
+function pinSelectionKeys(){return selectedPin===null?[]:[selectedPin,...extraSelectedPins].filter(key=>cells.has(key));}
+function selectedPinSources(){return [...new Set(pinSelectionKeys().map(key=>sources[Number(key.split(':')[0])].osc))];}
+function setPinSelection(keys){
+ const unique=[...new Set(keys)].filter(key=>cells.has(key));
+ extraSelectedPins.clear();selectedPin=unique.pop()??null;
+ for(const key of unique)extraSelectedPins.add(key);
+ selectedSource=selectedPin===null?null:sources[Number(selectedPin.split(':')[0])].osc;selectedMaster=false;matrixAllMode=false;
+}
+function connectedSelectedPins(){return pinSelectionKeys().filter(key=>liveInspection()?!!livePin(key):pins.has(key));}
+
+const presetKey='patch-matrix-presets-v1';
+const stateKey='patch-matrix-state-v1';
+const pinMemory=new Map(),envelopeSettings=new Map();
+const dspKey='patch-matrix-dsp-factor-v93';
+let dspPreference=0,activeDSPFactor=1,tailWatchdog=null,audioTest=null,outputSafetyGain=null,emergencyStopping=false;
+let audioGapSummary="No playback measured.";
+function dspFactor(){return dspPreference||config?.dsp?.oversampling||1;}
+function renderDSPSettings(){
+ const factor=dspFactor(),el=$('dsp-factor');if(!$('instrument-settings').open)el.value=String(factor);el.disabled=busy||seqRunning||!!audioTest;
+}
+// Global controls are listening preferences, never rewrite or get stored in patches.
+const centerScaleKey='patch-matrix-center-scale-percent',ampBypassKey='patch-matrix-global-amplitude-envelopes',freqBypassKey='patch-matrix-global-frequency-envelopes';
+let centerScalePercent=100,globalAmpEnabled=true,globalFreqEnabled=true;
+function readPerformancePreferences(){
+ centerScalePercent=config.centerFrequencyScale.default;
+ try{const value=localStorage.getItem(centerScaleKey);if(value!==null&&Number.isFinite(Number(value)))centerScalePercent=configuredValue(Number(value),config.centerFrequencyScale);
+  globalAmpEnabled=localStorage.getItem(ampBypassKey)!=='false';globalFreqEnabled=localStorage.getItem(freqBypassKey)!=='false';
+ }catch{}
+ renderGlobalEnvelopeSwitches();
+}
+function renderGlobalEnvelopeSwitches(){
+ $('global-amplitude-envelopes').checked=globalAmpEnabled;$('global-frequency-envelopes').checked=globalFreqEnabled;
+}
+function setGlobalEnvelopeEnabled(kind,enabled){
+ if(kind==='amp')globalAmpEnabled=enabled;else if(kind==='freq')globalFreqEnabled=enabled;else return;
+ try{localStorage.setItem(kind==='amp'?ampBypassKey:freqBypassKey,String(enabled));}catch{}
+ send('envelope-enable',{kind,enabled});renderGlobalEnvelopeSwitches();
+}
+function setCenterScalePercent(value){
+ centerScalePercent=configuredValue(value,config.centerFrequencyScale);
+ try{localStorage.setItem(centerScaleKey,String(centerScalePercent));}catch{}
+ send('center-scale',{value:centerScalePercent/100});$('frequency-value').textContent=fmt(centerScalePercent);$('frequency').setAttribute('aria-valuetext',fmt(centerScalePercent)+'% · octave scale');
+ updateCenterFrequencySummary();
+}
+function readDSPPreference(){try{const v=Number(localStorage.getItem(dspKey));if([1,2,4,8].includes(v))dspPreference=v;}catch{}renderDSPSettings();}
+function setDSPPreference(v){
+ if(busy||seqRunning||audioTest||![1,2,4,8].includes(v)||v===dspFactor())return;
+ dspPreference=v;try{localStorage.setItem(dspKey,String(v));}catch{}
+ if(node&&v!==activeDSPFactor){
+  const restart=running;running=false;closeAudioOutput();transport();
+  if(restart)return startPlayback();
+ }
+ renderDSPSettings();
+}
+const globalEnvelopeFields={amp:{},freq:{}};
+let newRandomMode=false,randomTemplates={amp:{all:{},pins:{}},freq:{all:{},pins:{}}},templateGesture=null;
+const distributionSpinners=new Map();
+function envelopeScope(kind){
+ if(matrixAllMode)return null;
+ return kind==='amp'?(selectedMaster?'master':selectedPin):selectedMaster?null:selectedSource;
+}
+function upgradeRandomTemplates(raw){
+ return Object.fromEntries(envelopeKinds.map(kind=>{
+  const group=raw[kind],all=migrateEnvelopeTemplate(group.all);
+  const entries=Object.entries(group.pins??{}).map(([key,rule])=>{
+   if(!group.all.negative&&!rule.negative)return [key,rule];
+   const merged=migrateEnvelopeTemplate({...group.all,...rule});
+   return [key,Object.fromEntries(Object.entries(merged).filter(([field,value])=>Object.hasOwn(rule,field)||JSON.stringify(value)!==JSON.stringify(all[field])))];
+  });
+  return [kind,{all,pins:Object.fromEntries(entries)}];
+ }));
+}
+function randomTemplate(kind,key){
+ const group=randomTemplates[kind==='master'?'amp':kind];
+ return {...group.all,...(key!==null&&key!==undefined?group.pins[key]:{})};
+}
+function templateFieldKey(kind,field){
+ const key=envelopeScope(kind);
+ if(kind==='amp'&&field==='delay'&&!matrixAllMode&&extraSelectedPins.size)return pinSelectionKeys().find(k=>!outputDelayForbidden(k))??key;
+ return key;
+}
+function templateValue(kind,key,field){
+ if(kind==='amp'&&field==='delay'&&outputDelayForbidden(key))return {value:0,percent:100};
+ const type=kind==='amp'&&key==='master'?'master':kind;
+ const base=defaultEnvelope(type)[field];
+ const rule=randomTemplate(kind,key)[field]??{value:base,percent:0};
+ if(envelopeLevelFields.includes(field))return {...rule,value:configuredValue(rule.value,envConfig(type,field))};
+ if(['delay','attack','release'].includes(field)&&rule.value!==null)return {...rule,value:Math.max(0,Math.min(config.envelopeTime.max,rule.value))};
+ return rule;
+}
+function setTemplateField(kind,field,value,percent){
+ const group=randomTemplates[kind],key=envelopeScope(kind);
+ const keys=!matrixAllMode&&extraSelectedPins.size?(kind==='amp'?pinSelectionKeys():selectedPinSources()):[key];
+ for(const key of keys){
+  if(kind==='amp'&&field==='delay'&&outputDelayForbidden(key))continue;
+  const target=key===null?group.all:(group.pins[key]??={});
+  const previous=templateValue(kind,key,field);
+  target[field]={value:value===undefined?previous.value:envelopeFieldValue(kind,key,field,value),percent:percent===undefined?previous.percent:Math.max(0,Math.min(100,Math.round(percent/10)*10))};
+ }
+}
+function beginTemplateGesture(){
+ if(templateGesture===null){finishSliderEdit();templateGesture=clone(randomTemplates);}
+}
+function finishTemplateGesture(){
+ if(templateGesture===null)return;
+ const before=templateGesture;templateGesture=null;
+ if(JSON.stringify(before)!==JSON.stringify(randomTemplates)){pushPatchUndo({randomTemplates:before,templateTopology:topologyStamp(topology),action:'New Random settings'});persistState();updateBack();}
+}
+function stopEnvelopeGestures(){
+ for(const kind of envelopeKinds)$(kind+'-graph').stop?.();
+ for(const spinner of distributionSpinners.values())spinner.stop();
+ finishTemplateGesture();finishSliderEdit();
+}
+function setNewRandomMode(on){
+ stopEnvelopeGestures();newRandomMode=!!on;
+ if(!newRandomMode&&selectedPin!==null&&!pins.has(selectedPin)&&!extraSelectedPins.size){selectedPin=null;selectedSource=null;}
+ $('envelope-new-random').setAttribute('aria-pressed',String(newRandomMode));
+ updatePins();updateFrequencyUI();renderEnvelopeUI();
+}
+
+function clearGlobalEnvelopeFields(){globalEnvelopeFields.amp={};globalEnvelopeFields.freq={};}
+let history=[],sliderEdit=null,storageWarned=false;
+let presets=[],workingPresetName=null,selectedPreset=null,presetPlaceholder=null,sequenceLockButton=null;
+let undoSerial=0,seqRange=null,seqMulti=null,seqAnchor=-1,stepClipboard=[],stepDrag=null,stepPastePreview=null;
+const pushPatchUndo=entry=>history.push({...entry,undoOrder:++undoSerial});
+const pushSequenceUndo=entry=>sequenceHistory.push({...entry,undoOrder:++undoSerial});
+let savedSignatures=new WeakMap();
+const sequenceKey='patch-matrix-sequence-v1';
+const savedSequencesKey='patch-matrix-saved-sequences-v1';
+let savedSequences=[],sequenceHistory=[],sequenceGesture=null;
+const managedLists=new Map();
+const approve=message=>globalThis.confirm?.(message)===true;
+
+let sequence=null,seqRunning=false,seqPaused=false,seqAwaitingResume=false,seqStarting=false,seqId=0,seqActive=-1,seqBefore=null,seqLastNote=null;
+let seqLayoutRevision=0,seqAssignmentRevision=0,seqAuditionName=null,seqVoice=null,sequenceSaveTimer=0,sequenceIdleSave=0;
+const seqCards=[],seqPitches=[],seqReadouts=[],seqPickers=[],seqSelectButtons=[];
+const selectedRows=new Set(),seqLastRandomNames=new Map();
+let sequenceRowSize=8,renderedRowSize=0,seqRowMode=false,seqRowOperation=null;
+const seqCompactLabels=[],seqRowElements=[],seqRowChecks=[];
+let seqFollow=false,seqMore=false,seqFollowFrame=null,seqFollowRow=-1,seqResizeObserver=null;
+let wakeLock=null,wakePending=false,audioRecovery=null,lastAudioRate=null,seqLastClockFrame=-1,seqLastClockAt=0,seqStallReported=false;
+const sequenceViewKey='patch-matrix-sequencer-view-v1';
+let seqSeekToken=0,seqRandomSeek=null;
+let stepScope='selected',stepEditSerial=0;
+let stepPaneIndex=-1,stepPaneChoice=null,stepPaneGroupChoice=null,stepPreviewIndex=-1,stepPaneAuditionVoice=undefined;
+let seqSelected=-1,seqEditingVoice=undefined,seqWorkingPatch=null,seqLiveNote=null,seqPreviewPending=false,seqExplicitEdit=false;
+const seqVoiceDrafts=new Map(),seqVoiceFreqs=new Map(),seqRandomVoices=new Map(),seqVoiceEnvelopeEdits=new Map(),seqPlaybackPatches=new Map();
+const sequenceEnvelopeEdits={amp:new Map(),freq:new Map()};
+// The worklet owns event identity. An independent playback delay measurement
+// distinguishes the sample being rendered from the sample reaching the device.
+const seqTransportSegments=[],seqNoteMetadata=new Map(),seqRenderedPatches=new Map();
+const seqPatchIds=new WeakMap();
+let normalizedLibrary=new WeakMap();let seqSentLibrary=null,playbackStatsSample=null,playbackStatsAt=-Infinity,outputTimingSample=null,outputTimingAt=-Infinity;
+let seqPatchSerial=0,seqPresentationFrame=null,seqPresentedBeat=-1,seqLatestRendered=null,seqDisplayFrame=-1,seqVisualBeat=-1,seqLastPaintTime=0,seqMissingBeat=-1;
+// Diagnostic telemetry stays in memory, on the user's device. No audio,
+// network requests, storage writes or console logging on the audio thread.
+const syncLogSize=4096,syncLog=new Array(syncLogSize);
+let syncLogCount=0;
+// Local, default-on diagnostic recording. No microphone access, server
+// upload, or encoding on the real-time thread. Can be disabled for playing.
+const diagnosticSupported=typeof Blob!=='undefined'&&typeof URL!=='undefined'&&typeof URL.createObjectURL==='function';
+const diagnosticPreferenceKey='patch-matrix-diagnostic-enabled',diagnosticDetailKey='patch-matrix-diagnostic-detail';
+let diagnosticEnabled=diagnosticSupported,diagnosticDetail='light';
+let diagnosticSession=null,diagnosticStatus='Ready to record a Light diagnostic ZIP.',lastDiagnosticZip=null,preDiagnosticEvents=[];
+function diagnosticPreferenceLocked(){return !diagnosticSupported||!!node||busy||!!audioTest;}
+function diagnosticReadyStatus(){return diagnosticEnabled?'Ready to record a '+(diagnosticDetail==='heavy'?'Heavy':'Light')+' diagnostic ZIP.':'Automatic diagnostic recording disabled.';}
+function readDiagnosticPreference(){
+ try{diagnosticEnabled=diagnosticSupported&&localStorage.getItem(diagnosticPreferenceKey)!=='false';diagnosticDetail=localStorage.getItem(diagnosticDetailKey)==='heavy'?'heavy':'light';}
+ catch{diagnosticEnabled=diagnosticSupported;diagnosticDetail='light';}
+ diagnosticStatus=diagnosticReadyStatus();
+}
+function setDiagnosticPreference(enabled,detail=diagnosticDetail){
+ if(diagnosticPreferenceLocked())return false;
+ const next=!!enabled,nextDetail=detail==='heavy'?'heavy':'light';
+ if(next!==diagnosticEnabled||nextDetail!==diagnosticDetail){
+  diagnosticEnabled=next;diagnosticDetail=nextDetail;diagnosticStatus=diagnosticReadyStatus();preDiagnosticEvents=[];
+  try{localStorage.setItem(diagnosticPreferenceKey,String(next));localStorage.setItem(diagnosticDetailKey,nextDetail);}catch{}
+ }
+ renderAudioDiagnostics();return true;
+}
+// Sample cumulative hardware-playback starvation counters directly. These
+// bound underruns to intervals, not precise hardware sample indices.
+function sampleDiagnosticDevice(session,audio){
+ if(!session||!audio||session.closed)return;
+ const atMs=performance.now();let stats=null;
+ try{const p=audio.playbackStats;if(p)stats={underrunEvents:p.underrunEvents,underrunDuration:p.underrunDuration,totalDuration:p.totalDuration};}catch{}
+ session.event({type:'diagnostic-device-sample',atMs,contextSeconds:audio.currentTime,state:audio.state,previousSampleAtMs:session.lastDeviceSampleAt??null,stats});
+ session.lastDeviceSampleAt=atMs;
+}
+function startDiagnosticDevicePoll(session,audio){
+ const tick=()=>{if(session.closed||audio.state==='closed')return;sampleDiagnosticDevice(session,audio);session.devicePoll=setTimeout(tick,100);};
+ tick();
+}
+function diagnosticEvent(type,details={}){
+ if(!diagnosticEnabled&&!diagnosticSession)return;
+ const e={type,atMs:performance.now(),contextSeconds:ctx?.currentTime??null,...details};
+ if(diagnosticSession)diagnosticSession.event(e);
+ else if(type==='ui'){preDiagnosticEvents.push(e);if(preDiagnosticEvents.length>256)preDiagnosticEvents.shift();}
+}
+function recordDiagnosticUI(e){
+ const el=e.target?.closest?.('button,input,select,[role="button"],[role="checkbox"],[role="option"],[role="slider"],[role="spinbutton"],[role="stepper"],[data-handle]');
+ if(!el)return;
+ const kind=el.type,control=el.id||el.getAttribute?.('aria-label')||el.getAttribute?.('data-key')||el.textContent?.trim().slice(0,80);
+ if(e.type==='keydown'&&!['Enter',' ','Escape','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','Delete','Tab'].includes(e.key))return;
+ diagnosticEvent('ui',{action:e.type,control,label:el.getAttribute?.('aria-label')||el.textContent?.trim().slice(0,80),kind,palette:activePalette,running,tailing,busy,pointer:e.type.startsWith('pointer')?[e.clientX,e.clientY]:undefined,key:e.type==='keydown'?e.key:undefined,value:kind==='range'||kind==='number'||el.tagName==='SELECT'?el.value:kind==='checkbox'?el.checked:undefined});
+}
+function diagnosticPatchSnapshot(patch=currentPreset('Unsaved')){
+ const named=activeNamedPatch()??matchingSavedPatch(patch);
+ const name=named?.name??'Unsaved';
+ return {patch:{...patch,name},identity:{name,saved:!!named,modified:!!named&&!sameSavedSound(named,savedPatchSignature(patch))}};
+}
+function diagnosticFilename(info){
+ // Keep the full name in the manifest; remove only filename-unsafe
+ // characters and bound its length on Android and Windows filesystems.
+ const identity=info.patchIdentityAtStart;
+ const label=(info.playbackMode==='sequence'?(info.sequenceName||'Sequence'):identity?.name??'Unsaved')+(identity?.modified&&info.playbackMode!=='sequence'?'-edited':'');
+ const safe=label.replace(/[^\p{L}\p{N}._-]+/gu,'-').replace(/^[-.]+|[-.]+$/g,'').slice(0,80)||'Unsaved';
+ return 'patch-matrix-diagnostic-'+info.diagnosticMode+'-'+info.dspFactor+'x-'+safe+'-'+info.startedAt.replace(/[:.]/g,'-')+'.zip';
+}
+function beginDiagnostic(audio,mode='matrix'){
+ if(!diagnosticEnabled)return null;
+ const snapshot=diagnosticPatchSnapshot();
+ const session=new DiagnosticSession({kind:'patch-matrix-synth-diagnostic',version:116,engineRevision:111,diagnosticMode:diagnosticDetail,dspFactor:activeDSPFactor,playbackMode:mode,sequenceName:mode==='sequence'?($('saved-sequences').value||'Unsaved sequence'):undefined,sequenceAtStart:mode==='sequence'?sequenceSnapshot():undefined,patchIdentityAtStart:snapshot.identity,nativeTapCapture:diagnosticDetail==='heavy'?'32-device-frames-every-0.125s':'none',centerScalePercent,centerScaleScope:"audio-oscillators",globalAmpEnabled,globalFreqEnabled,deviceSampleIntervalMs:100,startedAt:new Date().toISOString(),performanceTimeOrigin:performance.timeOrigin??null,deviceRate:audio.sampleRate,dspRate:audio.sampleRate*activeDSPFactor,topology:topologyStamp(topology),patchAtStart:snapshot.patch,reverbUnlocked,userAgent:navigator.userAgent,baseLatency:audio.baseLatency??null,outputLatency:audio.outputLatency??null});
+ for(const e of preDiagnosticEvents)session.event(e);preDiagnosticEvents=[];
+ session.event({type:'capture-start',atMs:performance.now(),contextSeconds:audio.currentTime});
+ diagnosticSession=session;diagnosticStatus='Recording '+(diagnosticDetail==='heavy'?'Heavy replay + native tap windows':'Light output and state')+' · exports automatically after Stop audio.';startDiagnosticDevicePoll(session,audio);renderAudioDiagnostics();
+ return session;
+}
+function acceptDiagnostic(session,m){
+ if(!session||!m?.type?.startsWith('diagnostic-'))return false;
+ if(m.type==='diagnostic-stream'||m.type==='diagnostic-chunk'||m.type==='diagnostic-checkpoint')session.receive(m);
+ else session.event({type:m.type,atMs:performance.now(),...m});
+ if(m.type==='diagnostic-postroll-done'&&session.finish)session.finish('complete',m);
+ if(m.type==='diagnostic-flushed'&&m.flushId==='postroll-end')session.finalFlush?.(true);
+ return true;
+}
+function downloadDiagnostic(){
+ if(!lastDiagnosticZip)return;
+ const url=URL.createObjectURL(lastDiagnosticZip.blob),link=document.createElement('a');
+ link.href=url;link.download=lastDiagnosticZip.name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+function finishDiagnostic(session,audio,worklet,reason){
+ // The source graph is disconnected now; keep the downstream probe
+ // connected for one second to capture anything that actually arrives.
+ const probe=session.probe;sampleDiagnosticDevice(session,audio);session.event({type:'synth-disconnected',reason,atMs:performance.now(),contextSeconds:audio?.currentTime??null,outputTimestamp:audio?.getOutputTimestamp?.()??null,device:audio?deviceClockDiagnostics(audio):null});
+ const endSnapshot=diagnosticPatchSnapshot(),patchAtEnd=endSnapshot.patch,stopDiagnostics=audioGapSummary;
+ diagnosticStatus='Recording one second after synth disconnection…';renderAudioDiagnostics();
+ let timer,done=false;
+ session.finish=async(status,postroll=null)=>{
+  if(done)return;done=true;clearTimeout(timer);clearTimeout(session.devicePoll);
+  // The probe has exactly one second of downstream data. Give the
+  // disconnected synth a bounded opportunity to flush its remaining taps.
+  let finalFlush=false;
+  if(worklet&&audio?.state==='running')finalFlush=await new Promise(resolve=>{
+   const t=setTimeout(()=>{session.finalFlush=null;resolve(false);},150);
+   session.finalFlush=value=>{clearTimeout(t);session.finalFlush=null;resolve(value);};
+   try{worklet.port.postMessage({type:'diagnostic-flush',flushId:'postroll-end'});}catch{session.finalFlush(false);}
+  });
+  session.event({type:'final-engine-flush',acknowledged:finalFlush,atMs:performance.now()});
+  sampleDiagnosticDevice(session,audio);session.event({type:'capture-end',atMs:performance.now(),contextSeconds:audio?.currentTime??null,device:audio?deviceClockDiagnostics(audio):null,status,postroll});
+  try{probe?.disconnect();}catch{}
+  if(audio?.state!=='closed')audio?.close().catch(()=>{});
+  diagnosticStatus='Packaging diagnostic ZIP…';renderAudioDiagnostics();
+  try{
+   const blob=await session.archive({endedAt:new Date().toISOString(),stopReason:reason,postrollStatus:status,postroll,finalEngineFlushAcknowledged:finalFlush,patchAtEnd,patchIdentityAtEnd:endSnapshot.identity,patchAtStop:session.stopSnapshot?.patch??null,patchIdentityAtStop:session.stopSnapshot?.identity??null,lastRenderedSequenceNote:session.lastRenderedSequenceNote??null,stopDiagnostics});
+   lastDiagnosticZip={blob,name:diagnosticFilename(session.info)};
+   diagnosticStatus='Diagnostic ZIP ready · '+(blob.size/1048576).toFixed(1)+' MB'+(status==='complete'?' · post-stop captured':' · post-stop incomplete');
+   renderAudioDiagnostics();downloadDiagnostic();
+  }catch(e){diagnosticStatus='Diagnostic ZIP failed: '+e.message;renderAudioDiagnostics();}
+ };
+ if(probe&&audio?.state==='running'){
+  timer=setTimeout(()=>session.finish('postroll-timeout'),2500);
+  try{probe.port.postMessage({type:'diagnostic-postroll',seconds:1});}catch{session.finish('probe-message-failed');}
+ }else session.finish('probe-unavailable');
+}
+function logSync(type,details={}){
+ const at=typeof performance!=='undefined'?performance.now():0;
+ syncLog[syncLogCount++%syncLogSize]={atMs:Math.round(at*100)/100,type,session:seqId,...details};
+ if(diagnosticSession)diagnosticEvent('telemetry',{event:type,details});
+}
+function exportSyncLog(){
+ const first=Math.max(0,syncLogCount-syncLogSize),events=[];
+ for(let i=first;i<syncLogCount;i++)events.push(syncLog[i%syncLogSize]);
+ const report={version:'palette-116',storage:storage.mode,generated:new Date().toISOString(),sampleRate:ctx?.sampleRate??lastAudioRate,tempo:sequence?.tempo,events};
+ const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)+'\n'],{type:'text/plain'}));
+ const link=document.createElement('a');link.href=url;link.download='synth-sync-log.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+// Opt-in local, bounded diagnostic capture; never write or send audio to the network.
+let feedbackTraceState='idle',feedbackTraceReport=null;
+function renderFeedbackTrace(){
+ const button=$('feedback-trace'),status=$('feedback-trace-status');
+ if(!button||!status)return;
+ button.disabled=feedbackTraceState==='waiting'||(feedbackTraceState==='idle'&&(!node||!running||seqRunning||busy));
+ button.textContent=feedbackTraceState==='recording'?'Stop trace':feedbackTraceState==='waiting'?'Collecting trace…':feedbackTraceState==='ready'?'Download feedback trace':'Capture feedback trace';
+ status.textContent=feedbackTraceState==='recording'?'Capturing oscillator events. Stop trace before stopping the matrix.':feedbackTraceState==='waiting'?'Waiting for the worklet…':feedbackTraceState==='ready'?'Trace ready. Download the file and share it for analysis.':'Start the matrix, capture during clicking, then stop capture to save the trace.';
+}
+function clickFeedbackTrace(){
+ if(feedbackTraceState==='ready'){
+  const url=URL.createObjectURL(new Blob([JSON.stringify(feedbackTraceReport)+'\n'],{type:'text/plain'}));
+  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v100.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  feedbackTraceState='idle';feedbackTraceReport=null;
+ }else if(feedbackTraceState==='recording'&&node){feedbackTraceState='waiting';node.port.postMessage({type:'feedback-trace-stop'});}
+ else if(feedbackTraceState==='idle'&&node&&running&&!seqRunning&&!busy){feedbackTraceState='recording';feedbackTraceReport={version:116,engineRevision:111,patch:currentPreset('Current'),sampleRate:ctx?.sampleRate,dspFactor:activeDSPFactor};node.port.postMessage({type:'feedback-trace-start'});}
+ renderFeedbackTrace();
+}
+function receiveFeedbackTrace(m){
+ if(!feedbackTraceReport)return;
+ Object.assign(feedbackTraceReport,m,{audioGaps:audioGapSummary});feedbackTraceReport.patchAtEnd=currentPreset('Current');
+ feedbackTraceState='ready';renderFeedbackTrace();
+}
+function clearSequenceEnvelopeEdits(){
+ clearGlobalEnvelopeFields();
+ for(const map of Object.values(sequenceEnvelopeEdits))map.clear();seqVoiceEnvelopeEdits.clear();
+ if(seqRunning)send('sequence-envelope-clear');
+}
+
+function setRange(el,c,v,log=false){
+ el.min=log?Math.log2(c.min):c.min;el.max=log?Math.log2(c.max):c.max;el.step=log?'any':c.step;el.value=log?Math.log2(Math.max(c.min,Math.min(c.max,v))):v;el.disabled=false;
+}
+function fmt(v){return Number(v.toFixed(2)).toString()}
+function pct(v){return Math.round(v*100)+'%'}
+function waveSvg(name){return '<svg class="source-icon" viewBox="0 0 24 16" aria-hidden="true"><path d="'+wavePaths[name]+'" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'}
+function selectInstrument(index){
+ if(seqPreviewPending)return;
+ stopEnvelopeGestures();matrixControlsClosed=false;matrixAllMode=false;matrixTunersOpen=!matrixEnvelopesOpen;
+ const same=selectedPin===null&&!selectedMaster&&selectedSource===index;
+ selectedMaster=false;extraSelectedPins.clear();selectedPin=null;selectedSource=same?null:index;updatePins();updateFrequencyUI();
+}
+function updateInstrumentSelection(){
+ const selectedSources=selectedPin===null?(selectedSource===null?[]:[selectedSource]):selectedPinSources();
+ for(const [i,b] of sourceButtons.entries()){const on=selectedSources.includes(sources[i].osc);b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));}
+ for(const [b,i] of inputButtons){const on=selectedSources.includes(i);b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));}
+ renderInstrumentCommands();
+}
+function renderMatrix(){
+ const table=$('matrix');table.replaceChildren();cells.clear();sourceButtons.length=0;inputButtons.length=0;
+ const thead=document.createElement('thead');
+ const groups=topology.oscillators.filter(o=>o.audio).map((o,i)=>'<th class="osc'+(i%2+1)+(i?' divider-col':'')+'" colspan="'+topology.ports.filter(p=>p.osc===o.index).length+'" scope="colgroup"><button type="button" class="instrument-heading" id="instrument-heading-'+o.index+'" aria-label="Select '+o.name+'" aria-pressed="false">'+o.name+'</button></th>').join('');
+ thead.innerHTML='<tr><th class="corner" rowspan="2" scope="col"><strong>Sources</strong>Inputs →</th>'+groups+'<th class="outhead divider-col" rowspan="2" scope="col"><button type="button" id="master-select" class="master-select" aria-label="Select master output amplitude envelope" aria-pressed="false" title="Select master output envelope">OUT<span>ENV</span></button></th></tr><tr>'+topology.ports.filter(p=>p.type!=='out').map((p,i)=>'<th scope="col" title="'+p.name+'" class="'+(i&&topology.ports[i-1].osc!==p.osc?'divider-col':'')+'"><button type="button" class="instrument-heading" id="instrument-port-'+i+'" aria-label="Select '+p.name+' oscillator" aria-pressed="false">'+p.label+'</button></th>').join('')+'</tr>';
+ table.style?.setProperty('--matrix-inputs',String(topology.ports.length));
+
+ table.append(thead);
+ for(const o of topology.oscillators.filter(o=>o.audio)){const b=$('instrument-heading-'+o.index);b.addEventListener('click',()=>selectInstrument(o.index));inputButtons.push([b,o.index]);}
+ for(const [i,p] of topology.ports.entries())if(p.type!=='out'){const b=$('instrument-port-'+i);b.addEventListener('click',()=>selectInstrument(p.osc));inputButtons.push([b,p.osc]);}
+ $('master-select').addEventListener('click',()=>{
+  stopEnvelopeGestures();matrixControlsClosed=false;matrixAllMode=false;matrixTunersOpen=false;selectedMaster=!selectedMaster;extraSelectedPins.clear();selectedPin=null;selectedSource=null;updatePins();updateFrequencyUI();if(selectedMaster)setMatrixEnvelopes(true);
+ });
+ const tbody=document.createElement('tbody');
+ sources.forEach((source,s)=>{
+  const tr=document.createElement('tr');
+  if(s>0&&sources[s-1].osc!==source.osc)tr.className='group-start';
+  const th=document.createElement('th');th.className='source-cell';th.scope='row';
+  const b=document.createElement('button');b.type='button';b.className='source';b.title='Tune '+source.name;
+  b.setAttribute('aria-label',source.name+' '+source.wave+' — select center frequency');
+  b.innerHTML=waveSvg(source.wave)+'<span class="source-info"><b>'+source.name+'</b><small>'+source.wave+'</small></span>';
+  b.addEventListener('click',()=>selectInstrument(source.osc));sourceButtons.push(b);th.append(b);tr.append(th);
+  dests.forEach((dest,r)=>{
+   const td=document.createElement('td');td.className='matrix-cell'+(r===topology.output?' out-cell':'')+(r>0&&topology.ports[r-1].osc!==topology.ports[r].osc?' divider-col':'');
+   if(!allowedPin(s,r)){td.classList.add('unavailable');const reason=topology.ports[r].type==='sync'?'Sync accepts square waves only':source.syncOnly?'LFO square is a sync trigger only':'LFO cannot connect to output';td.setAttribute('aria-label',reason);td.title=reason;tr.append(td);return;}
+   const pin=document.createElement('button');pin.type='button';pin.innerHTML='<span class="socket"></span>';
+   const key=pinKey(s,r);pin.setAttribute('data-pin-key',key);
+   pin.addEventListener('click',e=>{if(pinDragSuppressed&&e?.detail!==0){pinDragSuppressed=false;return;}selectPin(s,r,!!(e?.ctrlKey||e?.metaKey));});
+   bindPinDrag(pin,key);cells.set(key,pin);td.append(pin);tr.append(td);
+  });tbody.append(tr);
+ });table.append(tbody);
+}
+function send(type,payload={}){
+ if(!node)return;
+ const session=diagnosticSession;
+ if(session){const diagnosticId=session.commandId=(session.commandId??0)+1;
+  // Named association is captured at playback and on patch replacements.
+  // Live route edits carry the actual data in this same command log.
+  const patchIdentity=['matrix-start','apply-preset'].includes(type)&&!seqRunning?diagnosticPatchSnapshot(payload.patch).identity:undefined;
+  const patchAssociation=type==='patch'&&!seqRunning?activeNamedPatch()?.name??'Unsaved':undefined;
+  diagnosticEvent('command',{command:type,diagnosticId,payload,patchIdentity,patchAssociation});node.port.postMessage({type,...payload,diagnosticId});}
+ else node.port.postMessage({type,...payload});
+}
+function envConfig(kind,field){return config[kind+field[0].toUpperCase()+field.slice(1)]}
+function defaultEnvelope(kind){
+ return {delay:0,startLevel:envConfig(kind,'startLevel').default,attack:envConfig(kind,'attack').default,level:envConfig(kind,'level').default,
+  release:releaseTime(envConfig(kind,'release').default,envConfig(kind,'release')),endLevel:envConfig(kind,'endLevel').default,enabled:true};
+}
+function normalizeEnvelope(e,kind,noDelay=false){
+ if(!validEnvelope(e))return defaultEnvelope(kind);
+ e=envelopeShape(e);
+ const time=v=>Math.max(0,Math.min(config.envelopeTime.max,Number.isFinite(v)?v:0));
+ // Preserve exact imported frequency ratios (e.g. 1300/750); the editor's
+ // controls still snap user gestures to their configured increments.
+ const level=f=>{const c=envConfig(kind,f);return kind==='freq'?Math.max(c.min,Math.min(c.max,e[f])):configuredValue(e[f],c);};
+ return limitEnvelopeDuration({delay:kind==='master'||noDelay?0:time(e.delay),startLevel:level('startLevel'),attack:time(e.attack),level:level('level'),
+  release:e.release===null?null:time(e.release),endLevel:level('endLevel'),enabled:e.enabled!==false},config.envelopeTime.max);
+}
+function pinEnvelope(key){const e={...(envelopeSettings.get(key)??defaultEnvelope('amp'))};if(outputDelayForbidden(key))e.delay=0;return e}
+function setPinEnvelope(key,e){const env=normalizeEnvelope(e,'amp',outputDelayForbidden(key));envelopeSettings.set(key,env)}
+function pinArray(){return [...pins].map(([k,gain])=>{const [source,row]=k.split(':').map(Number);return {source,row,gain,ampEnv:pinEnvelope(k)}})}
+function sendPatch(retrigger=false,rangeTransform=null){
+ if(seqSelected>=0){
+  if(!seqPreviewPending){
+   const patch=currentPreset(voiceName(seqEditingVoice));rememberRangePatch(seqEditingVoice,patch,retrigger,rangeTransform);
+   if(!seqRunning)send('patch',{frequency:patch.frequency,pins:patch.pins,sourceEnvs:patch.sourceEnvs,masterEnv:patch.masterEnv,retrigger});
+  }
+  return;
+ }
+ send('patch',{frequency:[...frequency],pins:pinArray(),sourceEnvs:sourceEnvs.map(e=>({...e})),masterEnv:{...masterEnv},retrigger});
+}
+function allEnvelopeScope(){return matrixAllMode||selectedPin===null&&selectedSource===null&&!selectedMaster;}
+function sourceOnlyScope(){return !allEnvelopeScope()&&selectedPin===null&&!selectedMaster&&selectedSource!==null;}
+function amplitudeTargets(){
+ if(allEnvelopeScope())return [...(liveInspection()?seqLiveNote.patch.pins.map(p=>pinKey(p.source,p.row)):pins.keys()),'master'];
+ if(selectedMaster)return ['master'];
+ if(sourceOnlyScope())return [];
+ return connectedSelectedPins();
+}
+function frequencyTargets(){return allEnvelopeScope()?frequencyKeys.map((_,i)=>i):selectedMaster?[]:selectedPin!==null?selectedPinSources():selectedSource===null?[]:[selectedSource]}
+function envelopeTargets(kind){
+ if(sliderEdit?.envelopeKind===kind)return sliderEdit.targets;
+ return kind==='amp'?amplitudeTargets():frequencyTargets();
+}
+function getEnvelope(kind,key){return kind==='freq'?sourceEnvs[key]:key==='master'?masterEnv:pinEnvelope(key)}
+function fieldConfig(kind,key,field){return envConfig(kind==='amp'&&key==='master'?'master':kind,field)}
+function envelopeFieldValue(kind,key,field,value){
+ let next=value;
+ if(kind==='amp'&&field==='delay'&&outputDelayForbidden(key))return 0;
+ if(field==='enabled')return !!value;
+ else{
+  const c=envelopeLevelFields.includes(field)?fieldConfig(kind,key,field):config.envelopeTime;
+  next=field==='release'&&value===null?null:configuredValue(value,c);
+ }
+ return next;
+}
+function changedEnvelope(kind,key,base,values){
+ const fields=Object.fromEntries(Object.entries(values).map(([field,value])=>[field,envelopeFieldValue(kind,key,field,value)]));
+ return limitEnvelopeDuration({...base,...fields},config.envelopeTime.max,Object.keys(fields));
+}
+function changeEnvelopeFields(kind,key,values){
+ const e=changedEnvelope(kind,key,getEnvelope(kind,key),values);
+ if(kind==='freq')sourceEnvs[key]=e;
+ else if(key==='master')masterEnv=e;
+ else envelopeSettings.set(key,e);
+ return Object.keys(values).map(field=>({key,field,value:e[field]}));
+}
+function patchWithEnvelopeFields(patch,kind,edits){
+ const p=normalizePreset(patch);
+ const remembered=new Map(p.envelopes.map(e=>[e.key,e.ampEnv]));
+ const connected=new Set(p.pins.map(r=>pinKey(r.source,r.row)));
+ const byKey=new Map();for(const {key,field,value} of edits){const values=byKey.get(key)??{};values[field]=value;byKey.set(key,values);}
+ for(const [key,values] of byKey){
+  if(kind==='freq')p.sourceEnvs[key]=changedEnvelope(kind,key,p.sourceEnvs[key],values);
+  else if(key==='master')p.masterEnv=changedEnvelope(kind,key,p.masterEnv,values);
+  else if(connected.has(key))remembered.set(key,changedEnvelope(kind,key,remembered.get(key)??defaultEnvelope('amp'),values));
+ }
+ p.envelopes=[...remembered].sort(([a],[b])=>a.localeCompare(b)).map(([key,ampEnv])=>({key,ampEnv}));
+ p.pins=p.pins.map(r=>({...r,ampEnv:remembered.get(pinKey(r.source,r.row))??r.ampEnv}));
+ return p;
+}
+function applyEnvelopeEdit(kind,targets,field,value){applyEnvelopeValues(kind,targets,{[field]:value});}
+function applyEnvelopeValues(kind,targets,values){
+ if(seqPreviewPending||!targets.length)return;
+ const single=!allEnvelopeScope()&&(kind==='amp'?(selectedMaster||selectedPin!==null):selectedSource!==null);
+ // The matrix is intentionally frozen during unselected playback. Never
+ // create or overwrite stored envelopes at its disconnected intersections.
+ const edits=targets.filter(key=>kind!=='amp'||key==='master'||pins.has(key))
+  .flatMap(key=>changeEnvelopeFields(kind,key,values));
+ for(const [field,value] of Object.entries(values)){
+  if(single)delete globalEnvelopeFields[kind][field];
+  else if(edits.length)globalEnvelopeFields[kind][field]=envelopeFieldValue(kind,targets[0],field,value);
+ }
+ if(seqSelected>=0){
+  for(const edit of edits){const old=sequenceEnvelopeEdits[kind].get(edit.key);if(old)delete old[edit.field];}
+  // The complete edited voice is persistent, even when the sequencer is
+  // stopped or a different note is currently sounding. No retrigger.
+  sendPatch(false,base=>{
+   const connected=new Set(base.pins.map(p=>pinKey(p.source,p.row)));
+   const keys=kind==='amp'?(!single?[...connected,'master']:targets.filter(key=>key==='master'||connected.has(key))):targets;
+   return patchWithEnvelopeFields(base,kind,keys.flatMap(key=>Object.entries(values).map(([field,value])=>({key,field,value:envelopeFieldValue(kind,key,field,value)}))));
+  });
+ }else if(seqRunning){
+  // For bulk amplitude edits enumerate each voice's own connected routes,
+  // not the frozen editor or the entire matrix. Dormant pin memories are
+  // never included, and a selected pin only affects existing connections.
+  const voices=[seqLiveNote?.voice??null];
+  for(const voice of voices){
+   const base=stepPatchFor(seqActive,voice);if(!base||seqActive<0)continue;
+   const connected=new Set(base.pins.map(p=>pinKey(p.source,p.row)));
+   const keys=kind==='amp'?(!single?[...connected,'master']:targets.filter(key=>key==='master'||connected.has(key))):targets;
+   if(keys.length)rememberStepPatch(seqActive,voice,patchWithEnvelopeFields(base,kind,keys.flatMap(key=>Object.entries(values).map(([field,value])=>({key,field,value:envelopeFieldValue(kind,key,field,value)})))));
+  }
+ }else if(edits.length)sendPatch();
+}
+function applyEnvelopeVerticalShift(kind,targets,delta){
+ if(seqPreviewPending||!targets.length||!Number.isFinite(delta)||!delta)return;
+ const all=allEnvelopeScope();
+ const shift=(key,env)=>shiftEnvelopeLevels(env,delta,fieldConfig(kind,key,'level').max);
+ const transform=base=>{
+  const patch=normalizePreset(base);
+  if(kind==='freq')for(const key of targets){if(patch.sourceEnvs[key])patch.sourceEnvs[key]=shift(key,patch.sourceEnvs[key]);}
+  else{
+   const selection=new Set(targets),remembered=new Map(patch.envelopes.map(e=>[e.key,e.ampEnv]));
+   if(all||selection.has('master'))patch.masterEnv=shift('master',patch.masterEnv);
+   patch.pins=patch.pins.map(pin=>{const key=pinKey(pin.source,pin.row);if(!all&&!selection.has(key))return pin;
+    const ampEnv=shift(key,pin.ampEnv);remembered.set(key,ampEnv);return {...pin,ampEnv};});
+   patch.envelopes=[...remembered].sort(([a],[b])=>a.localeCompare(b)).map(([key,ampEnv])=>({key,ampEnv}));
+  }
+  return patch;
+ };
+ if(seqRunning&&seqSelected<0){
+  const voice=seqLiveNote?.voice??null,base=stepPatchFor(seqActive,voice);
+  if(base&&seqActive>=0)rememberStepPatch(seqActive,voice,transform(base));
+ }else{
+  for(const key of targets){
+   if(kind==='amp'&&key!=='master'&&!pins.has(key))continue;
+   const e=shift(key,getEnvelope(kind,key));
+   if(kind==='freq')sourceEnvs[key]=e;else if(key==='master')masterEnv=e;else envelopeSettings.set(key,e);
+  }
+  sendPatch(false,transform);
+ }
+ if(all&&envelopeLevelFields.every(f=>Number.isFinite(globalEnvelopeFields[kind][f]))){
+  const e=shift(targets[0],globalEnvelopeFields[kind]);for(const f of envelopeLevelFields)globalEnvelopeFields[kind][f]=e[f];
+ }else for(const f of envelopeLevelFields)delete globalEnvelopeFields[kind][f];
+}
+function commonEnvelopeField(envs,field){
+ const read=e=>field==='enabled'&&validEnvelope(e)?e.enabled!==false:e?.[field];
+ const first=read(envs[0]);
+ return envs.every(e=>read(e)===first)?first:undefined;
+}
+function envelopeReadout(kind,field,value){
+ if(value===undefined)return '—';
+ if(envelopeLevelFields.includes(field)){const n=kind==='freq'?value-1:value;return (kind==='freq'&&n>0?'+':'')+pct(n);}
+ if(value===null)return 'Hold';
+ return fmt(value)+' s';
+}
+function voiceName(voice){return voice?.startsWith('saved:')?voice.slice(6):'Current patch'}
+function liveInspection(){return seqRunning&&seqSelected<0&&!seqLastNote?.muted&&!!seqLiveNote?.patch}
+function livePin(key){return seqLiveNote?.patch?.pins.find(p=>pinKey(p.source,p.row)===key)}
+function liveEnvelope(kind,key){
+ const patch=seqLiveNote?.patch;
+ const base=kind==='freq'?patch?.sourceEnvs?.[key]:key==='master'?patch?.masterEnv:livePin(key)?.ampEnv??patch?.envelopes?.find(e=>e.key===key)?.ampEnv;
+ return base??defaultEnvelope(kind==='amp'&&key==='master'?'master':kind);
+}
+function scopedEnableTargets(){
+ const all=allEnvelopeScope();return (all?envelopeKinds:sourceOnlyScope()?['freq']:['amp']).map(kind=>[kind,envelopeTargets(kind)]);
+}
+function renderScopedEnabled(){
+ const box=$('envelope-enabled'),targets=scopedEnableTargets();
+ const envs=targets.flatMap(([kind,keys])=>keys.map(k=>liveInspection()?liveEnvelope(kind,k):getEnvelope(kind,k))).filter(Boolean);
+ const enabled=envs.filter(e=>e.enabled!==false).length;
+ box.disabled=seqPreviewPending||newRandomMode||envs.length===0;
+ box.checked=envs.length>0&&enabled===envs.length;
+ box.indeterminate=enabled>0&&enabled<envs.length;
+ box.setAttribute('aria-checked',box.indeterminate?'mixed':String(box.checked));
+ box.title=box.indeterminate?'Mixed envelope states · click to enable all in scope':allEnvelopeScope()?'Enable all active pin, source and master envelopes':sourceOnlyScope()?'Enable this source frequency envelope':selectedMaster?'Enable the master output envelope':'Enable this connection amplitude envelope';
+}
+function setScopedEnvelopeEnabled(enabled){
+ if(seqPreviewPending||newRandomMode)return;
+ stopEnvelopeGestures();const scoped=scopedEnableTargets(),before=beginPatchChange('Envelope enable');
+ const transform=base=>{
+  let patch=base;
+  for(const [kind,targets] of scoped){
+   const connected=new Set(patch.pins.map(p=>pinKey(p.source,p.row)));
+   const keys=kind==='amp'?(allEnvelopeScope()?[...connected,'master']:targets.filter(k=>k==='master'||connected.has(k))):targets;
+   patch=patchWithEnvelopeFields(patch,kind,keys.map(key=>({key,field:'enabled',value:enabled})));
+  }
+  return patch;
+ };
+ if(seqRunning&&seqSelected<0){
+  const voice=seqLiveNote?.voice??null,base=stepPatchFor(seqActive,voice);
+  if(base&&seqActive>=0)rememberStepPatch(seqActive,voice,transform(base));
+ }else{
+  for(const [kind,keys] of scoped)for(const key of keys)if(kind!=='amp'||key==='master'||pins.has(key))changeEnvelopeFields(kind,key,{enabled});
+  sendPatch(false,transform);
+ }
+ renderEnvelopeUI();commitPatchChange(before);
+}
+function renderEnvelopeKind(kind,targets,envs){
+ const key=envelopeScope(kind),type=kind==='amp'&&key==='master'?'master':kind;
+ // A disabled envelope is editable but its shape cannot affect sound.
+ // All mode shows actual enable state independently of mixed shape values.
+ const activeEnvs=targets.map(k=>liveInspection()?liveEnvelope(kind,k):getEnvelope(kind,k));
+ const bypassed=!newRandomMode&&activeEnvs.length>0&&activeEnvs.every(e=>e?.enabled===false);
+ const status=$(kind+'-envelope-status');
+ status.hidden=!bypassed;
+ status.textContent=bypassed?(kind==='freq'&&!allEnvelopeScope()&&!sourceOnlyScope()?'Bypassed · select source to enable':'Bypassed · check Enabled') :'';
+ const enabled=commonEnvelopeField(envs,'enabled');
+ const graph={...defaultEnvelope(type)},dist=newRandomMode;
+ const multi=!allEnvelopeScope()&&extraSelectedPins.size>0;
+ const noDelay=kind==='amp'&&(multi?pinSelectionKeys().every(k=>outputDelayForbidden(k)):outputDelayForbidden(key)||!dist&&targets.length>0&&targets.every(k=>outputDelayForbidden(k)));
+ let mixed=false,mixedLevels=false;
+ for(const field of envelopeFields){
+  const out=$(kind+'-'+field+'-value'),v=field==='delay'&&noDelay?0:dist?templateValue(kind,templateFieldKey(kind,field),field).value:commonEnvelopeField(envs,field);
+  if(v!==undefined)graph[field]=v;else{mixed=true;if(envelopeLevelFields.includes(field))mixedLevels=true;}
+  out.textContent=envelopeReadout(kind,field,v);
+  const spin=$(kind+'-'+field+'-distribution');
+  spin.hidden=!dist||field==='delay'&&noDelay;spin.disabled=seqPreviewPending||field==='delay'&&noDelay;
+  if(dist){
+   const percent=templateValue(kind,templateFieldKey(kind,field),field).percent;
+   spin.textContent=percent+'%';spin.setAttribute('aria-valuetext',percent+' percent exact');
+   const override=key!==null&&Object.hasOwn(randomTemplates[kind].pins[key]??{},field);
+   spin.classList.toggle('override',override);
+   distributionSpinners.get(kind+'-'+field)?.refresh();
+  }
+ }
+ graph.enabled=enabled??true;
+ if(activePalette==='matrix-palette'&&matrixEnvelopesOpen)$(kind+'-graph').configure?.(graph,{maxLevel:fieldConfig(kind,key,'level').max,centerLevel:kind==='freq'?1:0,scope:(dist?'new:':'current:')+(key??'all'),disabled:seqPreviewPending||!dist&&!targets.length,mixed:!dist&&mixed,bypassed,noDelay,independentTimes:allEnvelopeScope()||targets.length>1,verticalDrag:!mixedLevels});
+
+}
+function envelopeDisplay(kind,automatic=false){
+ const key=matrixAllMode?null:kind==='amp'?(selectedMaster?'master':selectedPin):selectedMaster?null:selectedSource;
+ const targets=seqPreviewPending?[]:envelopeTargets(kind);
+ if(newRandomMode){if(!automatic)renderEnvelopeKind(kind,targets,[]);return;}
+ if(key===null){
+  // No random pin/source/master is representative of a patch. Only
+  // display values the user explicitly applied to all targets.
+  if(!automatic)renderEnvelopeKind(kind,targets,[globalEnvelopeFields[kind]]);
+  return;
+ }
+ if(seqRunning&&key!==null&&liveInspection())renderEnvelopeKind(kind,targets,targets.map(k=>liveEnvelope(kind,k)));
+ else if(!automatic||key!==null)renderEnvelopeKind(kind,targets,targets.map(k=>getEnvelope(kind,k)));
+}
+function renderEnvelopeUI(){
+ $('random-envelopes').disabled=false;updateTrigger();
+ if(activePalette!=='matrix-palette'||!matrixEnvelopesOpen)return;
+ const all=allEnvelopeScope(),master=selectedMaster&&!all,sourceOnly=sourceOnlyScope();
+ const multi=!all&&extraSelectedPins.size>0;
+ const syncSelected=!all&&!multi&&selectedPin!==null&&topology.ports[Number(selectedPin.split(':')[1])]?.type==='sync';
+ $('amp-heading').textContent=master?'Master output amplitude':syncSelected?'Sync strength envelope':all?'Amplitude envelope · all pins':multi?'Amplitude envelope · selected pins':'Pin amplitude envelope';
+ $('freq-heading').textContent=all?'Frequency envelope · all sources':multi?'Frequency envelope · '+selectedPinSources().map(i=>names[i]).join(', '):'Frequency envelope · '+names[selectedSource];
+ $('amp-editor').hidden=sourceOnly;
+ $('freq-editor').hidden=master;
+ $('envelope-grid').classList.toggle('master-only',master||sourceOnly);
+ $('envelope-caption').textContent=newRandomMode?'New Random · set distributions for '+(all?'all envelopes':master?'master':sourceOnly?'this source':multi?'selected pins and sources':'this pin and its source')+'. Enable remains random.':all?'All connected pins, sources and master · only the adjusted parameter changes.':master?'Master output amplitude before reverb.':sourceOnly?'Frequency envelope shared by all '+names[selectedSource]+' waveforms.':
+  $('pin-description').textContent+(multi?' · Frequency edits affect the selected pins’ shared sources.':syncSelected?' · Sync reset strength.':' · Enabled applies to this pin. Frequency is shared by its source.');
+ renderScopedEnabled();
+ if(!sourceOnly)envelopeDisplay('amp');
+ if(!master)envelopeDisplay('freq');
+}
+function editEnvelope(kind,field,value){
+ if(seqPreviewPending)return;
+ const targets=envelopeTargets(kind),c=fieldConfig(kind,targets[0],field);
+ const v=value;
+ applyEnvelopeEdit(kind,targets,field,v);
+ renderEnvelopeUI();
+}
+function setEnvelopeEnabled(kind,enabled){
+ if(seqPreviewPending)return;
+ const before=beginPatchChange(),keys=envelopeTargets(kind);
+ if(!keys.length)return;
+ applyEnvelopeEdit(kind,keys,'enabled',enabled);
+ renderEnvelopeUI();commitPatchChange(before);
+}
+// Each envelope draws independently; the shared duration budget caps the
+// total of its time segments only when the drawn times exceed ten seconds.
+function randomEnvelope(kind,key){const template=randomTemplate(kind,kind==='master'?'master':key);if(kind==='master'||kind==='amp'&&outputDelayForbidden(key))template.delay={value:0,percent:100};return generateEnvelope(config,kind,Math.random,template);}
+function randomizeEnvelope(key){envelopeSettings.set(key,randomEnvelope('amp',key))}
+function randomizeSources(){sourceEnvs=frequencyKeys.map((_,i)=>randomEnvelope('freq',i))}
+function randomizeAllEnvelopes(){
+ for(const key of pins.keys())randomizeEnvelope(key);
+ const first=[...pins.keys()].some(k=>outputDelayForbidden(k))?null:zeroDelayPin([...pins.keys()]);
+ if(first!==null)envelopeSettings.set(first,{...pinEnvelope(first),delay:0});
+ randomizeSources();masterEnv=randomEnvelope('master');
+}
+function updateTrigger(){
+ $('trigger').disabled=!running||busy;
+}
+function triggerEnvelopes(){
+ if(running&&!busy){if(seqRunning)send('trigger-envelopes');else sendPatch(true);}
+}
+function randomEnvelopes(){
+ stopEnvelopeGestures();
+ const keys=!allEnvelopeScope()&&extraSelectedPins.size?pinSelectionKeys():null;
+ if((seqRunning||seqSelected>=0)&&!ensureEditingStep())return;
+ if(keys)setPinSelection(keys);
+ const before=beginPatchChange();clearSequenceEnvelopeEdits();
+ if(keys){
+  for(const key of connectedSelectedPins())randomizeEnvelope(key);
+  for(const i of selectedPinSources())sourceEnvs[i]=randomEnvelope('freq',i);
+ }else randomizeAllEnvelopes();
+ renderEnvelopeUI();sendPatch(true);commitPatchChange(before);
+}
+// Derive the bypass from the current patch, not disconnected pin memory
+// or a transient UI flag. This works for loaded patches and after undo.
+function allActiveEnvelopesDisabled(){
+ return masterEnv.enabled===false&&sourceEnvs.every(e=>e.enabled===false)&&[...pins.keys()].every(key=>pinEnvelope(key).enabled===false);
+}
+function selectPin(source,row,multi=false){
+ if(!allowedPin(source,row))return;
+ const key=pinKey(source,row);
+ if(seqPreviewPending)return;
+ stopEnvelopeGestures();
+ if(multi){
+  const keys=pinSelectionKeys();const next=keys.includes(key)?keys.filter(k=>k!==key):[...keys,key];
+  setPinSelection(next);updatePins();updateFrequencyUI();return;
+ }
+ if(newRandomMode){setPinSelection(selectedPin===key&&!extraSelectedPins.size?[]:[key]);updatePins();updateFrequencyUI();return;}
+ if(key===selectedPin&&!extraSelectedPins.size&&pins.has(key)){removeSelectedPin();return;}
+ // A structural edit must have a stable displayed patch. If none is
+ // selected, an empty socket selects the playing step before connecting.
+ if(seqRunning&&seqSelected<0&&!pins.has(key)&&!ensureEditingStep())return;
+ if(!pins.has(key)){
+  const before=beginPatchChange(),memory=pinMemory.get(key),bypassed=allActiveEnvelopesDisabled();
+  pins.set(key,memory?configuredValue(memory.gain,config.pinVolume):config.pinVolume.default);
+  if(bypassed)setPinEnvelope(key,{...pinEnvelope(key),enabled:false});
+  else if(!envelopeSettings.has(key))setPinEnvelope(key,null);
+  sendPatch();commitPatchChange(before);
+ }else finishSliderEdit();
+ setPinSelection([key]);updatePins();updateFrequencyUI();
+}
+function removeSelectedPin(){
+ if(selectedPin===null||seqPreviewPending)return;
+ const keys=pinSelectionKeys();
+ if(seqRunning&&seqSelected<0&&!ensureEditingStep())return;
+ const connected=keys.filter(key=>pins.has(key));if(!connected.length)return;
+ const before=beginPatchChange('Remove pin'+(connected.length>1?'s':''));
+ for(const key of connected)pins.delete(key);
+ setPinSelection([]);
+ updatePins();updateFrequencyUI();sendPatch();commitPatchChange(before);
+}
+
+function pinRouteLabel(key){
+ const [s,r]=key.split(':').map(Number),source=sources[s],port=topology.ports[r];
+ return source&&port?source.name+' '+source.wave+' → '+(port.type==='out'?'OUT':names[port.osc]+' '+port.label):key;
+}
+function takePinSettings(key){
+ if(!cells.has(key)||seqPreviewPending)return null;
+ const route=liveInspection()?livePin(key):null;
+ if(liveInspection()?!route:!pins.has(key))return null;
+ return {key,label:pinRouteLabel(key),gain:route?.gain??pins.get(key),ampEnv:clone(route?.ampEnv??pinEnvelope(key))};
+}
+function copyPinSettings(){
+ const keys=pinSelectionKeys();
+ if(keys.length!==1||matrixAllMode)return false;
+ const settings=takePinSettings(keys[0]);if(!settings)return false;
+ pinClipboard=settings;renderDrawerClipboard();return true;
+}
+function pastePinSettings(settings=pinClipboard,targets=pinSelectionKeys()){
+ if(!settings||seqPreviewPending||seqStarting)return false;
+ const keys=[...new Set(targets)].filter(key=>cells.has(key));
+ if(!keys.length)return false;
+ const list=keys.map(key=>pinRouteLabel(key)).join('\n');
+ const delay=keys.some(k=>outputDelayForbidden(k))&&settings.ampEnv.delay>0;
+ if(!approve('Copy pin settings from '+settings.label+' to '+keys.length+' pin'+(keys.length===1?'':'s')+'?\n\n'+list+
+  '\n\nGain and amplitude envelope (including Enabled) will replace the destination settings. Empty sockets will be connected. Oscillator frequency and frequency envelope will not change.'+(delay?'\nOutput pins cannot have an envelope delay; their delay will remain zero.':'')))return false;
+ stopEnvelopeGestures();
+ if(seqRunning&&seqSelected<0&&!ensureEditingStep())return false;
+ const before=beginPatchChange('Paste pin settings');
+ const transform=base=>{
+  const p=base,routes=new Map(p.pins.map(r=>[pinKey(r.source,r.row),r])),memories=new Map((p.envelopes??[]).map(e=>[e.key,e.ampEnv]));
+  for(const key of keys){
+   const [source,row]=key.split(':').map(Number),ampEnv=normalizeEnvelope(settings.ampEnv,'amp',outputDelayForbidden(key));
+   routes.set(key,{source,row,gain:settings.gain,ampEnv});memories.set(key,ampEnv);
+  }
+  return {...p,pins:[...routes.values()],envelopes:[...memories].map(([key,ampEnv])=>({key,ampEnv}))};
+ };
+ for(const key of keys){pins.set(key,settings.gain);setPinEnvelope(key,clone(settings.ampEnv));}
+ setPinSelection(keys);updatePins();updateFrequencyUI();sendPatch(false,transform);commitPatchChange(before);renderDrawerClipboard();return true;
+}
+function clearPinDrag(){
+ if(!pinDrag)return;
+ cells.get(pinDrag.key)?.classList.remove('pin-drag-source');
+ cells.get(pinDrag.target)?.classList.remove('pin-drop-target');
+ pinDrag=null;
+}
+function pinDropTarget(e){
+ const el=document.elementFromPoint?.(e.clientX,e.clientY)?.closest?.('[data-pin-key]');
+ const key=el?.getAttribute('data-pin-key');
+ return key&&cells.has(key)?key:null;
+}
+function bindPinDrag(pin,key){
+ pin.addEventListener('pointerdown',e=>{
+  pinDragSuppressed=false;
+  if(e.button!==0||e.ctrlKey||e.metaKey||seqPreviewPending||!takePinSettings(key))return;
+  clearPinDrag();
+  pinDrag={key,id:e.pointerId,x:e.clientX,y:e.clientY,moved:false,target:null};
+  pin.setPointerCapture?.(e.pointerId);
+ });
+ pin.addEventListener('pointermove',e=>{
+  const d=pinDrag;if(!d||d.id!==e.pointerId)return;
+  if(!d.moved&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<9)return;
+  d.moved=true;pin.classList.add('pin-drag-source');
+  const target=pinDropTarget(e);
+  if(target!==d.target){cells.get(d.target)?.classList.remove('pin-drop-target');d.target=target;if(target&&target!==key)cells.get(target)?.classList.add('pin-drop-target');}
+  e.preventDefault();
+ });
+ pin.addEventListener('pointerup',e=>{
+  const d=pinDrag;if(!d||d.id!==e.pointerId)return;
+  const moved=d.moved||Math.hypot(e.clientX-d.x,e.clientY-d.y)>=9,target=pinDropTarget(e),settings=moved?takePinSettings(key):null;
+  clearPinDrag();if(!moved)return;
+  pinDragSuppressed=true;e.preventDefault();if(target&&target!==key&&settings){const selected=pinSelectionKeys();pastePinSettings(settings,selected.includes(target)&&selected.length>1?selected.filter(k=>k!==key):[target]);}
+ });
+ for(const event of ['pointercancel','lostpointercapture'])pin.addEventListener(event,e=>{
+  if(pinDrag?.id===e.pointerId){pinDragSuppressed=pinDrag.moved;clearPinDrag();}
+ });
+}
+
+function updatePins(){
+ for(const [key,el] of cells){
+  const has=pins.has(key),selected=key===selectedPin||selectedPin!==null&&extraSelectedPins.has(key),[s,r]=key.split(':').map(Number);
+  el.classList.toggle('connected',has);el.classList.toggle('selected',selected);
+  el.setAttribute('aria-pressed',String(selected));
+  const label=sources[s].name+' '+sources[s].wave+' to '+dests[r]+(newRandomMode&&selected?', selected New Random template':has?', '+pct(pins.get(key))+(selected?(extraSelectedPins.size?', selected':', selected, tap to remove'):''):', empty'+(selected?', selected for paste':''));
+  el.setAttribute('aria-label',label);if(!hoverQuiet)el.title=label;else el.removeAttribute('title');
+ }
+ $('master-select').setAttribute('aria-pressed',String(selectedMaster));
+ const count=pins.size;$('pin-count').textContent=count+' connection'+(count===1?'':'s');
+ updatePinReadout();renderEnvelopeUI();
+}
+// Amplitude belongs to a route, never to an oscillator or the master
+// envelope header. A selected route has precedence unless All was explicitly
+// enabled; no selection is the bulk connected-pins scope.
+function pinGainScope(){
+ if(seqPreviewPending||selectedPin===null&&(selectedSource!==null||selectedMaster))return null;
+ const connected=liveInspection()?seqLiveNote.patch.pins.length:pins.size;
+ if(allEnvelopeScope())return connected?'all':null;
+ return connectedSelectedPins().length?'pin':null;
+}
+function selectedPinLabel(){
+ if(selectedPin===null)return '';
+ if(extraSelectedPins.size)return pinSelectionKeys().length+' pins selected';
+ const [s,r]=selectedPin.split(':').map(Number),source=sources[s],port=topology.ports[r];
+ return source&&port?source.name+' '+source.wave+' → '+(port.type==='out'?'OUT':names[port.osc]+' '+port.label):'';
+}
+function updatePinReadout(){
+ updateInstrumentSelection();
+ const scope=pinGainScope(),all=scope==='all',active=scope==='pin';
+ const valuesSelected=active?connectedSelectedPins().map(k=>liveInspection()?livePin(k).gain:pins.get(k)):[];
+ const gain=valuesSelected.length&&valuesSelected.every(v=>v===valuesSelected[0])?valuesSelected[0]:null;
+ $('remove').disabled=!active;$('remove').textContent=extraSelectedPins.size?'Remove pins':'Remove pin';$('pin-volume').disabled=!scope;
+ syncMatrixControls();
+ if(all){
+  $('pin-description').textContent='All connected pins';
+  const values=liveInspection()?seqLiveNote.patch.pins.map(p=>p.gain):[...pins.values()],same=values.length&&values.every(v=>v===values[0]);
+  if(sliderEdit?.id!=='pin-volume')$('pin-volume').value=same?values[0]:config.pinVolume.default;
+  $('pin-value').textContent=same?Math.round(values[0]*100):'—';return;
+ }
+ if(active){
+  $('pin-description').textContent=selectedPinLabel();
+  if(sliderEdit?.id!=='pin-volume')$('pin-volume').value=gain??config.pinVolume.default;
+  $('pin-value').textContent=gain===null?'—':Math.round(gain*100);
+ }else{$('pin-description').textContent='Select a connected pin';$('pin-value').textContent='—';$('pin-volume').value=config.pinVolume.min}
+}
+function updateCenterFrequencySummary(){
+ const el=$('matrix-frequencies');
+ const values=frequency;
+ const text='Centers · '+topology.oscillators.map((o,i)=>o.name+' '+(Number.isFinite(values?.[i])?fmt(values[i]*(i<topology.audioCount?centerScalePercent/100:1))+' Hz':'—')).join(' · ');
+ if(el.textContent!==text){el.textContent=text;el.title=text;}
+}
+function updateFrequencyUI(highlights=true){
+ updateCenterFrequencySummary();
+ syncMatrixControls();
+ if(highlights){updateInstrumentSelection();renderEnvelopeUI();}
+ if(allEnvelopeScope()&&!seqPreviewPending){
+  const c=config.centerFrequencyScale;
+  $('source-label').textContent='Audio oscillators · relative';$('source-label').title='Scales audio oscillator centers equally; LFO frequencies remain unchanged';$('frequency-unit').textContent='%';
+  $('frequency').setAttribute('aria-label','Global relative audio oscillator center frequency');
+  setRange($('frequency'),c,centerScalePercent,true);
+  $('frequency').setAttribute('aria-valuetext',fmt(centerScalePercent)+'% · octave scale');
+  $('frequency-value').textContent=fmt(centerScalePercent);
+  $('frequency-min').textContent=fmt(c.min)+'%';$('frequency-max').textContent=fmt(c.max)+'%';
+  return;
+ }
+ $('frequency-unit').textContent='Hz';$('frequency').setAttribute('aria-label','Selected source base center frequency');
+ if(selectedSource===null){
+  $('source-label').textContent='Select source';
+  $('frequency-value').textContent='—';
+  $('frequency').disabled=true;
+  $('frequency-min').textContent='';$('frequency-max').textContent='';
+  return;
+ }
+ const indices=frequencyTargets(),c=config[frequencyKeys[selectedSource]],values=indices.map(i=>liveInspection()?seqLiveNote.frequency[i]:frequency[i]);
+ const same=values.every(v=>v===values[0]);
+ $('source-label').textContent=indices.map(i=>names[i]).join(', ')+' · base';
+ const value=liveInspection()?seqLiveNote.frequency[selectedSource]:frequency[selectedSource];
+ $('source-label').title=seqRunning?'Editing '+voiceName(seqSelected>=0?seqEditingVoice:seqVoice):names[selectedSource];
+ // While dragging, let the pointer own the thumb even when the next
+ // patch is recalled. The numerical readout still follows the sounding voice.
+ if(!(seqRunning&&sliderEdit?.id==='frequency'))setRange($('frequency'),c,value,true);
+ $('frequency').setAttribute('aria-valuetext',fmt(value)+' Hz · octave scale');
+ $('frequency-value').textContent=same?fmt(value):'—';
+ $('frequency-min').textContent=fmt(c.min)+' Hz';$('frequency-max').textContent=fmt(c.max)+' Hz';
+}
+function updateOutputAvailability(){
+ // An unavailable selected step has no editable patch. Independent
+ // output controls are global, however, and never depend on a step.
+ for(const id of ['output-volume','wet','tail'])$(id).disabled=seqPreviewPending&&!reverbUnlocked;
+}
+function renderReverbMode(){
+ const b=$('reverb-unlock');b.disabled=false;
+ b.textContent=reverbUnlocked?'Unlocked':'Unlock';
+ b.setAttribute('aria-pressed',String(reverbUnlocked));
+ b.setAttribute('aria-label',reverbUnlocked?'Relock reverb':'Unlock reverb');
+ b.title=reverbUnlocked?'Reconnect reverb to patch settings and amplitude envelopes':'Make reverb settings and wet send independent';
+ updateOutputAvailability();
+ $('reverb-mode-description').textContent=reverbUnlocked?'Independent wet send · patch changes keep output volume, wet and tail.':'Wet send follows output amplitude envelopes and recalled patches.';
+}
+function toggleReverb(){
+ const before=beginPatchChange();reverbUnlocked=!reverbUnlocked;
+ send('reverb-unlock',{value:reverbUnlocked});renderReverbMode();commitPatchChange(before);
+}
+function renderOutput(){
+ renderReverbMode();
+ setRange($('output-volume'),config.outputVolume,volume);setRange($('wet'),config.reverbMix,wet);setRange($('tail'),config.reverbTail,decay);
+ $('output-value').textContent=pct(volume);$('wet-value').textContent=pct(wet);$('tail-value').textContent=fmt(decay)+' s';
+ updateOutputAvailability();
+}
+function resetPatch(track=true){
+ if(seqPreviewPending)return;
+ const fresh=track&&seqSelected<0&&!seqRunning&&!sameTopology(topology,startingTopology);
+ if(fresh&&!canResizeInstrument()){resizeWarning();return;}
+ const before=track?beginPatchChange():null;
+ if(fresh){before.instrumentTemplates=clone(randomTemplates);resizeWorkingTopology(startingTopology.audioCount,startingTopology.lfoCount);}
+ clearSequenceEnvelopeEdits();
+ if(seqSelected<0){workingPresetName=null;selectedPreset=null;}
+ pins.clear();for(const o of topology.oscillators)if(o.audio)pins.set(pinKey(o.sourceOffset,topology.output),config.patch[o.id+'Sine']??config.pinVolume.default);
+ for(const key of pins.keys())setPinEnvelope(key,null);
+ sourceEnvs=frequencyKeys.map(()=>defaultEnvelope('freq'));
+ matrixAllMode=false;matrixTunersOpen=false;selectedMaster=false;extraSelectedPins.clear();selectedPin=null;selectedSource=null;frequency=frequencyKeys.map(k=>config[k].default);
+ if(!reverbUnlocked||wet===undefined){volume=config.outputVolume.default;wet=config.reverbMix.default;decay=config.reverbTail.default;}
+ masterEnv=defaultEnvelope('master');
+ setRange($('pin-volume'),config.pinVolume,config.pinVolume.default);$('pin-min').textContent=pct(config.pinVolume.min);$('pin-max').textContent=pct(config.pinVolume.max);
+ updatePins();updateFrequencyUI();renderOutput();
+ if(seqSelected>=0){sendPatch(true,base=>currentPreset(base.name));if(!seqRunning)send('apply-preset',{patch:currentPreset(voiceName(seqEditingVoice))});}
+ else if(seqRunning){replaceWorkingPatch();}
+ else{sendPatch(true);send('volume',{value:volume});send('wet',{value:wet});send('decay',{value:decay});}
+ commitPatchChange(before);
+}
+// Sample configured slider ticks, so displayed and actual values always agree.
+function randomPatch(){
+ if(seqPreviewPending)return;
+ stopEnvelopeGestures();
+ // One transaction includes every random pin, frequency and envelope.
+ const before=beginPatchChange('Random Patch');clearSequenceEnvelopeEdits();
+ if(seqSelected<0){workingPresetName=null;selectedPreset=null;}
+ const maxPins=Math.min(cells.size,Math.max(2,config.random.maxPins)),minPins=Math.min(maxPins,Math.max(2,config.random.minPins));
+ const count=minPins+Math.floor(Math.random()*(maxPins-minPins+1));
+ // Draw only paired input/OUT oscillators within the random pin budget.
+ pins.clear();
+ for(const key of randomPatchKeys(topology,count))pins.set(key,randomTick(config.pinVolume,true));
+ randomizeAllEnvelopes();
+ frequency=frequencyKeys.map((_,i)=>randomCenterFrequency(config,i));
+ matrixAllMode=false;matrixTunersOpen=false;selectedMaster=false;extraSelectedPins.clear();selectedPin=null;selectedSource=null;
+ updatePins();updateFrequencyUI();
+ if(seqSelected>=0){sendPatch(true,base=>currentPreset(base.name));if(!seqRunning)send('apply-preset',{patch:currentPreset(voiceName(seqEditingVoice))});}
+ else if(seqRunning){replaceWorkingPatch();}
+ else{sendPatch(true);}
+ commitPatchChange(before);
+}
+function nextPresetName(){return generateLibraryName([...presets,...savedSequences]);}
+function currentPreset(name){
+ return {name,topology:topologyStamp(topology),frequency:[...frequency],pins:pinArray(),envelopes:[...envelopeSettings.keys()].sort().map(key=>({key,ampEnv:pinEnvelope(key)})),sourceEnvs:sourceEnvs.map(e=>({...e})),volume,wet,decay,masterEnv:{...masterEnv}};
+}
+function readPresets(){
+ try{
+  const data=storage.read(presetKey,[]);
+  presets=Array.isArray(data)?data.filter(validPreset):[];
+ }catch{presets=[]}
+ selectedPreset=presets.find(p=>p.name===workingPresetName)??matchingSavedPatch();workingPresetName=selectedPreset?.name??null;
+ renderPresets();
+}
+function alphabeticPresets(){return [...presets].sort((a,b)=>a.name.localeCompare(b.name,'en',{sensitivity:'base'}))}
+function patchChoices(searchId,allowed=null,special=[]){
+ const pattern=String($(searchId)?.value??'').toLowerCase();
+ const choices=[...special,...alphabeticPresets().filter(p=>!allowed||allowed.includes('saved:'+p.name)).map(p=>['saved:'+p.name,p.name])];
+ return literalFilter(choices,choice=>choice[1],pattern);
+}
+function renderSavedPatchList(){
+ const active=activeNamedPatch();
+ stepListbox('saved-patch-list',patchChoices('saved-patch-search'),active?'saved:'+active.name:null,value=>{
+  const patch=presets.find(p=>'saved:'+p.name===value);
+  if(patch){selectPreset(patch);renderSavedPatchList();}
+ });
+}
+function closeSavedPatchList(){
+ managedLists.get('saved-patch-list')?.clear();
+ $('saved-patch-pane').hidden=true;$('saved-patches').setAttribute('aria-expanded','false');
+}
+function toggleSavedPatchList(){
+ const pane=$('saved-patch-pane');
+ if(!pane.hidden){closeSavedPatchList();return;}
+ closeStepPane();closeSequenceMenu();pane.hidden=false;$('saved-patches').setAttribute('aria-expanded','true');
+ $('saved-patch-search').value='';renderSavedPatchList();
+}
+function renderPresets(sync=true){
+ const button=$('saved-patches');presetPlaceholder=button;
+ button.disabled=false;if(!$('saved-patch-pane').hidden)renderSavedPatchList();
+ updateSaveButton();
+ if(sequence){refreshSequencePickers(sync);if(sync)syncSequencePatches();}
+}
+function selectPreset(p){
+ if(!fitsTopology(p)&&!canResizeInstrument()){resizeWarning();return;}
+ clearStepSelection(false);
+ const before=beginPatchChange();
+ if(!fitsTopology(p)){before.instrumentTemplates=clone(randomTemplates);if(!ensureCapacityFor(p))return;}
+ workingPresetName=p.name;selectedPreset=p;
+ // Library recall cannot change a different currently sounding step.
+ restorePreset(p,false,!seqRunning,false);
+ if(seqRunning)replaceWorkingPatch();
+ commitPatchChange(before);
+ return startPlayback();
+}
+// Match the played patch, not its name or the note currently transposing
+// it. Dormant pin memories do not make identical sounding patches duplicates.
+function savedPatchSignature(p,ignoreReverb=reverbUnlocked){
+ return JSON.stringify([topologyStamp(patchTopology(p)),p.frequency,p.sourceEnvs,p.masterEnv,ignoreReverb?null:p.volume,ignoreReverb?null:p.wet,ignoreReverb?null:p.decay,[...p.pins].sort((a,b)=>a.source-b.source||a.row-b.row)]);
+}
+function activeNamedPatch(){
+ const name=seqSelected>=0?(seqEditingVoice?.startsWith('saved:')?seqEditingVoice.slice(6):null):workingPresetName;
+ return name===null?null:presets.find(p=>p.name===name)??null;
+}
+function matrixSaveSnapshot(name){
+ // During transport the unselected matrix is a frozen view. Save its
+ // working patch, not whichever note happened to sound most recently.
+ if(seqRunning&&seqSelected<0&&seqWorkingPatch)return {...seqWorkingPatch,name};
+ return currentPreset(name);
+}
+function sameSavedSound(saved,signature){
+ if(!savedSignatures.has(saved)){
+  const normalized=normalizeNative(saved);
+  savedSignatures.set(saved,[savedPatchSignature(normalized,false),savedPatchSignature(normalized,true)]);
+ }
+ return savedSignatures.get(saved)[Number(reverbUnlocked)]===signature;
+}
+function matchingSavedPatch(patch=matrixSaveSnapshot('Current')){
+ const active=activeNamedPatch(),signature=savedPatchSignature(patch);
+ // Do not accidentally unsave a different named patch with the same sound.
+ if(active)return sameSavedSound(active,signature)?active:null;
+ return presets.find(p=>sameSavedSound(p,signature))??null;
+}
+function updateSaveButton(){
+ const active=activeNamedPatch(),saved=matchingSavedPatch(),button=$('save'),newButton=$('save-new');
+ button.textContent='Save';button.disabled=seqPreviewPending||!active;
+ button.title=active?'Overwrite '+active.name+' in all sequences':'Select a saved patch, or use Save As';
+ if(newButton){newButton.disabled=seqPreviewPending;newButton.title='Save a new independent named patch';}
+ if(presetPlaceholder){presetPlaceholder.textContent='Patches ('+presets.length+')';presetPlaceholder.title=active?.name??saved?.name??'Saved patches';}
+}
+let patchSaveNoticeTimer;
+function clearSavedPatchNotice(){
+ clearTimeout(patchSaveNoticeTimer);
+ $('patch-save-notice').classList.remove('visible');
+}
+function showSavedPatchName(name){
+ const notice=$('patch-save-notice');
+ clearTimeout(patchSaveNoticeTimer);
+ notice.textContent='Saved: '+name;
+ notice.classList.add('visible');
+ patchSaveNoticeTimer=setTimeout(()=>notice.classList.remove('visible'),2000);
+}
+function savePreset(forceNew=false){
+ stopEnvelopeGestures();
+ if(seqPreviewPending)return false;
+ const active=activeNamedPatch();
+ if(forceNew||!active){
+  const p=matrixSaveSnapshot(nextPresetName());
+  if(seqSelected<0)workingPresetName=p.name;
+  selectedPreset=p;presets.unshift(p);renderPresets();persistPresets();persistState();showSavedPatchName(p.name);return true;
+ }
+ // Saving under the existing name is an explicit commit of the matrix
+ // sound to the shared library, not a local step edit.
+ const voice='saved:'+active.name;
+ let patch=matrixSaveSnapshot(active.name);
+ if(reverbUnlocked)patch={...patch,volume:active.volume,wet:active.wet,decay:active.decay};
+ const signature=savedPatchSignature(patch);
+ const hasDistinctDraft=a=>{
+  const drafts=[a.voiceDrafts?.[voice],...a.steps.map(step=>step.drafts?.[voice])].filter(Boolean);
+  return drafts.some(d=>savedPatchSignature(normalizeNative(d))!==signature);
+ };
+ // Follow the same reference scan as Delete, and include unrestricted
+ // Random Patch steps because the revised voice is also in their pool.
+ const keys=new Set([voice]);
+ const usesPatch=a=>sequenceUsesDeleted(a,keys)||a.steps.some(st=>
+  stepBaseAssignment(st)==='random'&&st.playMode!=='solo'&&!st.randomGroup?.length);
+ const affected=savedSequences.filter(item=>usesPatch(item.sequence)).map(item=>item.name);
+ if(sequence&&usesPatch(sequence))affected.unshift('Current sequence');
+ const different=savedSequences.filter(item=>hasDistinctDraft(item.sequence)).map(item=>item.name);
+ if(sequence&&hasDistinctDraft(sequence))different.unshift('Current sequence');
+ if(affected.length&&!approve('Overwrite saved patch '+active.name+'?\n\nThe following sequences use this patch:\n'+affected.join('\n')+
+  (different.length?'\n\nDifferent local sound edits will be replaced in:\n'+different.join('\n'):'')+
+  '\n\nThese sequences will use the revised patch. Step pitch, volume, assignments and all other patches will stay unchanged.'))return false;
+ presets=presets.map(p=>p===active?patch:p);selectedPreset=patch;
+ savedSequences=savedSequences.map(item=>{
+  const next=clearNamedPatchDrafts(item.sequence,voice);
+  return next===item.sequence?item:{...item,sequence:next};
+ });
+ if(sequence){
+  const next=clearNamedPatchDrafts(sequence,voice);
+  sequence.steps=next.steps;sequence.voiceDrafts=next.voiceDrafts??{};
+  seqVoiceDrafts.delete(voice);seqVoiceFreqs.delete(voice);seqPlaybackPatches.delete(voice);seqVoiceEnvelopeEdits.delete(voice);
+  // Current-patch steps are independent snapshots unless the working
+  // editor itself is the named patch being committed.
+  if(workingPresetName===active.name){
+   seqWorkingPatch=sequence.currentPatch={...clone(patch),name:'Current patch'};
+  }
+  // One atomic worklet message changes the library and step snapshots.
+  // No seek, restart, retrigger or deadline adjustment.
+  if(seqRunning)send('sequence-arrangement',{assignmentRevision:seqAssignmentRevision,steps:wireSteps(),patches:changedSequenceLibrary(),updatedVoice:voice,currentPatch:workingPresetName===active.name?wireSequencePatch(seqWorkingPatch):undefined});
+ }
+ renderPresets(false);persistPresets();persistSavedSequences();persistState();if(sequence)persistSequence();
+ showSavedPatchName(patch.name);return true;
+}
+function persistPresets(){
+ try{storage.write(presetKey,presets);storage.syncUndo('patch',history)}
+ catch{error('Could not persist saved patches. Export to keep your current collection.')}
+}
+function applyLibraryArrangement(next){
+ if(!sequence||next===sequence)return;
+ const old=sequence.steps;
+ sequence.steps=next.steps;sequence.voiceDrafts=next.voiceDrafts??{};
+ for(const [i,step] of sequence.steps.entries())if(old[i]!==step){seqRandomVoices.delete(i);seqLastRandomNames.delete(i);}
+ seqVoiceDrafts.clear();seqVoiceFreqs.clear();seqPlaybackPatches.clear();
+ seqAssignmentRevision++;
+ renderSequenceLock();renderNoteStatus();
+ if(seqSelected>=0){seqEditingVoice=undefined;showSelectedStep();}
+}
+function deletePresets(keys){
+ const deleted=new Set(keys.filter(key=>presets.some(p=>'saved:'+p.name===key)));
+ if(!deleted.size)return false;
+ const names=presets.filter(p=>deleted.has('saved:'+p.name)).map(p=>p.name);
+ const remaining=presets.length-deleted.size;
+ const affectedByDeletion=a=>sequenceUsesDeleted(a,deleted)||(!remaining&&a.steps.some(s=>s.patch==='random'&&!s.randomGroup?.length));
+ const used=savedSequences.filter(item=>affectedByDeletion(item.sequence)).map(item=>item.name);
+ if(sequence&&affectedByDeletion(sequence))used.unshift('Current sequence');
+ const plannedSaved=savedSequences.map(item=>muteDeletedAssignments(item.sequence,deleted,remaining,config.sequencePitch.default));
+ const next=sequence?muteDeletedAssignments(sequence,deleted,remaining,config.sequencePitch.default):null;
+ const mutes=(before,after)=>after&&before.steps.some((step,i)=>step.patch!=='mute'&&after.steps[i]?.patch==='mute');
+ const willMute=(sequence&&mutes(sequence,next))||savedSequences.some((item,i)=>mutes(item.sequence,plannedSaved[i]));
+ const message='Delete '+names.length+' saved '+(names.length===1?'patch':'patches')+'?\n\n'+names.join('\n')+
+  (used.length?'\n\n'+(remaining?'Sequences with explicit references to these patches:':'Sequences affected by deleting the last patches:')+'\n'+used.join('\n'):'')+
+  (willMute?'\n\nAffected sequencer steps will be muted.':'');
+ if(!approve(message))return false;
+ finishSliderEdit();
+ const affected=[];
+ const nextSaved=savedSequences.map((item,i)=>{
+  const next=plannedSaved[i];
+  if(next===item.sequence)return item;
+  affected.push({name:item.name,before:clone(item.sequence),after:clone(next)});
+  return {...item,sequence:next};
+ });
+ const active=next&&next!==sequence?{before:clone({steps:sequence.steps,voiceDrafts:sequence.voiceDrafts}),after:clone({steps:next.steps,voiceDrafts:next.voiceDrafts})}:null;
+ pushPatchUndo({saved:clone(presets.filter(p=>deleted.has('saved:'+p.name))),deletedReferences:{active,affected},libraryDelete:true});
+ if(selectedPreset&&deleted.has('saved:'+selectedPreset.name))selectedPreset=null;
+ if(workingPresetName&&deleted.has('saved:'+workingPresetName))workingPresetName=null;
+ presets=presets.filter(p=>!deleted.has('saved:'+p.name));savedSequences=nextSaved;
+ if(active)applyLibraryArrangement(next);
+ renderPresets(false);if(sequence){syncSequenceArrangement(true);persistSequence();}
+ persistPresets();persistSavedSequences();persistState();updateBack();
+ return true;
+}
+function removeMissingSavedReferences(){
+ const available=new Set(presets.map(p=>'saved:'+p.name));
+ const clean=a=>{
+  const missing=new Set();
+  for(const s of a.steps)for(const v of [s.patch,s.fixedPatch,s.resumePatch,...(s.randomGroup??[]),...Object.keys(s.drafts??{})])if(v?.startsWith('saved:')&&!available.has(v))missing.add(v);
+  for(const v of Object.keys(a.voiceDrafts??{}))if(!available.has(v))missing.add(v);
+  return missing.size?muteDeletedAssignments(a,missing,available.size,config.sequencePitch.default):a;
+ };
+ let changed=false;
+ savedSequences=savedSequences.map(item=>{
+  const next=clean(item.sequence);if(next===item.sequence)return item;
+  changed=true;return {...item,sequence:next};
+ });
+ if(changed)persistSavedSequences();
+ if(sequence){const next=clean(sequence);if(next!==sequence)applyLibraryArrangement(next);}
+}
+function restoreDeletedReferences(refs){
+ if(!refs)return;
+ savedSequences=savedSequences.map(item=>{
+  const change=refs.affected.find(x=>x.name===item.name);
+  return change?{...item,sequence:undoMutedAssignments(item.sequence,change.before,change.after)}:item;
+ });
+ if(refs.active&&sequence)applyLibraryArrangement(undoMutedAssignments(sequence,refs.active.before,refs.active.after));
+ persistSavedSequences();if(sequence)persistSequence();
+}
+function downloadData(filename,data){
+ const file=new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'});
+ const url=URL.createObjectURL(file),link=document.createElement('a');
+ link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+function patchBundle(all=false,keys=null){
+ const saved=activeNamedPatch()??matchingSavedPatch();
+ return {format:exchangeFormat,version:1,kind:'patches',scope:all?'all':'current',
+  patches:clone(keys?presets.filter(p=>keys.includes('saved:'+p.name)):all?presets:[matrixSaveSnapshot(saved?.name??'Current patch')])};
+}
+function sequenceBundle(all=false,keys=null){
+ const name=$('saved-sequences').value||'Current sequence';
+ const items=keys?savedSequences.filter(item=>keys.includes(item.name)):all?savedSequences:[{name,createdAt:Date.now(),sequence:sequenceSnapshot()}],required=new Set();
+ let unrestricted=false;
+ for(const {sequence:a} of items){
+  for(const step of a.steps){
+   if(step.patch==='random'&&!step.randomGroup?.length)unrestricted=true;
+   for(const voice of [step.patch,step.fixedPatch,step.resumePatch,...(step.randomGroup??[]),...Object.keys(step.drafts??{})])if(voice?.startsWith('saved:'))required.add(voice);
+  }
+  for(const voice of Object.keys(a.voiceDrafts??{}))required.add(voice);
+ }
+ return {format:exchangeFormat,version:1,kind:'sequences',scope:all?'all':'current',
+  patches:clone(unrestricted?presets:presets.filter(p=>required.has('saved:'+p.name))),sequences:clone(items.map(item=>({...item,sequence:encodeSequenceRecord(item.sequence)})))};
+}
+// All saved-item listboxes share the same copy operation. Copy the records,
+// not the current matrix or sequence editor, and leave their references intact.
+function duplicateLibraryItems(keys,isPatch){
+ const items=(isPatch?presets:savedSequences).filter(item=>keys.includes(isPatch?'saved:'+item.name:item.name));
+ if(!items.length)return false;
+ const {names}=planAppendNames(items,[...presets,...savedSequences]);
+ const copies=items.map(item=>({...clone(item),name:names.get(item.name),...(!isPatch?{createdAt:Date.now()}: {})}));
+ if(isPatch){
+  presets=[...copies,...presets];renderPresets();persistPresets();
+  showSavedPatchName(copies.map(p=>p.name).join(', '));
+ }else{
+  finishSliderEdit();sequenceGesture=null;pushSequenceUndo({saved:clone(savedSequences)});
+  savedSequences.push(...copies);persistSavedSequences();renderSequenceHistory();
+ }
+ return true;
+}
+function exportPresets(all=false,keys=null){downloadData(keys?'patch-matrix-selected-patches.json':all?'patch-matrix-patches.json':'patch-matrix-current-patch.json',patchBundle(all,keys));}
+function exportSequences(all=false,keys=null){downloadData(keys?'patch-matrix-selected-sequences.json':all?'patch-matrix-sequences.json':'patch-matrix-current-sequence.json',sequenceBundle(all,keys));}
+function remapImportedSequence(raw,names,saved){
+ const a=clone(raw),remap=v=>names.get(v)??v;
+ a.steps=a.steps.map(step=>({...step,patch:remap(step.patch),fixedPatch:remap(step.fixedPatch),randomGroup:step.randomGroup?.map(remap),resumePatch:remap(step.resumePatch),drafts:step.drafts?Object.fromEntries(Object.entries(step.drafts).map(([voice,p])=>{const v=remap(voice);return [v,{...p,name:v.startsWith('saved:')?v.slice(6):p.name}]})):undefined}));
+ a.steps=normalizeSequenceSteps(a.steps,saved).map(step=>{delete step.draftId;return step});
+ a.voiceDrafts=Object.fromEntries(Object.entries(a.voiceDrafts??{}).map(([key,p])=>{
+  const voice=remap(key);return [voice,{...p,name:voice.startsWith('saved:')?voice.slice(6):p.name}];
+ }));
+ a.voiceDrafts=Object.fromEntries(Object.entries(validatedDrafts(a.voiceDrafts)).filter(([voice])=>saved.has(voice)));
+ a.performanceData=normalizeSequencePerformance(a);
+ a.performanceData.mode=seqModes.includes(a.performanceData.mode)?a.performanceData.mode:'forward';
+ return encodeSequenceRecord(a);
+}
+// Match case-insensitively, retaining the existing patch name and references.
+function importReplacementPlan(incoming,existing,sequenceNames=false){
+ const names=new Map(),replaced=new Map();
+ for(const item of incoming){
+  let target=existing.find(p=>p.name.toLowerCase()===item.name.toLowerCase());
+  // The revised built-in demo is the successor to the original 12-step demo.
+  if(!target&&sequenceNames&&item.name==='Modulation demos — 7 × 20 seconds'){
+   for(const legacy of ['Modulation demos — 7 × 10 seconds','Modulation demos — 12 × 10 seconds']){
+    if(!incoming.some(p=>p.name===legacy)){target=existing.find(p=>p.name===legacy);if(target)break;}
+   }
+  }
+  names.set(item.name,target&&target.name.toLowerCase()===item.name.toLowerCase()?target.name:item.name);
+  if(target)replaced.set(item.name,target.name);
+ }
+ return {names,replaced};
+}
+// A single native modal presents the actual three choices; closing it
+// (including Escape or the backdrop) is always cancellation.
+function chooseImportAction(message,demoOnly){
+ const dialog=$('import-conflict-dialog');
+ if(dialog.open)return Promise.resolve('cancel');
+ $('import-conflict-description').textContent=message;
+ $('import-create-new').hidden=demoOnly;
+ dialog.returnValue='cancel';
+ return new Promise(resolve=>{
+  dialog.addEventListener('close',()=>resolve(dialog.returnValue),{once:true});
+  dialog.showModal();
+ });
+}
+async function importBundle(raw,kind,{reuseIdentical=false,demoOnly=false}={}){
+ const data=decodeBundle(raw,kind);
+ const reused=new Set(reuseIdentical&&!demoOnly?data.patches.filter(p=>presets.some(existing=>existing.name===p.name&&JSON.stringify(normalizeNative(existing))===JSON.stringify(normalizeNative(p)))).map(p=>p.name):[]);
+ const incoming=data.patches.filter(p=>!reused.has(p.name)),arrangements=data.sequences??[];
+ const replacePatch=importReplacementPlan(incoming,presets),replaceSequence=importReplacementPlan(arrangements,savedSequences,true);
+ const copyPatch=planAppendNames(incoming,presets),copySequence=planAppendNames(arrangements,savedSequences);
+ const patchVoices=new Set([...replacePatch.replaced.values()].map(n=>'saved:'+n));
+ const affectedByPatch=a=>patchVoices.size&&(sequenceUsesDeleted(a,patchVoices)||a.steps.some(st=>stepBaseAssignment(st)==='random'&&st.playMode!=='solo'&&!st.randomGroup?.length));
+ const affected=savedSequences.filter(item=>affectedByPatch(item.sequence)).map(item=>item.name);
+ if(sequence&&affectedByPatch(sequence))affected.unshift('Current sequence');
+ const conflicts=[...Array.from(replacePatch.replaced,([from,to])=>'Patch: '+to),...Array.from(replaceSequence.replaced,([from,to])=>'Sequence: '+to)];
+ let overwrite=false;
+ if(conflicts.length||demoOnly){
+  const listed=demoOnly?[...arrangements.map(x=>'Sequence: '+x.name),...incoming.map(x=>'Patch: '+x.name)]:conflicts;
+  const legacy=demoOnly?conflicts.filter(x=>x.startsWith('Sequence: ')&&!listed.includes(x)):[];
+  const message=(demoOnly?'Restore the latest factory demo sequence and all 7 patches? Matching items will be overwritten with fresh factory definitions. Original patch names are retained. Hard sync uses a fixed 261.63 Hz square controller and triangle audible oscillator sweeping 261.63–2094 Hz. Other audio-rate demos retain their 375–1300 Hz controller sweeps.':'Matching saved names:')+'\n\n'+[...listed,...legacy].join('\n')+
+   (affected.length?'\n\nThese sequences use matching patches. Their local sound edits for those patches will be replaced if you overwrite:\n'+affected.join('\n'):'')+
+   (demoOnly?'':'\n\nCreate New preserves existing items and assigns unique names to imported copies.');
+  const decision=await chooseImportAction(message,demoOnly);
+  if(decision!=='overwrite'&&(demoOnly||decision!=='new'))return false;
+  overwrite=decision==='overwrite';
+ }
+ if(overwrite&&[replacePatch,replaceSequence].some(plan=>new Set(plan.replaced.values()).size!==plan.replaced.size))throw Error('Multiple imported items match the same existing name. Import as separate copies instead.');
+ const patchPlan=overwrite?replacePatch:copyPatch,sequencePlan=overwrite?replaceSequence:copySequence;
+ for(const name of reused)patchPlan.names.set(name,name);
+ // Fully stage and validate all imported definitions before editing either library.
+ const added=incoming.map(p=>({...normalizeNative(p),name:patchPlan.names.get(p.name)}));
+ const names=new Map([...patchPlan.names].map(([from,to])=>['saved:'+from,'saved:'+to]));
+ const patchedNames=new Set(added.map(p=>p.name));
+ const resultingPresets=overwrite?[...presets.filter(p=>!patchedNames.has(p.name)),...added]:[...presets,...added];
+ const available=new Set(resultingPresets.map(p=>'saved:'+p.name));
+ const now=Date.now();
+ const loaded=arrangements.map(item=>({name:sequencePlan.names.get(item.name),createdAt:Number.isFinite(item.createdAt)&&item.createdAt>0?item.createdAt:now,sequence:remapImportedSequence(item.sequence,names,available)}));
+ if((node||seqRunning||data.scope==='current')&&!ensureCapacityFor(added,loaded))return false;
+ finishSliderEdit();
+ if(added.length){
+  presets=resultingPresets;
+  if(overwrite){
+   const clear=a=>[...patchVoices].reduce((v,voice)=>clearNamedPatchDrafts(v,voice),a);
+   savedSequences=savedSequences.map(item=>{const next=clear(item.sequence);return next===item.sequence?item:{...item,sequence:next};});
+   if(sequence){
+    applyLibraryArrangement(clear(sequence));
+    for(const voice of patchVoices){seqVoiceDrafts.delete(voice);seqVoiceFreqs.delete(voice);seqPlaybackPatches.delete(voice);seqVoiceEnvelopeEdits.delete(voice);}
+    // Invalidate the corresponding worklet runtime overrides as well as saved drafts.
+    if(seqRunning)for(const voice of patchVoices)send('sequence-arrangement',{assignmentRevision:seqAssignmentRevision,steps:wireSteps(),patches:changedSequenceLibrary(),updatedVoice:voice});
+    persistSequence();
+   }
+   if(selectedPreset)selectedPreset=presets.find(p=>p.name===selectedPreset.name)??null;
+   persistSavedSequences();
+  }
+  persistPresets();renderPresets();updateBack();
+ }
+ if(kind==='patches'){
+  if(data.scope==='current'&&added.length){
+   const patch=added[0];clearStepSelection(false);const before=beginPatchChange();
+   workingPresetName=patch.name;selectedPreset=patch;restorePreset(patch,false,!seqRunning,false);
+   if(seqRunning)replaceWorkingPatch();commitPatchChange(before);
+  }
+  return true;
+ }
+ if(loaded.length){
+  pushSequenceUndo({saved:clone(savedSequences)});
+  const replaced=new Set(overwrite?replaceSequence.replaced.values():[]);
+  savedSequences=[...savedSequences.filter(item=>!replaced.has(item.name)),...loaded];
+  persistSavedSequences();renderSequenceHistory();renderSavedSequences();
+ }
+ if(data.scope==='current'&&loaded.length)loadSavedSequence(loaded[0].name);
+ return true;
+}
+function wireFileExchange(button,input,kind){
+ if(button)$(button).addEventListener('click',()=>$(input).click());
+ $(input).addEventListener('change',async e=>{
+  const file=e.target.files?.[0];e.target.value='';if(!file)return;
+  try{if(file.size>50*1024*1024)throw Error('File exceeds 50 MB.');if(await importBundle(JSON.parse(await file.text()),kind)){if(kind==='patches')setMatrixMore(false);}}
+  catch(e){error('Import failed: '+e.message);}
+ });
+}
+// Legacy patches may have a different pitch envelope on every wire. Prefer
+// the first connected output route for each oscillator, otherwise its first
+// connected route. Keep saved legacy records intact until the user resaves.
+function restoreSourceEnvelopes(p,target=topology){
+ if(Array.isArray(p.sourceEnvs))return target.oscillators.map((_,i)=>normalizeEnvelope(p.sourceEnvs[i],'freq'));
+ const stored=new Map((Array.isArray(p.envelopes)?p.envelopes:[]).filter(e=>e&&typeof e.key==='string').map(e=>[e.key,e]));
+ return target.oscillators.map((_,i)=>{
+  const candidates=p.pins.filter(q=>target.allowed(q.source,q.row)&&target.sources[q.source].osc===i).sort((a,b)=>Number(b.row===target.output)-Number(a.row===target.output));
+  for(const q of candidates){
+   const e=validEnvelope(q.freqEnv)?q.freqEnv:stored.get(pinKey(q.source,q.row))?.freqEnv;
+   if(validEnvelope(e))return normalizeEnvelope(e,'freq');
+  }
+  return defaultEnvelope('freq');
+ });
+}
+// Normalize saved or legacy patches once for both the editor and the audio sequencer.
+function sourceConfig(o){return config[o.id]??config[o.audio?'osc1':'lfo1'];}
+function normalizePreset(p,target=topology){
+ p=remapPatch(p,target,i=>sourceConfig(target.oscillators[i]).default,()=>defaultEnvelope('freq'));
+ const remembered=new Map();
+ if(Array.isArray(p.envelopes))for(const e of p.envelopes)if(typeof e?.key==='string'&&target.allowed(...e.key.split(':').map(Number))){const env=normalizeEnvelope(e.ampEnv,'amp',outputDelayForbidden(e.key,target));remembered.set(e.key,env);}
+ const routes=[];
+ for(const q of p.pins){
+  if(!target.allowed(q.source,q.row))continue;
+  const key=pinKey(q.source,q.row),ampEnv=normalizeEnvelope(q.ampEnv??remembered.get(key),'amp',q.row===target.output);
+  routes.push({source:q.source,row:q.row,gain:configuredValue(q.gain,config.pinVolume),ampEnv});
+  remembered.set(key,ampEnv);
+ }
+ return {name:p.name,topology:topologyStamp(target),pins:routes,envelopes:[...remembered].sort(([a],[b])=>a.localeCompare(b)).map(([key,ampEnv])=>({key,ampEnv})),
+  sourceEnvs:restoreSourceEnvelopes(p,target),frequency:p.frequency.map((v,i)=>{const c=sourceConfig(target.oscillators[i]);return configuredValue(v,{...c,max:Math.max(c.max,c.legacyMax??c.max)});}),
+  volume:configuredValue(p.volume,config.outputVolume),wet:configuredValue(p.wet,config.reverbMix),decay:configuredValue(p.decay,config.reverbTail),masterEnv:normalizeEnvelope(p.masterEnv,'master')};
+}
+function normalizeNative(p){return normalizePreset(p,patchTopology(p));}
+function fitsTopology(p){const t=patchTopology(p);return t.audioCount<=topology.audioCount&&t.lfoCount<=topology.lfoCount;}
+function sameTopology(a,b){return a.audioCount===b.audioCount&&a.lfoCount===b.lfoCount;}
+function fitPatch(p){
+ if(!p||sameTopology(patchTopology(p),topology))return p;
+ if(!fitsTopology(p))throw Error('Patch needs more oscillators or LFOs.');
+ let compiled=normalizedLibrary.get(p);
+ if(!compiled){compiled=normalizePreset(p);normalizedLibrary.set(p,compiled);}
+ return compiled;
+}
+const instrumentKey='patch-matrix-instrument-v1';
+let startingTopology={audioCount:2,lfoCount:2};
+function readStartingTopology(){
+ try{const v=JSON.parse(localStorage.getItem(instrumentKey));const t=createTopology(v.audioCount,v.lfoCount);startingTopology={audioCount:t.audioCount,lfoCount:t.lfoCount};}catch{}
+}
+function canResizeInstrument(){return !node&&!busy&&!running&&!tailing&&!seqRunning&&!seqStarting;}
+function resizeWarning(){error('Stop playback and let the reverb tail finish before changing the instrument size.');}
+function remapKey(key,from,to,mapping=null){
+ if(key==='master')return key;
+ const [s,r]=String(key).split(':').map(Number);
+ const ns=mapping?mapping.sources[s]:to.sources.findIndex(q=>q.id===from.sources[s]?.id),nr=mapping?mapping.ports[r]:to.ports.findIndex(q=>q.id===from.ports[r]?.id);
+ return to.allowed(ns,nr)?pinKey(ns,nr):null;
+}
+function remapTemplates(value,from,to,mapping=null){
+ const result=clone(value);
+ for(const kind of envelopeKinds){
+  result[kind].pins=Object.fromEntries(Object.entries(result[kind].pins).flatMap(([key,v])=>{
+   const next=kind==='amp'?remapKey(key,from,to,mapping):mapping?mapping.oscillators[Number(key)]:to.oscillators.findIndex(o=>o.id===from.oscillators[Number(key)]?.id);
+   return next===null||next===undefined||next===-1?[]:[[next,v]];
+  }));
+ }
+ return result;
+}
+function resizeWorkingTopology(audioCount,lfoCount,mapping=null){
+ const from=createTopology(topology.audioCount,topology.lfoCount),to=createTopology(audioCount,lfoCount);
+ if(sameTopology(from,to))return;
+ if(!canResizeInstrument())throw Error('Cannot resize an active audio engine.');
+ const memory=[...pinMemory];pinMemory.clear();
+ for(const [key,v] of memory){const next=remapKey(key,from,to,mapping);if(next!==null)pinMemory.set(next,v);}
+ randomTemplates=remapTemplates(randomTemplates,from,to,mapping);
+ configureModelTopology(audioCount,lfoCount,config);
+ normalizedLibrary=new WeakMap();savedSignatures=new WeakMap();seqSentLibrary=null;seqPlaybackPatches.clear();seqVoiceFreqs.clear();seqRenderedPatches.clear();
+ extraSelectedPins.clear();selectedPin=null;selectedSource=null;selectedMaster=false;matrixAllMode=false;envelopeSettings.clear();pins.clear();
+ renderMatrix();renderInstrumentCommands();
+}
+function ensureCapacityFor(...values){
+ let audio=topology.audioCount,lfo=topology.lfoCount;
+ const visit=x=>{
+  if(!x||typeof x!=='object')return;
+  if(Array.isArray(x.frequency)&&Array.isArray(x.pins)){
+   if(validPreset(x)){const t=patchTopology(x);audio=Math.max(audio,t.audioCount);lfo=Math.max(lfo,t.lfoCount);}return;
+  }
+  for(const v of Object.values(x))visit(v);
+ };
+ for(const v of values)visit(v);
+ if(audio===topology.audioCount&&lfo===topology.lfoCount)return true;
+ if(!canResizeInstrument()){resizeWarning();return false;}
+ stopEnvelopeGestures();const previous=currentPreset('Current');
+ resizeWorkingTopology(audio,lfo);restorePreset(previous,false,false,false,true);persistState();return true;
+}
+function renderInstrumentCommands(){
+ const available=canResizeInstrument()&&seqSelected<0;
+ const reason=$('matrix-add-reason');
+ reason.hidden=available&&!(topology.audioCount>=10&&topology.lfoCount>=10);
+ reason.textContent=!canResizeInstrument()?'Stop playback and let the audio tail finish before changing the instrument size.':seqSelected>=0?'Clear the selected sequencer step before adding to the standalone matrix.':topology.audioCount>=10&&topology.lfoCount>=10?'Maximum 10 oscillators and 10 LFOs.':'';
+ $('matrix-add-toggle').title=reason.textContent||'Add oscillator or LFO';
+ const o=selectedSource===null||selectedPinSources().length>1?null:topology.oscillators[selectedSource];
+ const remove=$('matrix-remove-instrument'),last=o?.audio&&topology.audioCount===1;
+ remove.disabled=!o||last||!available;
+ remove.title=!o?'Select an oscillator or LFO':last?'Keep at least one audio oscillator':!available?'Stop playback and clear step selection to remove an instrument':'Remove '+o.name;
+ remove.setAttribute('aria-label',o?'Remove '+o.name:'Remove selected oscillator or LFO');
+
+ for(const [id,maxed] of [['matrix-add-osc',topology.audioCount>=10],['matrix-add-lfo',topology.lfoCount>=10]]){
+  const b=$(id);b.disabled=!available||maxed;b.title=maxed?'Maximum 10':available?'Add with standard center frequency':'Stop playback and clear step selection to add an instrument';
+ }
+}
+function setAddMenu(open){$('matrix-add-menu').hidden=!open;$('matrix-add-toggle').setAttribute('aria-expanded',String(open));if(open){setMatrixMore(false);renderInstrumentCommands();}}
+function addInstrument(audio){
+ setAddMenu(false);
+ if(!canResizeInstrument()||seqSelected>=0){resizeWarning();return;}
+ const a=topology.audioCount+Number(audio),l=topology.lfoCount+Number(!audio);
+ if(a>10||l>10)return;
+ stopEnvelopeGestures();const before=beginPatchChange(audio?'Add oscillator':'Add LFO');
+ before.instrumentTemplates=clone(randomTemplates);
+ resizeWorkingTopology(a,l);restorePreset(before.editor,false,false,false,true);commitPatchChange(before);
+}
+function removeInstrument(){
+ const index=selectedSource,o=topology.oscillators[index];
+ if(!o||selectedPinSources().length>1||o.audio&&topology.audioCount===1)return;
+ if(!canResizeInstrument()||seqSelected>=0){resizeWarning();return;}
+ if(!approve('Remove '+o.name+' and all its connections?'))return;
+ stopEnvelopeGestures();const before=beginPatchChange('Remove '+o.name);
+ before.instrumentTemplates=clone(randomTemplates);
+ const mapping=instrumentRemovalMap(topology,index),to=mapping.to;
+ const next=remapPatch(before.editor,to,undefined,undefined,mapping);
+ resizeWorkingTopology(to.audioCount,to.lfoCount,mapping);
+ restorePreset(next,false,false,false,true);commitPatchChange(before);
+}
+function setupInstrumentSettings(){
+ const dialog=$('instrument-settings');
+ $('global-settings').addEventListener('click',()=>{$('global-menu').hidden=true;$('global-menu-toggle').setAttribute('aria-expanded','false');$('default-oscillators').value=startingTopology.audioCount;$('default-lfos').value=startingTopology.lfoCount;const diagnostic=$('settings-diagnostic-enabled'),heavy=$('settings-diagnostic-heavy');diagnostic.checked=diagnosticEnabled;diagnostic.disabled=diagnosticPreferenceLocked();heavy.checked=diagnosticDetail==='heavy';heavy.disabled=diagnostic.disabled||!diagnostic.checked;const dsp=$('dsp-factor');dsp.value=String(dspFactor());dsp.disabled=busy||seqRunning||!!audioTest;dialog.showModal?.();});
+ $('settings-diagnostic-enabled').addEventListener('change',()=>{const enabled=$('settings-diagnostic-enabled');$('settings-diagnostic-heavy').disabled=enabled.disabled||!enabled.checked;});
+ $('instrument-settings-form').addEventListener('submit',e=>{
+  e.preventDefault();if(e.submitter?.value==='cancel'){dialog.close?.();return;}
+  try{const t=createTopology(Number($('default-oscillators').value),Number($('default-lfos').value));startingTopology={audioCount:t.audioCount,lfoCount:t.lfoCount};localStorage.setItem(instrumentKey,JSON.stringify(startingTopology));if(!$('settings-diagnostic-enabled').disabled)setDiagnosticPreference($('settings-diagnostic-enabled').checked,$('settings-diagnostic-heavy').checked?'heavy':'light');const dsp=$('dsp-factor'),nextDSP=dsp.disabled?null:Number(dsp.value);dialog.close?.();if(nextDSP!==null)setDSPPreference(nextDSP);}
+  catch(e){error(e.message);}
+ });
+ $('matrix-remove-instrument').addEventListener('click',removeInstrument);
+ $('matrix-add-toggle').addEventListener('click',()=>setAddMenu($('matrix-add-menu').hidden));
+ $('matrix-add-osc').addEventListener('click',()=>addInstrument(true));$('matrix-add-lfo').addEventListener('click',()=>addInstrument(false));
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('matrix-add-menu').hidden){setAddMenu(false);e.preventDefault();}});
+ renderInstrumentCommands();
+}
+function restorePreset(p,track=true,sendAudio=true,persist=true,restoreReverb=!reverbUnlocked,preserveSelection=false,preserveVolume=false){
+ if(!fitsTopology(p)){if(!ensureCapacityFor(p))return false;}
+ const before=track?beginPatchChange():null;
+ const state=normalizePreset(p);
+ clearGlobalEnvelopeFields();
+ pins.clear();
+ if(Array.isArray(p.envelopes))envelopeSettings.clear();
+ for(const e of state.envelopes)setPinEnvelope(e.key,e.ampEnv);
+ for(const q of state.pins)pins.set(pinKey(q.source,q.row),q.gain);
+ sourceEnvs=state.sourceEnvs;frequency=state.frequency;
+ if(restoreReverb||wet===undefined){if(!preserveVolume||volume===undefined)volume=state.volume;wet=state.wet;decay=state.decay;}
+ masterEnv=state.masterEnv;
+ if(!preserveSelection){selectedMaster=false;extraSelectedPins.clear();selectedPin=null;selectedSource=null;}
+ else if(selectedPin!==null&&!pins.has(selectedPin)&&!sliderEdit?.envelopeKind&&!extraSelectedPins.size){selectedPin=null;/* Keep its oscillator selected across notes. */}
+ updatePins();updateFrequencyUI();renderOutput();
+ if(sendAudio)send('apply-preset',{patch:currentPreset(state.name)});
+ if(persist)commitPatchChange(before);else {rememberConnected();updateSaveButton();}
+}
+// Pin memory holds route gain; pitch and its envelope belong only to the source.
+function rememberConnected(){for(const [key,gain] of pins)pinMemory.set(key,{gain})}
+function patchSignature(p){
+ return JSON.stringify([topologyStamp(patchTopology(p)),p.frequency,p.sourceEnvs,reverbUnlocked?null:p.volume,reverbUnlocked?null:p.wet,reverbUnlocked?null:p.decay,p.masterEnv,[...p.pins].sort((a,b)=>a.source-b.source||a.row-b.row),p.envelopes]);
+}
+function stepDraftId(step){return step.draftId??=(globalThis.crypto?.randomUUID?.()??Date.now().toString(36)+'-'+(++stepEditSerial)+'-'+Math.random().toString(36).slice(2));}
+function localDraftSnapshot(){
+ if(seqSelected<0&&(!seqRunning||seqActive<0))return {};
+ return Object.fromEntries((seqSelected>=0?editStepIndices(seqSelected):[seqActive]).map(i=>[stepDraftId(sequence.steps[i]),clone(sequence.steps[i].drafts??{})]));
+}
+function patchUndoSnapshot(){
+ const sequenceContext=!!sequence&&(seqRunning||seqSelected>=0);
+ const voice=seqSelected>=0?seqEditingVoice:seqRunning?seqLiveNote?.voice??null:undefined;
+ return {editor:currentPreset('History'),workingPresetName,sequenceContext,voice,stepSelected:seqSelected,memory:clone([...pinMemory]),reverbUnlocked,globalFields:clone(globalEnvelopeFields),
+  drafts:sequenceContext?clone(sequence.voiceDrafts):null,stepDrafts:sequenceContext?localDraftSnapshot():null,
+  working:sequenceContext&&seqWorkingPatch?clone(seqWorkingPatch):null};
+}
+function updateBack(){
+ const b=$('back');b.disabled=history.length===0&&!sliderEdit;
+ const action=history.at(-1)?.action;
+ b.title=(action?'Undo '+action:'Undo previous patch change')+(history.length?' ('+history.length+(history.length===1?' step)':' steps)'):'');
+}
+function persistState(){
+ try{storage.write(stateKey,{topology:topologyStamp(topology),randomTemplates,workingPresetName,current:seqSelected>=0&&seqWorkingPatch?seqWorkingPatch:currentPreset('Current'),memory:[...pinMemory],reverbUnlocked,independentOutput:reverbUnlocked?{volume,wet,decay}:undefined});storage.syncUndo('patch',history);if(sequence&&seqRunning)storage.write(sequenceKey,encodeSequenceRecord({...sequence,performanceData:sequencePerformanceSnapshot()}))}
+ catch{if(!storageWarned){storageWarned=true;error('Pin memory is available for this session only: browser storage is unavailable.')}}
+}
+function beginPatchChange(action){
+ finishSliderEdit();rememberConnected();return {...patchUndoSnapshot(),action};
+}
+function commitPatchChange(before){
+ rememberConnected();
+ if(before&&!before.independentOutputOnly&&sequence&&!seqRunning&&seqSelected<0){seqWorkingPatch=sequence.currentPatch=currentPreset('Current patch');}
+ if(before){
+  const after=patchUndoSnapshot();
+  const changed=before.reverbUnlocked!==after.reverbUnlocked||JSON.stringify(before.memory)!==JSON.stringify(after.memory)||(reverbUnlocked&&[before.editor.volume,before.editor.wet,before.editor.decay].join()!==[after.editor.volume,after.editor.wet,after.editor.decay].join())||(before.sequenceContext?JSON.stringify([before.drafts,before.working,before.stepDrafts])!==JSON.stringify([after.drafts,after.working,after.stepDrafts]):patchSignature(before.editor)!==patchSignature(after.editor));
+  if(changed)pushPatchUndo(before);
+ }
+ updateBack();persistState();if(sequence){if(seqRunning)deferSequenceSave();else persistSequence();}updateSaveButton();
+}
+function beginSliderEdit(id){
+ if(sliderEdit?.id!==id){
+  finishSliderEdit();
+  const envelopeKind=envelopeKinds.find(kind=>id.startsWith(kind+'-'));
+  const targets=envelopeKind?envelopeTargets(envelopeKind):null;
+  const before=patchUndoSnapshot();
+  before.independentOutputOnly=reverbUnlocked&&['output-volume','wet','tail'].includes(id);
+  sliderEdit={id,before,envelopeKind,targets};updateBack();
+ }
+}
+function finishSliderEdit(){
+ if(!sliderEdit)return;
+ const {before,envelopeKind,id}=sliderEdit;sliderEdit=null;
+ if(envelopeKind&&!seqRunning&&selectedPin!==null&&!pins.has(selectedPin)&&!extraSelectedPins.size){
+  selectedPin=null;if(!seqRunning)selectedSource=null;updatePins();updateFrequencyUI();
+ }
+ if(id==='frequency')updateFrequencyUI();
+ commitPatchChange(before);
+}
+function wireSlider(id,apply){
+ const el=$(id);
+ el.addEventListener('pointerdown',()=>{if(!el.disabled)beginSliderEdit(id)});
+ el.addEventListener('input',e=>{
+  if(el.disabled)return;
+  beginSliderEdit(id);apply(id==='frequency'?2**Number(e.target.value):Number(e.target.value));rememberConnected();updateSaveButton();
+ });
+ for(const evt of ['change','blur','pointerup','pointercancel'])el.addEventListener(evt,finishSliderEdit);
+}
+function backPatch(){
+ stopEnvelopeGestures();
+ if(!history.length)return;
+ const pending=history.at(-1);
+ const target=pending.editor&&!pending.sequenceContext&&!pending.independentOutputOnly?patchTopology(pending.editor):null;
+ if(target&&!sameTopology(target,topology)&&!canResizeInstrument()){
+  if(!fitsTopology(pending.editor)){resizeWarning();return;}
+  if(pending.instrumentTemplates){resizeWarning();return;}
+ }
+ if(!ensureCapacityFor(pending))return;
+ const before=history.pop();
+ if(target&&!sameTopology(target,topology)&&canResizeInstrument()){
+  resizeWorkingTopology(target.audioCount,target.lfoCount);
+ }
+ if(before.instrumentTemplates)randomTemplates=upgradeRandomTemplates(before.instrumentTemplates);
+ if(before.randomTemplates){randomTemplates=remapTemplates(upgradeRandomTemplates(before.randomTemplates),patchTopology({topology:before.templateTopology}),topology);renderEnvelopeUI();persistState();updateBack();return;}
+ if(before.independentOutputOnly){
+  ({volume,wet,decay}=before.editor);
+  send('volume',{value:volume});send('wet',{value:wet});send('decay',{value:decay});
+  renderOutput();updateBack();persistState();updateSaveButton();return;
+ }
+ if(before.saved){presets=[...presets,...before.saved.filter(p=>!presets.some(q=>q.name===p.name))];restoreDeletedReferences(before.deletedReferences);removeMissingSavedReferences();renderPresets(false);if(sequence){syncSequenceArrangement(true);persistSequence();}persistPresets();updateBack();return;}
+ if(Object.hasOwn(before,'workingPresetName')){workingPresetName=presets.some(p=>p.name===before.workingPresetName)?before.workingPresetName:null;if(seqSelected<0)selectedPreset=presets.find(p=>p.name===workingPresetName)??null;}
+ pinMemory.clear();for(const [key,value] of before.memory??[]){const next=remapKey(key,patchTopology(before.editor),topology);if(next!==null)pinMemory.set(next,value);}
+ reverbUnlocked=before.reverbUnlocked;send('reverb-unlock',{value:reverbUnlocked});
+ if(before.sequenceContext&&sequence){
+  if(before.stepDrafts){
+   for(const step of sequence.steps)if(step.draftId&&Object.hasOwn(before.stepDrafts,step.draftId)){
+    const drafts=clone(before.stepDrafts[step.draftId]);if(Object.keys(drafts).length)step.drafts=drafts;else delete step.drafts;
+   }
+   syncSequenceArrangement(false);
+   if(seqRunning)send('sequence-refresh-step',{id:seqId});
+  }
+  sequence.voiceDrafts=clone(before.drafts);seqVoiceDrafts.clear();seqVoiceFreqs.clear();seqPlaybackPatches.clear();
+  for(const [voice,p] of Object.entries(sequence.voiceDrafts))seqVoiceDrafts.set(voice,p);
+  seqWorkingPatch=before.working??before.editor;sequence.currentPatch=seqWorkingPatch;
+  clearSequenceEnvelopeEdits();syncEditedLibrary();
+  if(seqSelected>=0)showSelectedStep();
+  else if(seqRunning){
+   if(before.action==='Random Patch'&&before.stepSelected<0)
+    restorePreset(before.editor,false,false,false,!reverbUnlocked,true);
+   const patch=stepPatchFor(seqActive,seqLiveNote?.voice??null);
+   if(patch)seqLiveNote={...seqLiveNote,patch,frequency:patch.frequency};
+   updateLiveInspection();
+  }else restorePreset(before.editor,false,true,false,!reverbUnlocked,true);
+ }else{
+  if(seqRunning){seqWorkingPatch=before.editor;sequence.currentPatch=seqWorkingPatch;syncEditedLibrary();if(seqSelected>=0)showSelectedStep();else restorePreset(before.editor,false,false,false,!reverbUnlocked,true);}
+  else {restorePreset(before.editor,false,true,false,!reverbUnlocked,true);if(sequence)seqWorkingPatch=sequence.currentPatch=currentPreset('Current patch');}
+ }
+ if(reverbUnlocked){volume=before.editor.volume;wet=before.editor.wet;decay=before.editor.decay;send('volume',{value:volume});send('wet',{value:wet});send('decay',{value:decay});}
+ if(before.globalFields&&seqSelected<0&&(!seqRunning||before.action==='Random Patch'&&before.stepSelected<0)){
+  for(const kind of envelopeKinds){const raw=before.globalFields[kind];const {negative,...fields}=raw;globalEnvelopeFields[kind]=typeof negative==='boolean'&&Number.isFinite(raw.level)?envelopeShape(raw):fields;}renderEnvelopeUI();
+ }
+ renderOutput();updateBack();persistState();if(sequence){if(seqRunning)deferSequenceSave();else persistSequence();}updateSaveButton();
+}
+function readPatchState(){
+ try{
+  const state=storage.read(stateKey,null);
+  if(state?.randomTemplates?.amp?.all&&state?.randomTemplates?.freq?.all)randomTemplates=upgradeRandomTemplates(state.randomTemplates);
+  workingPresetName=typeof state?.workingPresetName==='string'?state.workingPresetName:null;
+  reverbUnlocked=state?.reverbUnlocked===true;
+  const out=state?.independentOutput;
+  if(reverbUnlocked&&out&&[out.volume,out.wet,out.decay].every(Number.isFinite)){
+   volume=configuredValue(out.volume,config.outputVolume);wet=configuredValue(out.wet,config.reverbMix);decay=configuredValue(out.decay,config.reverbTail);
+  }
+  if(state&&Array.isArray(state.memory)){
+   for(const entry of state.memory){
+    if(!Array.isArray(entry)||entry.length!==2)continue;
+    const [key,m]=entry;
+    if(cells.has(key)&&m&&Number.isFinite(m.gain))pinMemory.set(key,{gain:m.gain});
+   }
+  }
+  return state&&validPreset(state.current)?state.current:null;
+ }catch{return null}
+}
+function pitchText(v){return (v>0?'+':'')+fmt(v)+' st'}
+function octaveText(v){return (v>0?'+':'')+fmt(v/12)+' oct'}
+function persistSequence(){
+ if(sequenceSaveTimer){clearTimeout(sequenceSaveTimer);sequenceSaveTimer=0;}
+ if(sequenceIdleSave&&typeof cancelIdleCallback==='function'){cancelIdleCallback(sequenceIdleSave);sequenceIdleSave=0;}
+ try{storage.write(sequenceKey,encodeSequenceRecord({...sequence,performanceData:sequencePerformanceSnapshot()}));storage.syncUndo('sequence',sequenceHistory)}catch{}
+ renderSequenceHistory();
+}
+function deferSequenceSave(){
+ // Storage is synchronous; never write it repeatedly during slider motion.
+ // This timer only saves preferences and never participates in audio timing.
+ if(sequenceSaveTimer)clearTimeout(sequenceSaveTimer);
+ if(sequenceIdleSave&&typeof cancelIdleCallback==='function'){cancelIdleCallback(sequenceIdleSave);sequenceIdleSave=0;}
+ sequenceSaveTimer=setTimeout(()=>{
+  sequenceSaveTimer=0;
+  if(seqRunning&&typeof requestIdleCallback==='function')sequenceIdleSave=requestIdleCallback(()=>{sequenceIdleSave=0;persistSequence();},{timeout:2000});
+  else persistSequence();
+ },200);
+}
+function wireSteps(){
+ return sequence.steps.map(({drafts,...step})=>drafts?{...step,drafts:Object.fromEntries(Object.entries(drafts).map(([voice,p])=>[voice,wireSequencePatch(p)]))}:step);
+}
+function syncSequenceArrangement(includeLibrary=true){
+ if(seqRunning)send('sequence-arrangement',{assignmentRevision:seqAssignmentRevision,steps:wireSteps(),patches:includeLibrary?changedSequenceLibrary():undefined});
+}
+// Checked rows define a transient set of playable original step IDs.
+function sequenceLoopIndices(){
+ if(!selectedRows.size)return null;
+ const indices=[];
+ for(const start of [...selectedRows].sort((a,b)=>a-b))for(let i=start;i<Math.min(start+sequenceRowSize,sequence.steps.length);i++)indices.push(i);
+ return indices.length?indices:null;
+}
+function syncSequenceLoop(){
+ if(seqRunning){const indices=sequenceLoopIndices();send('sequence-loop',{id:seqId,indices});logSync('row-loop',{indices});}
+}
+function syncSequenceConfig(indexMap=null){
+ send('sequence-config',{loopIndices:sequenceLoopIndices(),patches:seqRunning?changedSequenceLibrary():undefined,indexMap,assignmentRevision:seqAssignmentRevision,tempo:sequence.tempo,masterPitch:sequence.masterPitch,mode:sequence.mode,playMode:sequence.playMode,steps:wireSteps(),pitchMin:config.sequencePitch.min,pitchMax:config.sequencePitch.max,pitchStep:config.sequencePitch.step});
+}
+function wireSequencePatch(patch){
+ if(!patch)return patch;patch=fitPatch(patch);
+ let id=seqPatchIds.get(patch);
+ if(!id||!seqRenderedPatches.has(id)){id=++seqPatchSerial;seqPatchIds.set(patch,id);seqRenderedPatches.set(id,patch);}
+ // Inactive pin-envelope memory stays on the UI side. The worklet never
+ // needs it. Its snapshot ID resolves to the complete editable patch.
+ const {name,pins,sourceEnvs,frequency,volume,wet,decay,masterEnv}=patch;
+ return {name,pins,sourceEnvs,frequency,volume,wet,decay,masterEnv,sequenceSnapshotId:id};
+}
+function changedSequenceLibrary(){
+ if(!seqRunning)return;
+ const patches=sequenceLibrary();
+ if(seqSentLibrary&&patches.length===seqSentLibrary.length&&patches.every((p,i)=>p===seqSentLibrary[i]))return;
+ seqSentLibrary=patches;
+ logSync('library-transfer',{voices:patches.length,activePins:patches.reduce((n,p)=>n+p.pins.length,0)});
+ return patches.map(wireSequencePatch);
+}
+function syncSequencePatches(){
+ const patches=changedSequenceLibrary();if(patches)send('sequence-patches',{patches});
+}
+function sequenceLibrary(){
+ const choices=new Set(sequence.steps.map(s=>s.patch));
+ if(seqLiveNote?.voice)choices.add(seqLiveNote.voice);
+ // A named sequence only loads its named voices. Random saved patch still
+ // has access to the entire saved library. Never normalize the whole
+ // collection on each slider edit.
+ return presets.filter(p=>choices.has('random')||choices.has('saved:'+p.name)).map(p=>{
+  const raw=sequence.voiceDrafts?.['saved:'+p.name]??p;
+  let compiled=normalizedLibrary.get(raw);
+  if(!compiled){compiled=normalizePreset(raw);normalizedLibrary.set(raw,compiled);}
+  return compiled;
+ });
+}
+function syncEditedLibrary(){
+ if(seqRunning){
+  const patches=seqSentLibrary=sequenceLibrary();
+  send('sequence-library-edit',{id:seqId,patches:patches.map(wireSequencePatch),currentPatch:wireSequencePatch(seqWorkingPatch??currentPreset('Current patch'))});
+ }
+}
+// Lock writes the shared assignment into each step, rather than masking
+// independent assignments. Pitch remains unique to each step.
+function copyLockedAssignment(){return false;}
+function toggleSequenceLock(){sequence.locked=false;}
+function stepPatchLabel(assignment){
+ return assignment==='current'?'Current':assignment==='random'?'Random':assignment==='mute'?'Mute':assignment==='open'?'Open':assignment.slice(6);
+}
+function renderSequenceStepAssignment(i){
+ const step=sequence.steps[i],picker=seqPickers[i];if(!step||!picker)return;
+ // A locked step still has its own pitch and volume pane.
+ if(picker.disabled)picker.disabled=false;
+ if(picker.value!==step.patch)picker.value=step.patch;
+ const special=specialStep(step.patch);if(seqPitches[i].disabled!==special)seqPitches[i].disabled=special;
+ const label=step.playMode==='mute'?'Mute · '+stepPatchLabel(step.patch):stepPatchLabel(step.patch);if(picker.textContent!==label)picker.textContent=label;
+ picker.title=label+(step.randomPitch?' · Random pitch':'')+' · '+pct(step.volume??1);
+ if(seqCompactLabels[i].textContent!==label)seqCompactLabels[i].textContent=label;
+}
+function renderSequenceLock(){
+ sequence.locked=false;
+ sequence.steps.forEach((_,i)=>renderSequenceStepAssignment(i));
+}
+// One shared, scrollable listbox for all steps (no library-sized dropdown on each card).
+function validFixedPatch(value,saved=new Set(presets.map(p=>'saved:'+p.name))){
+ return value==='current'||specialStep(value)||saved.has(value);
+}
+function resetMutedStep(step){for(const k of Object.keys(step))delete step[k];Object.assign(step,{pitch:config.sequencePitch.default,patch:"mute"});}
+function cleanStepAssignments(step,saved){
+ let changed=false;
+ if(!patchAssignment(step.patch)){step.patch='current';changed=true;}
+ if(step.patch.startsWith('saved:')&&!saved.has(step.patch)||step.resumePatch?.startsWith('saved:')&&!saved.has(step.resumePatch)){resetMutedStep(step);return true;}
+ if(step.fixedPatch!==undefined&&!validFixedPatch(step.fixedPatch,saved)){delete step.fixedPatch;changed=true;}
+ if(step.randomGroup){
+  const group=[...new Set(step.randomGroup.filter(x=>saved.has(x)))];
+  if(group.length!==step.randomGroup.length){if(group.length)step.randomGroup=group;else {delete step.randomGroup;if(step.patch==='random')resetMutedStep(step);}changed=true;}
+ }
+ return changed;
+}
+function refreshSequencePickers(sync=true){
+ const saved=new Set(presets.map(p=>'saved:'+p.name));let changed=false;
+ for(const step of sequence.steps)changed=cleanStepAssignments(step,saved)||changed;
+ renderSequenceLock();
+ if(stepPaneIndex>=0)renderStepPane();
+ if(changed&&sync){seqAssignmentRevision++;persistSequence();syncSequenceArrangement();if(seqSelected>=0)showSelectedStep();}
+}
+// This audition belongs to the open pane, not the arrangement or saved
+// group. No transport seek, deadline change, or shuffle draw is needed.
+function syncStepPaneAudition(){}
+function clearStepPaneAudition(){
+ if(stepPaneAuditionVoice===undefined)return;
+ stepPaneAuditionVoice=undefined;syncStepPaneAudition();renderNoteStatus();
+}
+function closeStepPane(){
+ if(stepPaneIndex<0)return;
+ clearStepPaneAudition();
+ seqPickers[stepPaneIndex]?.setAttribute('aria-expanded','false');
+ stepPaneIndex=-1;stepPaneChoice=null;stepPaneGroupChoice=null;managedLists.get('step-patch-list')?.clear();managedLists.get('step-random-group')?.clear();$('step-pane').hidden=true;
+}
+function openStepPane(i){
+ if(seqRowOperation||!sequence.steps[i])return;
+ if(stepPaneIndex===i){closeStepPane();return;}
+ closeStepPane();closeSequenceMenu();closeSavedPatchList();
+ selectSequenceStep(i,false,false,true);stepPaneIndex=i;
+ $('step-patch-search').value='';$('step-group-search').value='';
+ const step=sequence.steps[i],base=stepBaseAssignment(step),last=stepVoice(i);
+ stepPaneChoice=base==='random'?(step.playMode==='solo'?step.fixedPatch:last===null?'current':last??step.fixedPatch)??null:base;
+ stepPaneGroupChoice=step.randomGroup?.includes(stepPaneChoice)?stepPaneChoice:null;seqPickers[i]?.setAttribute('aria-expanded','true');
+ $('step-pane').hidden=false;renderStepPane();
+
+}
+function stepListbox(id,choices,selected,choose,disabled=false){
+ const managed=managedLists.get(id);if(managed)managed.render(choices,selected,choose,disabled);else renderListbox($(id),choices,selected,choose,disabled);
+}
+function stepBaseAssignment(step){
+ const base=specialStep(step.patch)&&step.patch!=='random'?(step.resumePatch??'current'):step.patch;
+ return specialStep(base)&&base!=='random'?'current':base;
+}
+function stepScopeVoice(i){
+ const step=sequence.steps[i];if(!step)return undefined;
+ if(!specialStep(step.patch))return stepVoice(i);
+ if(!step.resumePatch)return undefined;
+ const base=stepBaseAssignment(step);
+ if(base==='current')return null;
+ if(base==='random')return step.fixedPatch==='current'?null:step.fixedPatch?.startsWith('saved:')?step.fixedPatch:undefined;
+ return base;
+}
+function stepPlaybackMode(step){
+ if(step.patch==='mute'||step.playMode==='mute')return 'mute';
+ if(step.patch==='open')return 'open';
+ return step.playMode==='solo'?'solo':null;
+}
+function stepPaneEditVoice(){
+ const step=sequence.steps[stepPaneIndex];if(!step)return undefined;
+ const base=stepBaseAssignment(step);
+ // A fixed assignment belongs to the step, not the listbox's highlight.
+ if(base==='current')return null;
+ if(base?.startsWith('saved:')&&validFixedPatch(base))return base;
+ if(base==='random'){
+  const fixed=step.fixedPatch,choice=stepPaneChoice;
+  if(step.playMode==='solo'&&(fixed==='current'||fixed?.startsWith('saved:')&&validFixedPatch(fixed)))return fixed==='current'?null:fixed;
+  if(choice==='current'||choice?.startsWith('saved:')&&validFixedPatch(choice))return choice==='current'?null:choice;
+  const last=stepVoice(stepPaneIndex);
+  if(last===null||last?.startsWith('saved:')&&validFixedPatch(last))return last;
+  if(fixed==='current'||fixed?.startsWith('saved:')&&validFixedPatch(fixed))return fixed==='current'?null:fixed;
+ }
+ return undefined;
+}
+function editStepPanePatch(){
+ const i=stepPaneIndex,voice=stepPaneEditVoice();if(i<0||voice===undefined)return;
+ if(!ensureCapacityFor(patchForVoice(voice),sequence.steps[i]?.drafts))return;
+ const patch=stepPatchFor(i,voice);if(!patch)return;
+ // Finish all outgoing gestures and close the pane before installing the
+ // exact step sound. Navigation must not be able to restore an older patch.
+ stopEnvelopeGestures();switchPalette('matrix-palette');closeStepPane();
+ seqSelected=i;seqEditingVoice=voice;seqPreviewPending=false;seqRandomSeek=null;seqExplicitEdit=true;
+ stepPreviewIndex=i;matrixAllMode=false;newRandomMode=false;$('envelope-new-random').setAttribute('aria-pressed','false');
+ selectedPreset=presets.find(p=>'saved:'+p.name===voice)??null;
+ restorePreset(patch,false,false,false,!reverbUnlocked,false);
+ updateStepSelectionUI();showMatrixContext();renderNoteStatus();
+ // Loading the editor is independent of sequencer playback. If the
+ // standalone matrix is already sounding, audition this exact definition.
+ if(!seqRunning&&running){
+  send('matrix-start',{patch:currentPreset(patch.name),id:++sourceId,stepVolume:sequence.steps[i].volume??1,stepSoftClip:sequence.steps[i].softClip!==false});
+  transport();
+ }
+}
+function toggleStepPlaybackMode(mode){
+ const i=stepPaneIndex;if(!sequence.steps[i])return;
+ const off=editStepIndices(i).every(j=>stepPlaybackMode(sequence.steps[j])===mode);
+ editStepSettings(i,(st,j)=>{
+  const base=stepBaseAssignment(st);
+  if(off)return {patch:base,resumePatch:undefined,playMode:undefined};
+  if(mode==='mute'||mode==='open')return {patch:mode,resumePatch:base,playMode:undefined};
+  const fixed=st.fixedPatch??(j===i?stepPaneChoice:null)??(seqLastRandomNames.has(j)?'saved:'+seqLastRandomNames.get(j):'current');
+  return {patch:base,resumePatch:undefined,playMode:'solo',...(base==='random'?{fixedPatch:fixed==='current'||fixed?.startsWith('saved:')&&validFixedPatch(fixed)?fixed:'current'}:{})};
+ });
+ seqEditingVoice=undefined;showSelectedStep();renderStepPane();renderNoteStatus();
+}
+function renderStepPane(){
+ const step=sequence.steps[stepPaneIndex];if(!step){closeStepPane();return;}
+ const affected=editStepIndices(stepPaneIndex),selected=affected.map(i=>sequence.steps[i]);
+ const random=stepBaseAssignment(step)==='random',anyRandom=selected.some(s=>stepBaseAssignment(s)==='random'),allRandom=selected.every(s=>stepBaseAssignment(s)==='random');
+ const group=[...new Set(selected.flatMap(s=>s.randomGroup??[]))],locked=false;
+ if(!random||stepPaneAuditionVoice!==undefined&&stepPaneAuditionVoice!==null&&!validFixedPatch(stepPaneAuditionVoice))clearStepPaneAudition();
+ const scope=selectionScope(affected).replace(/^./,c=>c.toUpperCase());
+ $('step-pane-title').textContent=scope+' · '+stepPatchLabel(step.patch);
+ $('step-random-patch').disabled=locked;
+ $('step-random-patch').setAttribute('aria-pressed',anyRandom!==allRandom?'mixed':String(random));
+ const mixedPitch=selected.some(s=>!!s.randomPitch!==!!step.randomPitch);
+ $('step-random-pitch').setAttribute('aria-pressed',mixedPitch?'mixed':String(!!step.randomPitch));
+ const gain=step.volume??config.sequenceStepVolume.default;
+ if(Number($('step-volume').value)!==gain)$('step-volume').value=gain;
+ $('step-volume-value').textContent=selected.some(s=>(s.volume??1)!==gain)?'Mixed · '+pct(gain):pct(gain);
+ const mixedClip=selected.some(s=>(s.softClip!==false)!==(step.softClip!==false));
+ $('step-soft-clip').textContent=mixedClip?'Clip: MIXED':step.softClip!==false?'Clip: ON':'Clip: OFF';
+ $('step-soft-clip').setAttribute('aria-pressed',mixedClip?'mixed':String(step.softClip!==false));
+ $('step-all').setAttribute('aria-pressed',String(stepScope==='all'));
+ $('step-same').setAttribute('aria-pressed',String(stepScope==='same'));
+ $('step-same').disabled=stepScopeVoice(stepPaneIndex)===undefined;
+ for(const key of ['mute','solo','open']){
+  const count=selected.filter(s=>stepPlaybackMode(s)===key).length;
+  $('step-'+key).setAttribute('aria-pressed',count===selected.length?'true':count?'mixed':'false');
+ }
+ $('step-edit-patch').disabled=stepPaneEditVoice()===undefined;
+ if(!anyRandom&&!$('step-random-group-panel').hidden)managedLists.get('step-random-group')?.clear();
+ $('step-random-group-panel').hidden=!anyRandom;
+ const choices=patchChoices('step-patch-search',null,[['current','Current patch']]);
+ if(!validFixedPatch(stepPaneChoice))stepPaneChoice=null;
+ stepListbox('step-patch-list',choices,stepPaneChoice,value=>{
+  stepPaneChoice=value;assignStepPatch(stepPaneIndex,value,true);
+  if(stepPaneIndex>=0)renderStepPane();
+ },value=>locked&&(!random||specialStep(value)));
+ if(anyRandom){
+  if(!group.includes(stepPaneGroupChoice))stepPaneGroupChoice=null;
+  stepListbox('step-random-group',patchChoices('step-group-search',group),stepPaneGroupChoice,value=>{stepPaneGroupChoice=value;renderStepPane();});
+  $('step-group-description').textContent=(group.length?group.length+' saved '+(group.length===1?'patch':'patches'):'Empty · all saved patches')+(stepPaneAuditionVoice!==undefined?' · Audition: '+voiceName(stepPaneAuditionVoice):'');
+ }
+ $('step-group-add').disabled=locked||!anyRandom||!stepPaneChoice?.startsWith('saved:')||!((sequence.locked?[stepPaneIndex]:affected).some(index=>!(sequence.steps[index].randomGroup??[]).includes(stepPaneChoice)));
+ $('step-group-remove').disabled=locked||!anyRandom||!stepPaneGroupChoice;
+}
+function editStepSettings(i,changes,gesture=null){
+ const step=sequence.steps[i];if(!step)return false;
+ const ids=editStepIndices(i);
+ const fields=typeof changes==='function'?changes(step,i):changes;
+ const assignment=Object.keys(fields).some(k=>['patch','fixedPatch','randomGroup','playMode','resumePatch'].includes(k));
+ const lock=false;
+ const targets=ids;
+ const updates=targets.map(index=>{
+  const original=sequence.steps[index],edit=typeof changes==='function'?changes(original,index):changes;
+  const next={...original,...cloneDefined(edit)};
+  for(const key of Object.keys(edit))if(edit[key]===undefined)delete next[key];
+  return {index,original,next};
+ });
+ const changed=updates.some(({original,next})=>JSON.stringify(original)!==JSON.stringify(next));
+ const lockedMismatch=lock&&sequence.steps.some((st,j)=>j!==0&&['patch','fixedPatch','randomGroup'].some(k=>JSON.stringify(st[k])!==JSON.stringify(updates[0].next[k])));
+ if(!changed&&!lockedMismatch)return false;
+ finishSliderEdit();
+ if(gesture===null||sequenceGesture!==gesture){
+  if(lock||targets.length>1)beginSequenceChange();
+  else {pushSequenceUndo({stepEdit:{i,field:'settings',value:clone(step)}});renderSequenceHistory();}
+ }
+ sequenceGesture=gesture;
+ for(const {index,next,original} of updates){
+  sequence.steps[index]=next;
+  if(original.patch!==next.patch){seqRandomVoices.delete(index);seqLastRandomNames.delete(index);}
+ }
+ if(lock){
+  const oldAssignments=sequence.steps.map(s=>s.patch);
+  if(copyLockedAssignment())for(let j=0;j<sequence.steps.length;j++)if(sequence.steps[j].patch!==oldAssignments[j]){seqRandomVoices.delete(j);seqLastRandomNames.delete(j);}
+ }
+ if(assignment)seqAssignmentRevision++;
+ updateSequence(gesture!==null,assignment?'arrangement':'pitch');
+ if(lock)renderSequenceLock();else for(const index of targets)renderSequenceStepAssignment(index);
+ return true;
+}
+function cloneDefined(obj){return Object.fromEntries(Object.entries(obj).map(([key,value])=>[key,value===undefined?undefined:clone(value)]));}
+function toggleStepRandom(){
+ const i=stepPaneIndex,step=sequence.steps[i];if(!step||sequence.locked&&i!==0)return;
+ const random=editStepIndices(i).every(j=>stepBaseAssignment(sequence.steps[j])==='random');
+ if(random)clearStepPaneAudition();
+ let fixed=stepBaseAssignment(step)==='random'?(validFixedPatch(step.fixedPatch)?step.fixedPatch:'current'):stepBaseAssignment(step);
+ if(specialStep(fixed))fixed='current';
+ editStepSettings(i,other=>{
+  const base=stepBaseAssignment(other);let fallback=base==='random'?other.fixedPatch??'current':base;
+  if(specialStep(fallback))fallback='current';
+  const assignment=random?fallback:'random';
+  return { ...(other.patch==='mute'||other.patch==='open'?{resumePatch:assignment}:{patch:assignment}),fixedPatch:random?undefined:fallback };
+ });
+ stepPaneChoice=fixed;
+ if(seqSelected===i||sequence.locked&&seqSelected>=0){seqEditingVoice=undefined;showSelectedStep();}
+ renderNoteStatus();renderStepPane();
+}
+function editStepGroup(add){
+ const i=stepPaneIndex,step=sequence.steps[i];if(!step||!editStepIndices(i).some(j=>stepBaseAssignment(sequence.steps[j])==='random')||sequence.locked&&i!==0)return;
+ const group=[...new Set(editStepIndices(i).flatMap(j=>sequence.steps[j].randomGroup??[]))],choice=add?stepPaneChoice:stepPaneGroupChoice;
+ if(add&&(!choice?.startsWith('saved:')||!validFixedPatch(choice)||!(sequence.locked?[i]:editStepIndices(i)).some(index=>!(sequence.steps[index].randomGroup??[]).includes(choice))))return;
+ if(!add&&!group.includes(choice))return;
+ editStepSettings(i,other=>{
+  const group=other.randomGroup??[];
+  const next=add?[...new Set([...group,choice])]:group.filter(x=>x!==choice);
+  return {randomGroup:next.length?next:undefined};
+ });
+ stepPaneGroupChoice=add?choice:null;renderStepPane();
+}
+function setupPopups(){
+ const options=[
+  ['global-menu',()=>{$('global-menu').hidden=true;$('global-menu-toggle').setAttribute('aria-expanded','false');},()=>[$('global-menu-toggle')]],
+  ['matrix-add-menu',()=>setAddMenu(false),()=>[$('matrix-add-toggle')]],
+  ['matrix-more',()=>setMatrixMore(false),()=>[$('matrix-more-toggle')]],
+  ['saved-patch-pane',closeSavedPatchList,()=>[$('saved-patches')]],
+  ['sequence-more',closeSequenceMenu,()=>[$('sequence-more-toggle'),$('import-conflict-dialog')]],
+  ['step-pane',closeStepPane,()=>seqPickers],
+  ...['instrument-settings','duplicate-dialog','shortcut-dialog','import-conflict-dialog'].map(id=>[id,() => $(id).close?.('cancel'),()=>[],true])
+ ];
+ for(const [id,close,triggers,modal] of options){
+  const resize=['step-pane','saved-patch-pane','sequence-more'].includes(id);
+  bindPopupPanel($(id),{handle:$(id+'-grip'),close,triggers,modal,resizeTop:resize?$(id+'-resize-top'):null,resizeBottom:resize?$(id+'-resize-bottom'):null,minHeight:id==='step-pane'?360:210});
+ }
+}
+function setupStepPane(){
+ $('saved-patches').addEventListener('click',toggleSavedPatchList);
+ $('saved-patch-close').addEventListener('click',closeSavedPatchList);
+ document.addEventListener?.('keydown',e=>{if(e.key==='Escape'&&!$('saved-patch-pane').hidden){closeSavedPatchList();$('saved-patches').focus?.();}});
+ $('step-pane-close').addEventListener('click',closeStepPane);
+ $('step-pane-title').addEventListener('click',closeStepPane);
+ $('step-random-patch').addEventListener('click',toggleStepRandom);
+ for(const [id,scope] of [['step-all','all'],['step-same','same']])$(id).addEventListener('click',()=>{finishSliderEdit();stepScope=stepScope===scope?'selected':scope;renderStepPane();});
+ for(const key of ['mute','solo','open'])$('step-'+key).addEventListener('click',()=>toggleStepPlaybackMode(key));
+ $('step-edit-patch').addEventListener('click',editStepPanePatch);
+ $('step-random-pitch').addEventListener('click',()=>{
+  const i=stepPaneIndex,step=sequence.steps[i];if(step){editStepSettings(i,{randomPitch:editStepIndices(i).every(j=>sequence.steps[j].randomPitch)?undefined:true});renderStepPane();}
+ });
+ $('step-soft-clip').addEventListener('click',()=>{
+  const i=stepPaneIndex;if(!sequence.steps[i])return;
+  const enabled=!editStepIndices(i).every(j=>sequence.steps[j].softClip!==false);
+  editStepSettings(i,{softClip:enabled?undefined:false});renderStepPane();
+  if(editStepIndices(i).includes(stepPreviewIndex)&&(!seqRunning||seqPaused))send('step-preview-clip',{enabled});
+ });
+ $('step-group-add').addEventListener('click',()=>editStepGroup(true));
+ $('step-group-remove').addEventListener('click',()=>editStepGroup(false));
+ const slider=$('step-volume');setRange(slider,config.sequenceStepVolume,config.sequenceStepVolume.default);
+ slider.addEventListener('input',e=>{
+  const i=stepPaneIndex;if(!sequence.steps[i])return;
+  const gain=Number(e.target.value);
+  editStepSettings(i,{volume:gain===1?undefined:gain},'step-volume:'+i);
+  $('step-volume-value').textContent=pct(gain);
+  if(editStepIndices(i).includes(stepPreviewIndex)&&(!seqRunning||seqPaused))send('step-preview-volume',{value:gain});
+ });
+ wireSequenceGesture(slider,'step-volume');
+ for(const [id,search,render,kind] of [
+  ['step-patch-list','step-patch-search',renderStepPane,'patches'],['step-random-group','step-group-search',renderStepPane,'patches'],
+  ['saved-patch-list','saved-patch-search',renderSavedPatchList,'patches'],['saved-sequence-list','saved-sequence-search',renderSavedSequences,'sequences']
+ ]){
+  const isPatch=kind==='patches';
+  managedLists.set(id,bindLibraryList($(id),$(search),$(id+'-actions'),{
+   availableKeys:()=>isPatch?presets.map(p=>'saved:'+p.name):savedSequences.map(x=>x.name),
+   render,delete:keys=>isPatch?deletePresets(keys):deleteSavedSequences(keys),
+   duplicate:keys=>duplicateLibraryItems(keys,isPatch),
+   exportSelected:keys=>isPatch?exportPresets(true,keys):exportSequences(true,keys),
+   exportAll:()=>isPatch?exportPresets(true):exportSequences(true),
+   exportCurrent:id==='saved-patch-list'?()=>exportPresets(false):id==='saved-sequence-list'?()=>exportSequences(false):undefined,
+   import:()=>$(isPatch?'patch-file':'sequence-file').click(),
+   hasItems:()=>isPatch?presets.length>0:savedSequences.length>0
+  }));
+ }
+ $('saved-sequence-close').addEventListener('click',closeSequenceMenu);
+ document.addEventListener?.('keydown',e=>{if(e.key==='Escape'&&stepPaneIndex>=0){const button=seqPickers[stepPaneIndex];closeStepPane();button?.focus?.();}});
+}
+// Step transfers use full cloned records, plus an old-index → new-index
+// map. The worklet's existing layout-update path preserves beat deadlines.
+function editStepPitch(i,pitch){
+ if(!selectedStepIndices().includes(i))selectSequenceStep(i,false);
+ const ids=editStepIndices(i);
+ const gesture='pitch:'+i;
+ if(ids.length>1){if(sequenceGesture!==gesture){beginSequenceChange();sequenceGesture=gesture;}}
+ else beginSequenceChange(gesture);
+ for(const index of ids){sequence.steps[index].pitch=pitch;showStepPitch(index,pitch);}
+ if(seqRunning)logSync('pitch-edit',{steps:ids.map(index=>index+1),pitch,revision:seqAssignmentRevision});
+ updateSequence(true,'pitch');renderNoteStatus();
+}
+function selectTransferredSteps(first,count){
+ if(!count||!sequence.steps[first]){clearStepSelection();$('sequence-scroll').focus?.();return;}
+ selectSequenceStep(first,false);
+ if(count>1){seqAnchor=first;seqMulti=null;seqRange=[first,Math.min(sequence.steps.length-1,first+count-1)];updateStepSelectionUI();showMatrixContext();renderNoteStatus();}
+ seqSelectButtons[first]?.focus?.({preventScroll:true});
+}
+function applyStepTransfer(mode,target,indices=[],clipboard=[],rowTransfer=false){
+ if(seqStarting||!sequence)return false;
+ const total=sequence.steps.length,original=sequence.steps.map((step,index)=>({step,index}));
+ const source=indices.filter(index=>original[index]).sort((a,b)=>a-b);
+ const included=source.map(index=>original[index]);
+ const clips=clipboard.length?clipboard:included.map(x=>x.step);
+ if(mode==='cut'&&!included.length||mode!=='cut'&&!clips.length)return false;
+ target=Math.max(0,Math.min(total,target));
+ let entries,first,count;
+ if(mode==='move'||mode==='cut'){
+  const chosen=new Set(source),base=original.filter(x=>!chosen.has(x.index));
+  first=base.filter(x=>x.index<target).length;
+  if(mode==='move'){entries=[...base.slice(0,first),...included,...base.slice(first)];count=included.length;}
+  else{entries=base;first=Math.min(source[0],base.length-1);count=base.length?1:0;}
+  if(mode==='move'&&entries.every((entry,i)=>entry.index===i))return false;
+ }else{
+  const copied=clips.map((step,j)=>({step:copyStep(step),index:mode==='overwrite'&&target+j<total?target+j:null}));
+  first=target;count=copied.length;
+  entries=[...original.slice(0,target),...copied,...original.slice(mode==='overwrite'?target+count:target)];
+ }
+ const indexMap=Array(total).fill(-1),inverse=Array(entries.length).fill(-1);
+ entries.forEach((entry,i)=>{if(entry.index!==null){indexMap[entry.index]=i;inverse[i]=entry.index;}});
+ finishSequenceChange();beginSequenceChange();
+ Object.assign(sequenceHistory.at(-1),{indexMap:inverse,keepRows:true});
+ if(rowTransfer){
+  // The checkboxes control looping. Move those checks with their rows,
+  // and undo restores the previous checks as part of the same operation.
+  sequenceHistory.at(-1).checkedRows=[...selectedRows];
+  const nextRows=new Set();
+  for(const start of selectedRows){
+   const mapped=indexMap[start];if(mapped>=0)nextRows.add(Math.floor(mapped/sequenceRowSize)*sequenceRowSize);
+  }
+  selectedRows.clear();for(const row of nextRows)selectedRows.add(row);
+ }
+ closeStepPane();
+ if(mode==='overwrite')for(let i=first;i<first+count;i++){seqRandomVoices.delete(i);seqLastRandomNames.delete(i);}
+ replaceSequenceSteps(entries.map(entry=>entry.step),indexMap,true);
+ selectTransferredSteps(first,count);finishSequenceChange();return true;
+}
+function clearStepPreview(){
+ if(!stepPastePreview)return;
+ for(const [card,cls] of stepPastePreview)card.classList.remove(cls);
+ stepPastePreview=null;
+}
+function paintStepPreview(mode,target,count,edge,rowEdge){
+ clearStepPreview();stepPastePreview=[];
+ const mark=(card,cls)=>{if(card){card.classList.add(cls);stepPastePreview.push([card,cls]);}};
+ if(mode==='overwrite'){
+  for(let i=target;i<Math.min(target+count,seqCards.length);i++)mark(seqCards[i],'step-overwrite-target');
+ }else if(rowEdge){
+  mark(seqRowElements[rowEdge.row],rowEdge.after?'row-insert-after':'row-insert-before');
+ }else if(edge!==undefined){
+  const card=seqCards[edge.card];mark(card,edge.after?'step-insert-after':'step-insert-before');
+ }else if(seqCards[target])mark(seqCards[target],'step-insert-before');
+ else if(seqCards.length)mark(seqCards.at(-1),'step-insert-after');
+ else mark($('sequence-steps'),'step-insert-empty');
+}
+let stepModifiers={ctrl:false,shift:false},stepPointer=null,suppressDragClick=-1;
+function refreshStepPreview(){
+ if(stepDrag?.target!==undefined){paintStepPreview(stepDrag.mode,stepDrag.target,stepDrag.indices.length,stepDrag.edge,stepDrag.rowEdge);return;}
+ const ids=clipboardTargets();
+ if(stepClipboard.length&&stepModifiers.ctrl&&(ids.length||!sequence?.steps.length))paintStepPreview(stepModifiers.shift?'insert':'overwrite',ids[0]??0,stepClipboard.length);
+ else clearStepPreview();
+}
+function stepDropMode(e){return e.ctrlKey||e.metaKey?(e.shiftKey?'insert':'overwrite'):'move';}
+function wholeRowSelected(start,selected){
+ const end=Math.min(start+sequenceRowSize,sequence.steps.length);
+ return end>start&&Array.from({length:end-start},(_,j)=>start+j).every(i=>selected.has(i));
+}
+function dragSelection(i){
+ const start=Math.floor(i/sequenceRowSize)*sequenceRowSize;
+ const selected=selectedStepIndices(),selection=new Set(selected);
+ if(rowIsSelected(i))return {indices:sequenceLoopIndices(),rowTransfer:true};
+ const fullRows=selected.length>0&&selected.every(index=>wholeRowSelected(Math.floor(index/sequenceRowSize)*sequenceRowSize,selection));
+ if(fullRows&&wholeRowSelected(start,selection))return {indices:selected,rowTransfer:true};
+ if(!selection.has(i))selectSequenceStep(i,false);
+ return {indices:selectedStepIndices(),rowTransfer:false};
+}
+function stepDragTarget(e,i,card){
+ const mode=stepDropMode(e);
+ if(stepDrag.rowTransfer){
+  const rowStart=Math.floor(i/sequenceRowSize)*sequenceRowSize;
+  const rowEnd=Math.min(sequence.steps.length,rowStart+sequenceRowSize);
+  const bounds=seqRowElements[Math.floor(i/sequenceRowSize)]?.getBoundingClientRect?.();
+  const after=mode!=='overwrite'&&Number.isFinite(e.clientY)&&bounds?.height>0&&e.clientY>=bounds.top+bounds.height/2;
+  const target=after?rowEnd:rowStart;
+  return {mode,target,edge:{card:after?rowEnd-1:rowStart,after},rowEdge:{row:Math.floor(i/sequenceRowSize),after}};
+ }
+ const bounds=card.getBoundingClientRect(),after=mode!=='overwrite'&&e.clientX>=bounds.left+bounds.width/2;
+ return {mode,target:i+Number(after),edge:{card:i,after}};
+}
+// Own the desktop pointer gesture as well as accepting native HTML drops.
+// One transfer path serves both, so dragging never seeks or edits a pitch.
+function pointerDragTarget(e){
+ const hit=document.elementFromPoint?.(e.clientX,e.clientY),card=hit?.closest?.('.seq-step');
+ let index=seqCards.indexOf(card);
+ if(index<0&&stepDrag?.rowTransfer){
+  const row=hit?.closest?.('.sequence-row'),r=seqRowElements.indexOf(row);
+  if(r>=0)index=r*sequenceRowSize;
+ }
+ return index>=0?stepDragTarget(e,index,seqCards[index]):null;
+}
+// One animation loop only while a drag is near a scroll edge.
+let dragScrollFrame=null,dragScrollPoint=null,dragScrollTime=null;
+function dragScrollSpeed(y,top,bottom){
+ const edge=Math.min(72,(bottom-top)/3);
+ if(edge<=0||y<top-edge||y>bottom+edge)return 0;
+ const depth=y<top+edge?-(top+edge-y)/edge:y>bottom-edge?(y-bottom+edge)/edge:0;
+ return Math.sign(depth)*140*Math.min(1,Math.abs(depth))**2;
+}
+function stopDragScroll(){
+ if(dragScrollFrame!==null)globalThis.cancelAnimationFrame?.(dragScrollFrame);
+ dragScrollFrame=null;dragScrollPoint=null;dragScrollTime=null;
+}
+function dragScrollVelocity(point){
+ const v=$('sequence-scroll').getBoundingClientRect?.();
+ return v&&point.clientX>=v.left&&point.clientX<=v.right?dragScrollSpeed(point.clientY,v.top,v.bottom):0;
+}
+function dragScrollTick(time){
+ dragScrollFrame=null;
+ if(!stepDrag||!dragScrollPoint){stopDragScroll();return;}
+ const speed=dragScrollVelocity(dragScrollPoint);
+ if(!speed){stopDragScroll();return;}
+ const view=$('sequence-scroll'),dt=dragScrollTime===null?0:Math.min(32,time-dragScrollTime);
+ dragScrollTime=time;dragScrollCarry+=speed*dt/1000;
+ const pixels=Math.trunc(dragScrollCarry);
+ if(pixels){view.scrollTop+=pixels;dragScrollCarry-=pixels;updatePointerDrag(dragScrollPoint);}
+ dragScrollFrame=requestAnimationFrame(dragScrollTick);
+}
+let dragScrollCarry=0;
+function trackDragScroll(e){
+ dragScrollPoint={clientX:e.clientX,clientY:e.clientY,ctrlKey:e.ctrlKey,metaKey:e.metaKey,shiftKey:e.shiftKey};
+ if(!dragScrollVelocity(dragScrollPoint)){stopDragScroll();return;}
+ if(dragScrollFrame===null&&typeof requestAnimationFrame==='function'){dragScrollCarry=0;dragScrollFrame=requestAnimationFrame(dragScrollTick);}
+}
+function updatePointerDrag(e){
+ const target=pointerDragTarget(e);
+ if(target){stepDrag={...stepDrag,...target};refreshStepPreview();}
+ else{stepDrag.target=undefined;clearStepPreview();}
+}
+function cancelPointerDrag(){
+ if(!stepPointer)return;
+ const {heading,id}=stepPointer;stepPointer=null;stepDrag=null;stopDragScroll();clearStepPreview();
+ if(heading.hasPointerCapture?.(id))heading.releasePointerCapture(id);
+}
+function wireStepDrag(card,heading,i){
+ heading.addEventListener('pointerdown',e=>{
+  if(e.pointerType!=='mouse'||e.button!==0||seqRowOperation||seqStarting||!heading.setPointerCapture)return;
+  cancelPointerDrag();
+  stepPointer={heading,id:e.pointerId,index:i,x:e.clientX,y:e.clientY,active:false};
+  heading.setPointerCapture(e.pointerId);
+  // Keep the pointer stream rather than handing it to native browser DnD.
+  e.preventDefault();heading.focus?.({preventScroll:true});
+ });
+ heading.addEventListener('pointermove',e=>{
+  const p=stepPointer;if(!p||p.heading!==heading||e.pointerId!==p.id)return;
+  if(!p.active){
+   if(Math.hypot(e.clientX-p.x,e.clientY-p.y)<6)return;
+   const {indices,rowTransfer}=dragSelection(i);if(!indices.length){cancelPointerDrag();return;}
+   p.active=true;stepDrag={indices,rowTransfer,mode:stepDropMode(e)};
+  }
+  e.preventDefault();
+  trackDragScroll(e);
+  updatePointerDrag(e);
+ });
+ heading.addEventListener('pointerup',e=>{
+  const p=stepPointer;if(!p||p.heading!==heading||e.pointerId!==p.id)return;
+  if(!p.active){cancelPointerDrag();return;}
+  const target=pointerDragTarget(e),{indices,rowTransfer}=stepDrag;
+  cancelPointerDrag();
+  suppressDragClick=i;setTimeout(()=>{if(suppressDragClick===i)suppressDragClick=-1;},0);
+  if(target)applyStepTransfer(target.mode,target.target,indices,[],rowTransfer);
+ });
+ heading.addEventListener('pointercancel',cancelPointerDrag);
+ heading.addEventListener('lostpointercapture',cancelPointerDrag);
+
+ heading.addEventListener('dragstart',e=>{
+  if(stepPointer||seqRowOperation||seqStarting){e.preventDefault();return;}
+  const {indices,rowTransfer}=dragSelection(i);
+  if(!indices.length){e.preventDefault();return;}
+  stepDrag={indices,rowTransfer,mode:stepDropMode(e)};
+  if(e.dataTransfer){e.dataTransfer.effectAllowed='copyMove';e.dataTransfer.setData('text/plain','synth-steps:'+indices.join(','));}
+ });
+ card.addEventListener('dragover',e=>{
+  if(!stepDrag)return;
+  e.preventDefault();trackDragScroll(e);
+  const target=stepDragTarget(e,i,card);
+  stepDrag={...stepDrag,...target};
+  const {mode}=target;
+  if(e.dataTransfer)e.dataTransfer.dropEffect=mode==='move'?'move':'copy';
+  refreshStepPreview();
+ });
+ card.addEventListener('dragleave',e=>{if(stepDrag&& !card.contains?.(e.relatedTarget)){stepDrag.target=undefined;clearStepPreview();}});
+ card.addEventListener('drop',e=>{
+  if(!stepDrag)return;
+  e.preventDefault();e.stopPropagation();
+  const {mode,target}=stepDragTarget(e,i,card);
+  const {indices,rowTransfer}=stepDrag;stepDrag=null;stopDragScroll();clearStepPreview();
+  applyStepTransfer(mode,target,indices,[],rowTransfer);
+ });
+ heading.addEventListener('dragend',()=>{stepDrag=null;stopDragScroll();clearStepPreview();});
+}
+function textEditingTarget(el){
+ return !!el&&(el.isContentEditable||el.tagName==='TEXTAREA'||el.tagName==='SELECT'||el.tagName==='INPUT'&&!['range','checkbox','button','radio'].includes(el.type));
+}
+function undoLatest(){
+ finishSliderEdit();finishSequenceChange();
+ const patchOrder=history.at(-1)?.undoOrder??(history.length?0:-1),seqOrder=sequenceHistory.at(-1)?.undoOrder??(sequenceHistory.length?0:-1);
+ if(patchOrder>seqOrder||seqOrder<0&&history.length)backPatch();
+ else if(sequenceHistory.length)undoSequence();
+}
+function clipboardTargets(){
+ const ids=selectedStepIndices();return ids.length?ids:selectedRows.size?sequenceLoopIndices():[];
+}
+function copySteps(cut=false){
+ const ids=clipboardTargets();if(!ids.length||seqStarting)return false;
+ stepClipboard=ids.map(i=>clone(sequence.steps[i]));
+ if(cut)applyStepTransfer('cut',ids[0],ids);
+ refreshStepPreview();renderDrawerClipboard();return true;
+}
+function pasteSteps(insert=false){
+ const ids=clipboardTargets();
+ if(!stepClipboard.length||!sequence||(!ids.length&&sequence.steps.length)||seqStarting)return false;
+ const target=ids[0]??0,action=insert?'Insert':'Paste over';
+ if(!approve(action+' '+stepClipboard.length+' step(s) at step '+(target+1)+'?'))return false;
+ const done=applyStepTransfer(insert?'insert':'overwrite',target,[],stepClipboard);
+ refreshStepPreview();renderDrawerClipboard();return done;
+}
+function setupStepKeyboard(){
+ const modifiers=e=>{stepModifiers={ctrl:!!(e.ctrlKey||e.metaKey),shift:!!e.shiftKey};if(!textEditingTarget(e.target))refreshStepPreview();else clearStepPreview();};
+ document.addEventListener?.('keydown',e=>{
+  if(e.defaultPrevented||$('shortcut-dialog').open)return;
+  if(e.key==='Escape'&&pinDrag){pinDragSuppressed=pinDrag.moved;clearPinDrag();e.preventDefault();return;}
+  if(e.key==='Escape'&&stepDrag){cancelPointerDrag();stepDrag=null;stopDragScroll();clearStepPreview();e.preventDefault();return;}
+  modifiers(e);
+  if(textEditingTarget(e.target)||!(e.ctrlKey||e.metaKey)||e.altKey)return;
+  const key=e.key.toLowerCase(),ids=selectedStepIndices();
+  const matrix=activePalette==='matrix-palette'&&!seqSelectButtons.includes(e.target);
+  if(matrix&&(key==='c'||key==='v')){
+   e.preventDefault();if(key==='c')copyPinSettings();else if(!matrixAllMode)pastePinSettings();return;
+  }
+  if(key==='a'&&ids.length){
+   e.preventDefault();seqAnchor=0;seqMulti=null;seqRange=[0,sequence.steps.length-1];updateStepSelectionUI();showMatrixContext();renderNoteStatus();
+   if(stepPaneIndex>=0){syncStepPaneAudition();renderStepPane();}
+   return;
+  }
+  if(key==='z'&&!e.shiftKey){e.preventDefault();undoLatest();refreshStepPreview();return;}
+  if((key==='c'||key==='x')&&clipboardTargets().length){e.preventDefault();copySteps(key==='x');}
+  else if(key==='v'&&stepClipboard.length&&(clipboardTargets().length||!sequence.steps.length)){e.preventDefault();pasteSteps(e.shiftKey);}
+ });
+ document.addEventListener?.('keyup',modifiers);
+ document.addEventListener?.('focusin',e=>{if(textEditingTarget(e.target))clearStepPreview();});
+ globalThis.window?.addEventListener?.('blur',()=>{stepModifiers={ctrl:false,shift:false};clearPinDrag();cancelPointerDrag();stopDragScroll();stepDrag=null;clearStepPreview();});
+}
+function renderDrawerClipboard(){
+ const matrix=activePalette==='matrix-palette';
+ const heading=$('global-edit-heading');if(heading)heading.textContent=matrix?'Edit pins':'Edit sequence';
+ if(matrix){
+  const keys=pinSelectionKeys(),canCopy=keys.length===1&&!matrixAllMode&&!!takePinSettings(keys[0]),canPaste=!!pinClipboard&&keys.length>0&&!matrixAllMode&&!seqPreviewPending;
+  $('global-cut').hidden=true;$('global-insert').hidden=true;
+  $('global-copy').hidden=false;$('global-copy').disabled=!canCopy;
+  $('global-paste').hidden=!pinClipboard;$('global-paste').disabled=!canPaste;
+  $('global-clear-clipboard').hidden=!pinClipboard;
+  $('global-undo').disabled=!history.length&&!sequenceHistory.length;return;
+ }
+ const has=stepClipboard.length>0,ids=clipboardTargets(),target=ids.length>0||!sequence?.steps.length;
+ for(const id of ['global-cut','global-copy']){$(id).hidden=has;$(id).disabled=!ids.length;}
+ for(const id of ['global-paste','global-insert','global-clear-clipboard'])$(id).hidden=!has;
+ $('global-paste').disabled=$('global-insert').disabled=!target;
+ $('global-undo').disabled=!history.length&&!sequenceHistory.length;
+}
+function setupGlobalMenu(){
+ const menu=$('global-menu'),button=$('global-menu-toggle'),dark=$('global-dark-mode'),shortcuts=$('shortcut-dialog');
+ const themeKey='patch-matrix-theme-v1';
+ const setTheme=light=>{
+  document.documentElement?.setAttribute('data-theme',light?'light':'dark');
+  dark.setAttribute('aria-pressed',String(!light));dark.textContent='Dark Mode: '+(light?'OFF':'ON');
+  try{localStorage.setItem(themeKey,light?'light':'dark');}catch{}
+ };
+ let light=false;try{light=localStorage.getItem(themeKey)==='light';}catch{}setTheme(light);
+ const close=()=>{menu.hidden=true;button.setAttribute('aria-expanded','false');};
+ button.addEventListener('click',()=>{menu.hidden=!menu.hidden;if(!menu.hidden)renderDrawerClipboard();button.setAttribute('aria-expanded',String(!menu.hidden));});
+ dark.addEventListener('click',()=>{light=!light;setTheme(light);});
+ for(const [id,target,panel] of [['global-matrix','matrix-palette'],['global-output','output-palette'],['global-sequencer','sequencer-panel']]){
+  $(id).addEventListener('click',()=>{close();switchPalette(target);if(panel)openMatrixPanel(panel);});
+ }
+ for(const [id,action] of [['global-cut',()=>copySteps(true)],['global-copy',()=>activePalette==='matrix-palette'?copyPinSettings():copySteps()],['global-paste',()=>activePalette==='matrix-palette'?!matrixAllMode&&pastePinSettings():pasteSteps()],['global-insert',()=>pasteSteps(true)],['global-undo',undoLatest]]){
+  $(id).addEventListener('click',()=>{close();action();});
+ }
+ $('global-clear-clipboard').addEventListener('click',()=>{if(activePalette==='matrix-palette')pinClipboard=null;else stepClipboard=[];refreshStepPreview();renderDrawerClipboard();});
+ $('import-modulation-demo-sequence').addEventListener('click',async()=>{
+  close();
+  if(seqRunning||running||tailing||busy||seqStarting){error('Stop audio before importing the demo sequence.');return;}
+  try{if(await importBundle(modulationDemoSequenceBundle(),'sequences',{demoOnly:true}))switchPalette('sequencer-panel');}
+  catch(e){error('Could not import demo sequence: '+e.message);}
+ });
+ $('global-shortcuts').addEventListener('click',()=>{close();shortcuts.showModal?.();});
+ document.addEventListener?.('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){close();button.focus?.();e.preventDefault();}});
+}
+function selectedStepIndices(){
+ if(seqSelected<0||!sequence?.steps[seqSelected])return [];
+ if(seqMulti)return seqMulti.filter(i=>sequence.steps[i]);
+ if(seqRange&&seqSelected>=seqRange[0]&&seqSelected<=seqRange[1])return Array.from({length:Math.min(sequence.steps.length-1,seqRange[1])-seqRange[0]+1},(_,j)=>seqRange[0]+j);
+ return [seqSelected];
+}
+function setStepIndices(ids){
+ seqMulti=null;seqRange=null;
+ if(ids.length>1){
+  if(ids.at(-1)-ids[0]+1===ids.length)seqRange=[ids[0],ids.at(-1)];
+  else seqMulti=ids;
+ }
+}
+function selectionScope(ids){
+ return ids.length===1?'step '+(ids[0]+1):ids.at(-1)-ids[0]+1===ids.length?'steps '+(ids[0]+1)+'–'+(ids.at(-1)+1):ids.length+' steps';
+}
+function editStepIndices(i){
+ if(stepScope==='all')return sequence.steps.map((_,j)=>j);
+ if(stepScope==='same'){
+  const voice=i===seqSelected&&seqEditingVoice!==undefined?seqEditingVoice:stepScopeVoice(i);
+  if(voice!==undefined)return sequence.steps.flatMap((_,j)=>stepScopeVoice(j)===voice?[j]:[]);
+ }
+ const selected=selectedStepIndices();return selected.includes(i)?selected:[i];
+}
+function stepSelectionLabel(){
+ return selectionScope(selectedStepIndices());
+}
+function updateStepSelectionUI(){
+ const selection=new Set(selectedStepIndices());
+ for(let i=0;i<seqCards.length;i++){
+  const selected=selection.has(i);
+  seqCards[i].classList.toggle('selected',selected);
+  seqSelectButtons[i].setAttribute('aria-pressed',String(selected));
+ }
+ for(let r=0;r<seqRowElements.length;r++)seqRowElements[r].classList.toggle('row-range-selected',wholeRowSelected(r*sequenceRowSize,selection));
+ refreshStepPreview();
+}
+function setActiveStep(i){
+ if(seqActive===i)return;
+ if(seqActive>=0){seqCards[seqActive]?.classList.toggle('active',false);seqSelectButtons[seqActive]?.removeAttribute('aria-current');}
+ seqActive=i;
+ if(i>=0){
+  seqCards[i]?.classList.toggle('active',true);seqSelectButtons[i]?.setAttribute('aria-current','step');
+  // Paint the highlight and its row position together, without a frame lag.
+  if(seqFollow&&Math.floor(i/sequenceRowSize)!==seqFollowRow)centerSequenceRow();
+ }
+}
+// Only on the presented row change (or layout resize), not at every beat.
+// Padding permits the first and last rows to center just like middle rows.
+function scheduleSequenceFollow(force=false){
+ if(!seqFollow||stepDrag||typeof requestAnimationFrame!=='function')return;
+ const row=seqActive<0?seqFollowRow:Math.floor(seqActive/sequenceRowSize);
+ if(!force&&(row<0||row===seqFollowRow))return;
+ if(seqFollowFrame!==null)return;
+ seqFollowFrame=requestAnimationFrame(()=>{
+  seqFollowFrame=null;if(!seqFollow)return;
+  centerSequenceRow();
+ });
+}
+function centerSequenceRow(){
+ if(stepDrag)return;
+ const view=$('sequence-scroll'),rows=$('sequence-steps').children;
+ if(!view?.style||!rows.length||!view.clientHeight)return;
+ const first=rows[0],last=rows[rows.length-1];
+ const rowIndex=seqActive>=0?Math.floor(seqActive/sequenceRowSize):Math.max(0,seqFollowRow);
+ const row=rows[Math.min(rowIndex,rows.length-1)];
+ const topPadding=Math.max(0,(view.clientHeight-first.offsetHeight)/2)+'px';
+ const bottomPadding=Math.max(0,(view.clientHeight-last.offsetHeight)/2)+'px';
+ if(view.style.paddingTop!==topPadding)view.style.paddingTop=topPadding;
+ if(view.style.paddingBottom!==bottomPadding)view.style.paddingBottom=bottomPadding;
+ const v=view.getBoundingClientRect(),r=row.getBoundingClientRect();
+ const delta=(r.top+r.bottom-v.top-v.bottom)/2;
+ if(Math.abs(delta)>.75)view.scrollTop+=delta;
+ seqFollowRow=rowIndex;
+}
+function renderSequenceView(){
+ const panel=$('sequencer-panel');panel.classList.toggle('row-edit',seqRowMode);
+ $('sequence-row-mode').setAttribute('aria-pressed',String(seqRowMode));
+ $('sequence-row-mode').textContent=seqRowMode?'Zoom in':'Zoom out';
+ $('sequence-row-mode').title=seqRowMode?'Zoom in on sequencer steps':'Zoom out to see more rows';
+ $('sequence-follow').setAttribute('aria-pressed',String(seqFollow));
+ renderSequenceMenu();
+ const view=$('sequence-scroll');view.classList.toggle('following',seqFollow);
+ if(!seqFollow&&view.style){view.style.paddingTop='';view.style.paddingBottom='';seqFollowRow=-1;}
+ renderRowActions();scheduleSequenceFollow(true);
+}
+function renderSequenceMenu(){
+ const wasHidden=$('sequence-more').hidden;
+ $('sequence-more-toggle').setAttribute('aria-expanded',String(seqMore));
+ $('sequence-more').hidden=!seqMore;
+ if(seqMore&&wasHidden){$('saved-sequence-search').value='';renderSavedSequences();}
+}
+function closeSequenceMenu(){
+ if(!seqMore)return;
+ seqMore=false;managedLists.get('saved-sequence-list')?.clear();renderSequenceMenu();
+}
+const paletteIds=['matrix-palette','output-palette','sequencer-panel'];
+function syncMatrixControls(){
+ matrixEnvelopesOpen=true;matrixTunersOpen=true;matrixControlsClosed=false;
+ const picked=selectedSource!==null||selectedPin!==null||selectedMaster,all=allEnvelopeScope();
+ const visible=!seqPreviewPending;
+ $('matrix-palette').classList.toggle('envelopes-open',visible);
+ const hide=(id,value)=>{const el=$(id);if(el.hidden!==value)el.hidden=value;};
+ const pinControls=!!pinGainScope(),freqControls=!selectedMaster||all;
+ hide('frequency-editor',!freqControls);hide('pin-editor',!pinControls);
+ $('pin-volume').disabled=!pinControls;
+ hide('matrix-tuners',!visible||!pinControls&&!freqControls);hide('matrix-envelope-drawer',!visible);hide('matrix-control-frame',!visible);
+ $('matrix-control-frame').classList.toggle('matrix-tuners-single',pinControls!==freqControls);
+ const pinId=$('selected-pin-id'),label=!all?selectedPinLabel():'';
+ if(pinId.textContent!==label)pinId.textContent=label;pinId.title=label;hide('selected-pin-id',!label);
+ $('matrix-control-title').textContent=all?'All envelopes':selectedMaster?'Master envelope':selectedPin!==null?(extraSelectedPins.size?'Selected pin envelopes':'Pin envelopes'):'Source envelope';
+ $('matrix-deselect').textContent=all?'All: ON':'All: OFF';$('matrix-deselect').setAttribute('aria-pressed',String(all));$('matrix-deselect').disabled=!picked;
+}
+function setMatrixEnvelopes(_open){syncMatrixControls();renderEnvelopeUI();}
+function openMatrixPanel(panel){if(panel==='grid')deselectMatrix();else {syncMatrixControls();updatePinReadout();updateFrequencyUI();renderEnvelopeUI();}}
+function toggleMatrixAll(){
+ stopEnvelopeGestures();
+ if(!(selectedPin!==null||selectedSource!==null||selectedMaster))return;
+ matrixAllMode=!matrixAllMode;updatePinReadout();updateFrequencyUI(false);renderEnvelopeUI();
+}
+function closeMatrixControls(){deselectMatrix();}
+function deselectMatrix(){
+ stopEnvelopeGestures();newRandomMode=false;$('envelope-new-random').setAttribute('aria-pressed','false');matrixAllMode=false;
+ extraSelectedPins.clear();selectedPin=null;selectedSource=null;selectedMaster=false;updatePins();updateFrequencyUI();
+}
+function setMatrixMore(open){
+ if(open)setAddMenu(false);
+ matrixMoreOpen=!!open;if(!open)closeSavedPatchList();
+ $('matrix-more').hidden=!matrixMoreOpen;
+ $('matrix-more-toggle').setAttribute('aria-expanded',String(matrixMoreOpen));
+}
+function switchPalette(id){
+ if(!paletteIds.includes(id))return;
+ if(activePalette!==id){
+  stopEnvelopeGestures();finishSequenceChange();
+  closeStepPane();closeSavedPatchList();closeSequenceMenu();setMatrixMore(false);setAddMenu(false);
+  clearPinDrag();cancelPointerDrag();stopDragScroll();stepDrag=null;clearStepPreview();
+  // Keep every control, its state and scroll position alive; only visibility changes.
+  activePalette=id;
+ }
+ for(let i=0;i<paletteIds.length;i++){
+  const current=paletteIds[i]===id;
+  $(paletteIds[i]).hidden=!current;
+  $(['global-matrix','global-output','global-sequencer'][i]).setAttribute('aria-current',current?'page':'false');
+ }
+ $('instrument').setAttribute('data-palette',id);
+ if(id==='matrix-palette'){syncMatrixControls();if(matrixEnvelopesOpen)renderEnvelopeUI();}
+ if(id==='output-palette')renderAudioDiagnostics();
+ renderSequenceView();
+ if(id==='sequencer-panel'){syncSequenceRowSize();scheduleSequenceFollow(true);}
+}
+function advancePalette(direction){
+ const index=paletteIds.indexOf(activePalette);
+ switchPalette(paletteIds[Math.max(0,Math.min(paletteIds.length-1,index+direction))]);
+}
+function setupPaletteScreens(){
+ $('matrix-deselect').addEventListener('click',toggleMatrixAll);
+ $('matrix-more-toggle').addEventListener('click',()=>{closeSavedPatchList();setMatrixMore(!matrixMoreOpen);});
+ document.addEventListener?.('keydown',e=>{
+  if(e.defaultPrevented||$('shortcut-dialog').open)return;
+  if(e.key==='Escape'&&pinDrag)return;
+  if(e.key==='Escape'){
+   if(matrixMoreOpen){setMatrixMore(false);$('matrix-more-toggle').focus?.();}
+   else if(activePalette==='matrix-palette'&&!$('matrix-control-frame').hidden&&!textEditingTarget(e.target)&&!$('saved-patch-pane').contains?.(e.target)){
+    if(matrixAllMode||!(selectedPin!==null||selectedSource!==null||selectedMaster))closeMatrixControls();else toggleMatrixAll();
+   }
+  }
+  if(e.altKey&&!e.ctrlKey&&!e.metaKey&&!textEditingTarget(e.target)){
+   if(e.key==='ArrowRight'||e.key==='ArrowDown'){e.preventDefault();advancePalette(1);}
+   if(e.key==='ArrowLeft'||e.key==='ArrowUp'){e.preventDefault();advancePalette(-1);}
+  }
+ });
+ $('matrix-more').addEventListener('click',e=>{if(['export','reset'].includes(e.target.id))setMatrixMore(false);});
+ setMatrixEnvelopes(false);setMatrixMore(false);switchPalette(activePalette);
+}
+function setupSequenceView(){
+ try{seqFollow=localStorage.getItem(sequenceViewKey)==='follow';}catch{}
+ $('sequence-follow').addEventListener('click',()=>{
+  seqFollow=!seqFollow;
+  try{localStorage.setItem(sequenceViewKey,seqFollow?'follow':'manual')}catch{}
+  renderSequenceView();
+ });
+ setupGlobalMenu();setupStepKeyboard();setupPaletteScreens();setupPopups();
+ $('sequence-more-toggle').addEventListener('click',()=>{if(seqMore){closeSequenceMenu();return;}closeStepPane();closeSavedPatchList();seqMore=true;renderSequenceMenu();});
+ document.addEventListener?.('keydown',e=>{
+  if(e.key==='Escape'&&seqMore&&!$('import-conflict-dialog').open){closeSequenceMenu();$('sequence-more-toggle').focus?.();}
+ });
+ $('sequence-more').addEventListener('click',e=>{
+  if(['sequence-add-row','sequence-clear','sequence-stop','sync-log','save-sequence'].includes(e.target.id))closeSequenceMenu();
+ });
+
+ $('sequence-scroll').addEventListener('dragover',e=>{if(stepDrag){e.preventDefault();trackDragScroll(e);}});
+ $('sequence-scroll').addEventListener('scroll',()=>{if(seqFollow&&seqRunning&&!seqPaused)scheduleSequenceFollow(true);});
+ $('sequence-row-mode').addEventListener('click',()=>{
+  seqRowMode=!seqRowMode;renderSequenceView();
+ });
+ $('sequence-copy').addEventListener('click',()=>armRowTransfer('copy'));
+ $('sequence-move').addEventListener('click',()=>armRowTransfer('move'));
+ $('sequence-target-end').addEventListener('click',()=>transferSequenceRows(sequence.steps.length));
+ $('sequence-target-cancel').addEventListener('click',()=>{seqRowOperation=null;renderRowActions();});
+ $('sequence-stop').addEventListener('click',()=>{if(seqRunning&&running)stopAll();else stopSequence();});
+ if(typeof ResizeObserver==='function'){
+  seqResizeObserver?.disconnect();seqResizeObserver=new ResizeObserver(()=>{syncSequenceRowSize();scheduleSequenceFollow(true);});
+  seqResizeObserver.observe($('sequence-scroll'));
+ }
+ renderSequenceView();
+}
+
+function showMatrixContext(){
+ const note=$('matrix-context');if(!note)return;
+ note.textContent=seqSelected>=0
+  ?'Editing '+stepSelectionLabel()+' · '+(seqPreviewPending?(sequence.steps[seqSelected].patch==='mute'?'Mute — silent':sequence.steps[seqSelected].patch==='open'?'Open — continues previous note':'Random patch — waiting for this step to play'):voiceName(seqEditingVoice))
+  :seqRunning?'Matrix paused · Select a step to inspect or edit its patch.':'';
+ note.hidden=!note.textContent;
+ $('matrix-frequencies').hidden=seqPreviewPending;
+ $('matrix-scroll').hidden=seqPreviewPending;syncMatrixControls();
+ for(const id of ['random','reset','random-envelopes'])$(id).disabled=seqPreviewPending;updateSaveButton();
+ updateOutputAvailability();renderInstrumentCommands();
+}
+function clearStepSelection(render=true){
+ seqExplicitEdit=false;
+ if(seqSelected<0&&!seqPreviewPending){seqMulti=null;seqRange=null;seqAnchor=-1;return;}
+ stepScope='selected';seqSelected=-1;selectedPreset=presets.find(p=>p.name===workingPresetName)??null;seqMulti=null;seqRange=null;seqAnchor=-1;seqEditingVoice=undefined;seqPreviewPending=false;seqRandomSeek=null;stepPreviewIndex=-1;
+ if(!seqRunning){send('step-preview-volume',{value:1});send('step-preview-clip',{enabled:true});}
+ updateStepSelectionUI();showMatrixContext();renderNoteStatus();
+ if(render){if(!seqRunning&&seqWorkingPatch)restorePreset(seqWorkingPatch,false,running,false);else{updatePinReadout();renderEnvelopeUI();updateFrequencyUI();}}
+}
+function patchForVoice(voice){
+ if(voice===null)return seqWorkingPatch??currentPreset('Current patch');
+ return sequence?.voiceDrafts?.[voice]??seqVoiceDrafts.get(voice)??presets.find(p=>'saved:'+p.name===voice);
+}
+function stepPatchFor(i,voice){
+ return fitPatch(sequence?.steps[i]?.drafts?.[voice??'current']??patchForVoice(voice));
+}
+function stepVoice(i){
+ const assignment=sequence.steps[i]?.patch;
+ if(assignment==='random'){
+  const step=sequence.steps[i];if(step.playMode==='solo'&&step.fixedPatch&&!specialStep(step.fixedPatch))return step.fixedPatch==='current'?null:step.fixedPatch;
+  const last=seqLastRandomNames.get(i);
+  if(last!==undefined){const voice=last==='Current patch'?null:'saved:'+last;if(patchForVoice(voice))return voice;}
+  return seqRandomVoices.get(i);
+ }
+ return specialStep(assignment)?undefined:assignment==='current'?null:assignment;
+}
+function showSelectedStep(){
+ if(seqSelected<0)return;
+ renderSelectedStepStatus();
+ const voice=sequence.steps[seqSelected].patch==='random'&&seqEditingVoice!==undefined&&!seqPreviewPending?seqEditingVoice:stepVoice(seqSelected);
+ const patch=voice===undefined?null:stepPatchFor(seqSelected,voice);
+ seqEditingVoice=voice;seqPreviewPending=!patch;
+ if(!patch){selectedPreset=null;selectedMaster=false;extraSelectedPins.clear();selectedPin=null;selectedSource=null;updatePinReadout();renderEnvelopeUI();updateFrequencyUI();showMatrixContext();return;}
+ const freqs=patch.frequency;
+ selectedPreset=presets.find(p=>'saved:'+p.name===voice)??null;
+ restorePreset({...patch,frequency:freqs},false,!seqRunning&&running,false,!reverbUnlocked,true);
+ showMatrixContext();
+}
+function seekSequenceStep(i,preview=false,previewVoice=undefined){
+ if(!seqRunning||selectedRows.size&&!rowIsSelected(i))return;
+ const token=++seqSeekToken;
+ if(sequence.steps[i]?.patch==='random'&&previewVoice===undefined){
+  seqRandomSeek={index:i,token};
+  seqRandomVoices.delete(i);seqEditingVoice=undefined;seqPreviewPending=true;showSelectedStep();
+ }else seqRandomSeek=null;
+ logSync('step-seek',{step:i+1,preview,paused:seqPaused,token});
+ send('sequence-seek',{id:seqId,index:i,preview,token,previewVoice});
+}
+function positionPausedStep(i){
+ if(!seqRunning||!seqPaused||!sequence.steps[i])return;
+ // Selecting an out-of-loop step intentionally releases the row loop so
+ // this step can actually become the next rendered note.
+ if(selectedRows.size&&!rowIsSelected(i)){selectedRows.clear();renderRowActions();syncSequenceLoop();}
+ const token=++seqSeekToken;
+ logSync('paused-position',{step:i+1,token});
+ send('sequence-seek',{id:seqId,index:i,preview:false,token});
+ setActiveStep(i);renderNoteStatus();
+}
+function selectSequenceStep(i,toggle=true,extend=false,keepRange=false,positionPaused=false,multi=false){
+ if(!sequence?.steps[i])return;
+ if(!seqRunning&&!ensureCapacityFor(sequence,seqWorkingPatch,patchForVoice(stepVoice(i))))return;
+ finishSliderEdit();
+ const selected=selectedStepIndices();
+ if(multi){
+  const next=new Set(selected);
+  if(next.has(i)){
+   next.delete(i);if(!next.size){clearStepSelection();return;}
+   if(i===seqSelected)i=[...next].at(-1);else i=seqSelected;
+   positionPaused=false;
+  }else next.add(i);
+  setStepIndices([...next].sort((a,b)=>a-b));seqAnchor=i;
+ }else if(extend&&seqSelected>=0){
+  if(seqAnchor<0||!selected.includes(seqAnchor))seqAnchor=seqSelected;
+  seqMulti=null;seqRange=[Math.min(seqAnchor,i),Math.max(seqAnchor,i)];
+ }else if(!(keepRange&&selected.includes(i))){
+  if(seqSelected===i&&toggle&&selected.length===1){if(positionPaused&&seqPaused)positionPausedStep(i);clearStepSelection();return;}
+  seqMulti=null;seqRange=null;seqAnchor=i;
+ }
+ if(!seqRunning&&seqSelected<0&&!seqWorkingPatch){seqWorkingPatch=sequence.currentPatch??currentPreset('Current patch');sequence.currentPatch=seqWorkingPatch;}
+ seqExplicitEdit=false;
+ if(seqSelected!==i)stepScope='selected';seqSelected=i;seqEditingVoice=undefined;seqPreviewPending=false;seqRandomSeek=null;updateStepSelectionUI();showSelectedStep();
+ // Active playback is never disturbed by an editor selection. Paused
+ // positioning is explicit and the worklet owns the next beat deadline.
+ if(positionPaused&&seqPaused)positionPausedStep(i);
+}
+function ensureEditingStep(){
+ if(!seqRunning)return !seqPreviewPending;
+ if(seqSelected<0&&seqActive>=0)selectSequenceStep(seqActive,false);
+ return seqSelected>=0&&!seqPreviewPending;
+}
+function applyPatchDelta(base,before,after){
+ const result=normalizePreset(base);
+ const changed=(a,b)=>JSON.stringify(a)!==JSON.stringify(b);
+ const envDelta=(target,a,b)=>({...target,...Object.fromEntries(Object.entries(b).filter(([k,v])=>changed(a?.[k],v)))});
+ for(const field of ['volume','wet','decay'])if(changed(before[field],after[field]))result[field]=after[field];
+ for(let i=0;i<result.frequency.length;i++){
+  if(changed(before.frequency[i],after.frequency[i]))result.frequency[i]=after.frequency[i];
+  result.sourceEnvs[i]=envDelta(result.sourceEnvs[i],before.sourceEnvs[i],after.sourceEnvs[i]);
+ }
+ result.masterEnv=envDelta(result.masterEnv,before.masterEnv,after.masterEnv);
+ const key=p=>pinKey(p.source,p.row),old=new Map(before.pins.map(p=>[key(p),p])),next=new Map(after.pins.map(p=>[key(p),p])),routes=new Map(result.pins.map(p=>[key(p),p]));
+ const memories=new Map(result.envelopes.map(e=>[e.key,e.ampEnv]));
+ for(const [k] of old)if(!next.has(k))routes.delete(k);
+ for(const [k,p] of next){
+  const a=old.get(k),target=routes.get(k);
+  if(!a){routes.set(k,clone(p));memories.set(k,clone(p.ampEnv));}
+  else if(target){
+   const ampEnv=envDelta(target.ampEnv,a.ampEnv,p.ampEnv);
+   routes.set(k,{...target,gain:changed(a.gain,p.gain)?p.gain:target.gain,ampEnv});memories.set(k,ampEnv);
+  }
+ }
+ result.pins=[...routes.values()];result.envelopes=[...memories].map(([key,ampEnv])=>({key,ampEnv}));return result;
+}
+function rememberStepPatch(index,voice,edited,retrigger=false){
+ const step=sequence.steps[index];if(!step||!edited)return;
+ stepDraftId(step);step.drafts={...step.drafts,[voice??'current']:edited};
+ if(seqRunning)send('sequence-step-patch',{id:seqId,index,voice,patch:wireSequencePatch(edited),retrigger});
+ if(seqActive===index&&seqLiveNote?.voice===voice)seqLiveNote={...seqLiveNote,patch:edited,frequency:edited.frequency};
+ deferSequenceSave();
+}
+function rememberRangePatch(voice,patch,retrigger=false,transform=null){
+ if(seqSelected<0){rememberVoicePatch(voice,patch,retrigger);return;}
+ const before=stepPatchFor(seqSelected,voice);
+ for(const index of editStepIndices(seqSelected)){
+  const other=index===seqSelected?voice:stepVoice(index);
+  if(other===undefined)continue;
+  const base=stepPatchFor(index,other);if(!base)continue;
+  let edited=index===seqSelected?patch:transform?transform(base):before?applyPatchDelta(base,normalizePreset(before),normalizePreset(patch)):null;
+  if(!edited)continue;
+  if(reverbUnlocked)edited={...edited,volume:base.volume,wet:base.wet,decay:base.decay};
+  rememberStepPatch(index,other,edited,retrigger);
+ }
+ deferSequenceSave();
+}
+function rememberVoicePatch(voice,patch,retrigger=false){
+ if(voice===undefined||!sequence)return;
+ const previous=patchForVoice(voice);if(reverbUnlocked&&previous)patch={...patch,volume:previous.volume,wet:previous.wet,decay:previous.decay};
+ if(voice===null){seqWorkingPatch=patch;sequence.currentPatch=patch;}
+ else{seqVoiceDrafts.set(voice,patch);sequence.voiceDrafts[voice]=patch;}
+ seqVoiceFreqs.set(voice,patch.frequency);
+ seqPlaybackPatches.set(voice,patch);
+ if(seqLiveNote?.voice===voice)seqLiveNote={...seqLiveNote,patch,frequency:patch.frequency};
+ if(seqRunning){const wire=wireSequencePatch(patch);logSync('voice-edit',{step:seqSelected>=0?seqSelected+1:null,voice,patchId:wire.sequenceSnapshotId,retrigger});send('sequence-voice-patch',{id:seqId,voice,patch:wire,retrigger});}
+ deferSequenceSave();
+}
+function replaceWorkingPatch(){
+ const patch=currentPreset('Current patch');
+ seqWorkingPatch=patch;sequence.currentPatch=patch;
+ seqVoiceFreqs.delete(null);seqPlaybackPatches.set(null,patch);
+ if(seqLiveNote?.voice===null)seqLiveNote={...seqLiveNote,patch,frequency:patch.frequency};
+ send('sequence-set-current-patch',{patch:wireSequencePatch(patch)});
+ showMatrixContext();
+}
+function updateLiveInspection(){
+ if(!liveInspection())return;
+ if(activePalette!=='matrix-palette')return;
+ if(selectedPin!==null){updatePinReadout();if(matrixEnvelopesOpen)envelopeDisplay('amp',true);}
+ else if(selectedMaster&&matrixEnvelopesOpen)envelopeDisplay('amp',true);
+ if(selectedSource!==null){updateFrequencyUI(false);if(matrixEnvelopesOpen)envelopeDisplay('freq',true);}
+ if(matrixEnvelopesOpen&&!allEnvelopeScope())renderScopedEnabled();
+}
+function editPinGain(value){
+ const scope=pinGainScope();
+ if(!scope)return;
+ if(scope==='all'){
+  const transform=base=>({...base,pins:base.pins.map(p=>({...p,gain:value}))});
+  if(seqRunning&&seqSelected<0){
+   const voice=seqLiveNote?.voice??null,patch=stepPatchFor(seqActive,voice);if(patch&&seqActive>=0)rememberStepPatch(seqActive,voice,transform(patch));
+   for(const key of pins.keys())pins.set(key,value);
+  }else{for(const key of pins.keys())pins.set(key,value);sendPatch(false,transform);}
+  updatePinReadout();$('pin-value').textContent=Math.round(value*100);return;
+ }
+ const keys=new Set(connectedSelectedPins());if(!keys.size)return;
+ const transform=base=>({...base,pins:base.pins.map(p=>keys.has(pinKey(p.source,p.row))?{...p,gain:value}:p)});
+ if(liveInspection()){
+  const voice=seqLiveNote.voice,patch=transform(seqLiveNote.patch);
+  if(seqActive>=0)rememberStepPatch(seqActive,voice,patch);updatePinReadout();return;
+ }
+ for(const key of keys)pins.set(key,value);
+ updatePins();sendPatch(false,transform);
+}
+function editOutputField(field,value){
+ if(seqPreviewPending&&!reverbUnlocked)return;
+ if(field==='volume'){volume=value;$('output-value').textContent=pct(value);}
+ else if(field==='wet'){wet=value;$('wet-value').textContent=pct(value);}
+ else{decay=value;$('tail-value').textContent=fmt(value)+' s';}
+ if(!reverbUnlocked&&(seqRunning||seqSelected>=0)){
+  const voice=seqSelected>=0?seqEditingVoice:seqLiveNote?.voice??null;
+  const patch=seqSelected>=0?currentPreset(voiceName(voice)):stepPatchFor(seqActive,voice);
+  if(patch){const edited={...patch,[field]:value};if(seqSelected>=0)rememberRangePatch(voice,edited,false,base=>({...base,[field]:value}));else if(seqActive>=0)rememberStepPatch(seqActive,voice,edited);}
+  if(seqRunning)return;
+ }
+ send(field,{value});
+}
+function showStepPitch(i,pitch){
+ const text=pitchText(pitch);if(Number(seqPitches[i].value)!==pitch)seqPitches[i].value=pitch;
+ if(seqReadouts[i].textContent!==text){seqReadouts[i].textContent=text;seqPitches[i].setAttribute('aria-valuetext',text);}
+}
+function renderSequenceTransport(){
+ if(!sequence)return;
+ const b=$('sequence-play');b.disabled=busy||seqStarting||!sequence.steps.length;
+ const playing=seqRunning&&!seqPaused;
+ b.textContent=playing?'Ⅱ Pause':'▶ Play';
+ b.setAttribute('aria-label',playing?'Pause sequence':seqPaused?'Resume sequence':'Play sequence');
+ b.classList.toggle('running',playing);
+ $('sequence-stop').disabled=!seqRunning||seqStarting;
+ if(seqPaused)$('sequence-status').textContent='Paused · step '+Math.max(1,seqActive+1);
+ if(seqAwaitingResume)$('sequence-status').textContent='Resuming…';
+ if(!seqRunning){
+  $('sequence-status').textContent=seqStarting?'Starting…':running&&seqAuditionName?'Stopped · Audition: '+seqAuditionName:'Stopped';
+  setActiveStep(-1);
+ }
+ renderSelectedStepStatus();
+}
+function updateSequence(deferSave=false,kind="transport",indexMap=null){
+ if(kind==="arrangement"||kind==="pitch")syncSequenceArrangement(kind!=="pitch");
+ else if(kind==="master")send('sequence-master-pitch',{value:sequence.masterPitch});
+ else syncSequenceConfig(indexMap);
+ if(deferSave||seqRunning)deferSequenceSave();else persistSequence();
+}
+function assignStepPatch(i,requested,fromPane=false){
+ const step=sequence.steps[i];if(!step)return;
+ if(requested!=='random'&&!specialStep(requested)&&!ensureCapacityFor(patchForVoice(requested==='current'?null:requested),step.drafts))return;
+ if(requested!=='random'&&!validFixedPatch(requested))return;
+ if(fromPane&&step.patch==='random'&&!specialStep(requested)){
+  editStepSettings(i,other=>other.patch==='random'?{fixedPatch:requested}:{patch:requested,fixedPatch:undefined});
+ }else{
+  editStepSettings(i,{patch:requested,resumePatch:undefined,fixedPatch:requested==='random'?(step.patch==='random'?step.fixedPatch:step.patch):undefined,...(step.patch==='mute'||step.patch==='open'?{playMode:undefined}:{})});
+ }
+ if(specialStep(requested)){
+  if(stepPaneIndex===i)clearStepPaneAudition();
+  if(seqSelected>=0&&(i===seqSelected||sequence.locked)){seqRandomSeek=null;seqEditingVoice=undefined;showSelectedStep();}
+  renderNoteStatus();return;
+ }
+ if(requested==='random'){selectSequenceStep(i,false,false,true);return;}
+ return auditionStepPatch(i,requested,fromPane);
+}
+function auditionStepPatch(i,requested,fromPane=false){
+ seqExplicitEdit=false;
+ // Selecting an already assigned patch must always trigger it, and a
+ // selected entry in a random group's full list previews that exact voice.
+ const voice=requested==='current'?null:requested;
+ if(!ensureCapacityFor(patchForVoice(voice),sequence.steps[i]?.drafts))return;
+ const patch=stepPatchFor(i,voice);if(!patch)return;
+ finishSliderEdit();
+ if(!seqRunning&&seqSelected<0&&!seqWorkingPatch)seqWorkingPatch=sequence.currentPatch??currentPreset('Current patch');
+ if(!selectedStepIndices().includes(i)){seqMulti=null;seqRange=null;seqAnchor=i;}
+ seqSelected=i;seqEditingVoice=voice;seqPreviewPending=false;seqRandomSeek=null;
+ if(sequence.steps[i].patch==='random')for(const j of editStepIndices(i))if(sequence.steps[j].patch==='random')seqRandomVoices.set(j,voice);
+ selectedPreset=presets.find(p=>'saved:'+p.name===voice)??null;
+ restorePreset(patch,false,false,false,!reverbUnlocked,true);
+ updateStepSelectionUI();showMatrixContext();renderNoteStatus();
+ stepPreviewIndex=i;seqAuditionName=voiceName(voice);
+
+ if(seqRunning){
+  // A patch choice is never a seek (fixed, random, or paused). It is
+  // heard at the next natural occurrence of the step. A paused audition
+  // may sound immediately, but cannot alter the held transport cursor.
+  if(seqPaused){
+   if(ctx?.state!=='running')ctx?.resume().catch(()=>{});
+   send('sequence-paused-audition',{id:seqId,index:i,voice,patch:wireSequencePatch(normalizePreset(patch))});
+  }
+  return;
+ }
+ // Start/resume inside the list button's real click gesture. An already
+ // running matrix uses the same atomic DSP start command, not just a
+ // preset restore (which may leave an exhausted envelope or paused gate).
+ if(!running)return startPlayback('matrix',sequence.steps[i].volume??1);
+ if(ctx?.state!=='running')ctx?.resume().catch(()=>{});
+ send('matrix-start',{patch:currentPreset(patch.name),id:++sourceId,stepVolume:sequence.steps[i].volume??1,stepSoftClip:sequence.steps[i].softClip!==false});
+ transport();
+}
+
+function validatedDrafts(drafts){
+ const out={};if(drafts&&typeof drafts==='object')for(const [voice,p] of Object.entries(drafts))if(voice.startsWith('saved:')&&validPreset(p))out[voice]=normalizeNative(p);
+ return out;
+}
+// Sequence performance contains only transport controls and reverb.
+function sequencePerformanceSnapshot(){
+ return {tempo:sequence.tempo,masterPitch:sequence.masterPitch,mode:sequence.mode,playMode:sequence.playMode,reverbUnlocked,wet,decay};
+}
+function normalizeSequencePerformance(raw){
+ const out=readPerformanceData(raw);
+ for(const [k,c] of [['tempo',config.sequenceTempo],['masterPitch',config.sequenceMasterPitch],['wet',config.reverbMix],['decay',config.reverbTail]])if(Number.isFinite(out[k]))out[k]=configuredValue(out[k],c);
+ if(out.mode!==undefined&&!seqModes.includes(out.mode))out.mode='forward';
+ return out;
+}
+function applySequencePerformance(raw){
+ const p=normalizeSequencePerformance(raw);
+ if(p.reverbUnlocked!==undefined){reverbUnlocked=p.reverbUnlocked;send('reverb-unlock',{value:reverbUnlocked});}
+ if(p.wet!==undefined){wet=p.wet;send('wet',{value:wet});}
+ if(p.decay!==undefined){decay=p.decay;send('decay',{value:decay});}
+ renderOutput();persistState();
+}
+function sequenceArrangement(){
+ return {performanceData:sequencePerformanceSnapshot(),steps:clone(sequence.steps)};
+}
+function beginSequenceChange(id=null){
+ finishSliderEdit();
+ if(id!==null&&sequenceGesture===id)return;
+ sequenceGesture=id;
+ const match=typeof id==='string'&&/^(pitch|assignment):(\d+)$/.exec(id);
+ if(match){const i=Number(match[2]),field=match[1]==='pitch'?'pitch':'patch';pushSequenceUndo({stepEdit:{i,field,value:sequence.steps[i][field]}});}
+ else if(id==='tempo'||id==='masterPitch')pushSequenceUndo({fieldEdit:{field:id,value:sequence[id]}});
+ else pushSequenceUndo({arrangement:sequenceArrangement()});
+ renderSequenceHistory();
+}
+function finishSequenceChange(){sequenceGesture=null;if(seqRunning)deferSequenceSave();else persistSequence();}
+function wireSequenceGesture(el,id){
+
+ for(const event of ['change','pointerup','pointercancel','blur'])el.addEventListener(event,finishSequenceChange);
+}
+function sequenceSnapshot(){
+ const arrangement=sequenceArrangement();
+ return {...arrangement,voiceDrafts:clone(sequence.voiceDrafts),currentPatch:clone(seqWorkingPatch??currentPreset('Current patch'))};
+}
+function renderSavedSequences(){
+ const picker=$('saved-sequences');
+ if(!savedSequences.some(x=>x.name===picker.value))picker.value='';
+ $('saved-sequence-heading').textContent='Saved sequences ('+savedSequences.length+') · newest first';
+ if(!seqMore)return;
+ const sorted=newestFirst(savedSequences,item=>item.createdAt);
+ const choices=literalFilter(sorted,item=>item.name,String($('saved-sequence-search').value??'')).map(item=>[item.name,item.name]);
+ stepListbox('saved-sequence-list',choices,picker.value||null,name=>loadSavedSequence(name));
+}
+function deleteSavedSequences(keys){
+ const names=savedSequences.filter(x=>keys.includes(x.name)).map(x=>x.name);
+ if(!names.length||!approve('Delete '+names.length+' saved '+(names.length===1?'sequence':'sequences')+'?\n\n'+names.join('\n')+'\n\nThe current editor and playback will not change.'))return false;
+ finishSliderEdit();sequenceGesture=null;pushSequenceUndo({saved:clone(savedSequences)});
+ savedSequences=savedSequences.filter(x=>!keys.includes(x.name));persistSavedSequences();renderSequenceHistory();return true;
+}
+function persistSavedSequences(){
+ try{storage.write(savedSequencesKey,savedSequences.map(item=>({...item,sequence:encodeSequenceRecord(item.sequence)})));storage.syncUndo('sequence',sequenceHistory)}catch{error('Could not save sequences to browser storage.')}
+ renderSavedSequences();
+}
+function renderSequenceHistory(){
+ const btn=$('sequence-undo');btn.disabled=sequenceHistory.length===0;
+ btn.title='Undo sequencer change ('+sequenceHistory.length+')';
+}
+function saveSequence(){
+ finishSliderEdit();sequenceGesture=null;
+ const snapshot=sequenceSnapshot(),sig=JSON.stringify(snapshot);
+ const existing=savedSequences.find(x=>JSON.stringify(x.sequence)===sig);
+ if(existing){$('saved-sequences').value=existing.name;renderSavedSequences();return;}
+ pushSequenceUndo({saved:clone(savedSequences)});
+ const name=generateLibraryName([...presets,...savedSequences]);
+ savedSequences.push({name,createdAt:Date.now(),sequence:snapshot});$('saved-sequences').value=name;persistSavedSequences();renderSequenceHistory();
+}
+function normalizeSequenceSteps(steps,saved=new Set(presets.map(p=>'saved:'+p.name))){
+ return steps.map(step=>{
+  const next={pitch:Number.isFinite(step?.pitch)?configuredValue(step.pitch,config.sequencePitch):config.sequencePitch.default,patch:patchAssignment(step?.patch)?step.patch:'current'};
+  if(validFixedPatch(step?.fixedPatch,saved))next.fixedPatch=step.fixedPatch;
+  if(Array.isArray(step?.randomGroup)&&step.randomGroup.length){next.randomGroup=[...new Set(step.randomGroup)];}
+  if(step?.randomPitch===true)next.randomPitch=true;
+  if(['solo','mute'].includes(step?.playMode))next.playMode=step.playMode;
+  if(validFixedPatch(step?.resumePatch,saved)||step?.resumePatch==='random')next.resumePatch=step.resumePatch;
+  if(typeof step?.draftId==='string')next.draftId=step.draftId;
+  if(step?.drafts&&typeof step.drafts==='object'){
+   const drafts=Object.fromEntries(Object.entries(step.drafts).filter(([v,p])=>(v==='current'||saved.has(v))&&validPreset(p)).map(([v,p])=>[v,normalizeNative(p)]));
+   if(Object.keys(drafts).length)next.drafts=drafts;
+  }
+  if(step?.softClip===false)next.softClip=false;
+  if(Number.isFinite(step?.volume)&&step.volume!==1)next.volume=configuredValue(step.volume,config.sequenceStepVolume);
+  cleanStepAssignments(next,saved);return next;
+ });
+}
+function renderRowActions(){
+ const count=sequence.steps.length;
+ $('sequence-step-count').textContent=count+' '+(count===1?'step':'steps')+(selectedRows.size?' · '+selectedRows.size+' selected':'');
+ $('sequence-row-actions').classList.toggle('has-selection',selectedRows.size>0);
+ $('sequencer-panel').classList.toggle('empty-sequence',count===0);
+ $('sequencer-panel').classList.toggle('row-targeting',!!seqRowOperation);
+ for(let i=0;i<seqRowElements.length;i++){
+  const selected=selectedRows.has(i*sequenceRowSize);
+  if(seqRowChecks[i].checked!==selected)seqRowChecks[i].checked=selected;
+  if(seqRowElements[i].classList.contains?.('row-selected')!==selected)seqRowElements[i].classList.toggle('row-selected',selected);
+ }
+ for(const id of ['sequence-duplicate','sequence-delete-rows','sequence-clear-rows','sequence-copy','sequence-move']){
+  const b=$(id);b.disabled=!selectedRows.size||seqStarting||!!seqRowOperation;b.classList.toggle('ready',!b.disabled);
+ }
+ $('sequence-clear').disabled=!count||seqStarting||!!seqRowOperation;
+ $('sequence-add-row').disabled=seqStarting||!!seqRowOperation;
+ $('sequence-target-end').hidden=$('sequence-target-cancel').hidden=!seqRowOperation;
+ const hint=$('row-edit-hint');hint.hidden=!seqRowOperation;
+ hint.textContent=seqRowOperation?'Tap destination row to '+seqRowOperation+' before it, or End.':'';
+}
+function pickSequenceRow(start,checked){
+ if(seqRowOperation){transferSequenceRows(start);return;}
+ if(checked)selectedRows.add(start);else selectedRows.delete(start);
+ syncSequenceLoop();
+ if(!seqRowMode&&checked){seqRowMode=true;renderSequenceView();}
+ else renderRowActions();
+}
+function armRowTransfer(operation){
+ if(!selectedRows.size||seqStarting)return;
+ seqRowOperation=operation;renderRowActions();
+}
+function transferSequenceRows(target){
+ if(!selectedRows.size||!seqRowOperation||seqStarting)return;
+ const operation=seqRowOperation;
+ seqRowOperation=null;
+ const total=sequence.steps.length;
+ const original=sequence.steps.map((step,index)=>({step,index}));
+ const included=original.filter(x=>rowIsSelected(x.index));
+ const base=operation==='copy'?original:original.filter(x=>!rowIsSelected(x.index));
+ const dest=base.filter(x=>x.index<target).length;
+ const added=operation==='copy'?included.map(x=>({step:copyStep(x.step),index:null})):included;
+ const entries=[...base.slice(0,dest),...added,...base.slice(dest)];
+ if(operation==='move'&&entries.every((x,i)=>x.index===i)){renderRowActions();return;}
+ const indexMap=Array(total).fill(-1),inverse=Array(entries.length).fill(-1);
+ entries.forEach((x,i)=>{if(x.index!==null){indexMap[x.index]=i;inverse[i]=x.index;}});
+ beginSequenceChange();sequenceHistory.at(-1).indexMap=inverse;
+ replaceSequenceSteps(entries.map(x=>x.step),indexMap);
+}
+function remapSequenceSelection(indexMap){
+ if(seqRandomSeek){const mapped=indexMap[seqRandomSeek.index];seqRandomSeek=mapped>=0?{...seqRandomSeek,index:mapped}:null;}
+ if(seqSelected>=0){
+  const mapped=selectedStepIndices().map(i=>indexMap[i]).filter(i=>i>=0).sort((a,b)=>a-b);
+  const newIndex=indexMap[seqSelected];
+  if(mapped.length){seqSelected=newIndex>=0?newIndex:mapped.at(-1);seqAnchor=seqSelected;setStepIndices(mapped);}
+  else clearStepSelection();
+ }
+ for(const map of [seqRandomVoices,seqLastRandomNames]){
+  const old=[...map];map.clear();
+  for(const [index,value] of old)if(indexMap[index]>=0)map.set(indexMap[index],value);
+ }
+ // Old audio events may still be in the device buffer. Their old row
+ // numbers must not highlight a different step after renumbering.
+ seqLayoutRevision=seqAssignmentRevision+1;setActiveStep(-1);if(seqLastNote)seqLastNote={...seqLastNote,index:-1};
+}
+function replaceSequenceSteps(steps,indexMap=null,keepRows=false){
+ closeStepPane();stepPreviewIndex=-1;
+ // Never give a running transport an empty arrangement. Stop the source
+ // through its normal fade path; the reverb continues to render its tail.
+ if(!steps.length&&seqRunning)stopAll();
+ if(indexMap)remapSequenceSelection(indexMap);
+ sequence.steps=steps;
+ if(!steps.length)sequence.locked=false;
+ if(seqSelected>=steps.length)clearStepSelection();
+ if(!keepRows)selectedRows.clear();else for(const start of selectedRows)if(start>=steps.length)selectedRows.delete(start);seqRowOperation=null;
+ seqAssignmentRevision++;
+ for(const map of [seqRandomVoices,seqLastRandomNames])for(const index of map.keys())if(index>=steps.length)map.delete(index);
+ reconcileSequenceRows();
+ updateSequence(false,'transport',indexMap);
+ renderSequenceTransport();
+ if(seqSelected>=0){showMatrixContext();renderSelectedStepStatus();}
+}
+function copyStep(step){const copy=clone(step);delete copy.draftId;return copy;}
+function duplicateSequenceRows(count=1){
+ if(!selectedRows.size)return;
+ const originals=[...selectedRows].sort((a,b)=>a-b).flatMap(start=>sequence.steps.slice(start,start+sequenceRowSize));
+ if(!originals.length)return;
+ const copy=Array.from({length:count},()=>originals.map(copyStep)).flat();
+ beginSequenceChange();
+ sequenceHistory.at(-1).indexMap=[...sequence.steps.map((_,i)=>i),...copy.map(()=>-1)];
+ replaceSequenceSteps([...sequence.steps,...copy]);
+}
+let duplicateRequest=null;
+function showDuplicatePicker(kind){
+ const indices=kind==='rows'?sequenceLoopIndices():editStepIndices(stepPaneIndex);
+ if(!indices?.length||seqStarting)return;
+ duplicateRequest={kind,indices:[...indices],steps:indices.map(i=>clone(sequence.steps[i]))};
+ const dialog=$('duplicate-dialog');dialog.returnValue='';
+ $('duplicate-title').textContent=kind==='rows'?'Duplicate rows':'Duplicate steps';
+ $('duplicate-description').textContent=indices.length+' '+(indices.length===1?'step':'steps')+' · '+(kind==='rows'?'append to sequence':'insert after selection');
+ setDuplicateCount(config.duplicateCount.default);
+ dialog.showModal();
+}
+let duplicateSpinner;
+function setDuplicateCount(n){
+ const range=$('duplicate-count'),v=configuredValue(Number(n),config.duplicateCount);
+ range.value=v;$('duplicate-count-value').textContent=String(v);$('duplicate-confirm').textContent='Duplicate ×'+v;duplicateSpinner?.refresh();
+}
+function confirmDuplicate(){
+ const request=duplicateRequest;duplicateRequest=null;
+ if(!request||$('duplicate-dialog').returnValue!=='duplicate')return;
+ const count=Number($('duplicate-count').value);
+ if(request.kind==='rows')duplicateSequenceRows(count);
+ else{
+  const clips=Array.from({length:count},()=>clone(request.steps)).flat();
+  applyStepTransfer('insert',request.indices.at(-1)+1,[],clips);
+ }
+}
+function setupDuplicatePicker(){
+ const slider=$('duplicate-count'),number=$('duplicate-count-value');
+ setRange(slider,config.duplicateCount,config.duplicateCount.default);
+ slider.addEventListener('input',()=>setDuplicateCount(slider.value));
+ $('duplicate-minus').addEventListener('click',()=>setDuplicateCount(Number(slider.value)-1));
+ $('duplicate-plus').addEventListener('click',()=>setDuplicateCount(Number(slider.value)+1));
+ duplicateSpinner=bindNumberSpinner(number,{...config.duplicateCount,getValue:()=>Number(slider.value),setValue:setDuplicateCount});
+ duplicateSpinner.refresh();
+ $('duplicate-dialog').addEventListener('close',()=>{duplicateSpinner.stop();confirmDuplicate();});
+ $('step-duplicate').addEventListener('click',()=>showDuplicatePicker('steps'));
+}
+function rowIsSelected(index){return selectedRows.has(Math.floor(index/sequenceRowSize)*sequenceRowSize);}
+function deleteSelectedSequenceRows(){
+ if(!selectedRows.size||seqStarting)return;
+ const steps=[],indexMap=sequence.steps.map((step,index)=>{
+  if(rowIsSelected(index))return -1;
+  steps.push(step);return steps.length-1;
+ });
+ if(steps.length===sequence.steps.length||!approve('Delete '+(sequence.steps.length-steps.length)+' selected steps?'))return;
+ beginSequenceChange();
+ // The inverse mapping makes undo preserve the same continuing step.
+ sequenceHistory.at(-1).indexMap=indexMap.flatMap((next,old)=>next>=0?[old]:[]);
+ logSync('delete-rows',{before:sequence.steps.length,after:steps.length,indexMap});
+ replaceSequenceSteps(steps,indexMap);
+}
+function clearSelectedSequenceRows(){
+ if(!selectedRows.size||seqStarting||!approve('Clear all settings of the selected rows? Their steps will become Mute.'))return;
+ beginSequenceChange();
+ const count=sequence.steps.length;
+ const affected=sequence.steps.map((_,i)=>rowIsSelected(i));
+ // A subset clear cannot propagate through the all-step lock.
+ if(sequence.locked&&affected.some(x=>!x))sequence.locked=false;
+ sequence.steps=sequence.steps.map((step,i)=>affected[i]?{pitch:config.sequencePitch.default,patch:'mute'}:step);
+ seqAssignmentRevision++;
+ for(let i=0;i<count;i++)if(affected[i]){seqRandomVoices.delete(i);seqLastRandomNames.delete(i);}
+ selectedRows.clear();syncSequenceLoop();
+ logSync('clear-rows',{steps:affected.flatMap((x,i)=>x?[i+1]:[]),revision:seqAssignmentRevision});
+ sequence.steps.forEach((step,i)=>{if(affected[i])showStepPitch(i,step.pitch);});renderSequenceLock();renderRowActions();updateSequence(false,'arrangement');renderSequenceTransport();
+ if(seqSelected>=0&&affected[seqSelected]){seqEditingVoice=undefined;showSelectedStep();}
+}
+function addSequenceRow(){
+ beginSequenceChange();
+ const patch='mute';
+ sequenceHistory.at(-1).indexMap=[...sequence.steps.map((_,i)=>i),...Array(sequenceRowSize).fill(-1)];
+ replaceSequenceSteps([...sequence.steps,...Array.from({length:sequenceRowSize},()=>({pitch:config.sequencePitch.default,patch}))]);
+}
+function clearSequence(){
+ if(!sequence.steps.length||seqStarting||!approve('Clear the entire current sequence? Saved sequences will not be deleted.'))return;
+ beginSequenceChange();
+ replaceSequenceSteps([]);
+}
+function renderSequencePlayMode(){const b=$('sequence-play-mode');b.textContent=sequence.playMode==='once'?'Once':'Loop';b.title='Playback: '+b.textContent+' · click to switch';}
+function renderSequenceSettings(){
+ const tempo=$('sequence-tempo'),master=$('sequence-master-pitch'),mode=$('sequence-mode');
+ if(Number(tempo.value)!==sequence.tempo){tempo.value=sequence.tempo;$('sequence-tempo-value').textContent=fmt(sequence.tempo)+' BPM';}
+ if(Number(master.value)!==sequence.masterPitch){master.value=sequence.masterPitch;$('sequence-master-pitch-value').textContent=octaveText(sequence.masterPitch);$('sequence-master-pitch').setAttribute('aria-valuetext',octaveText(sequence.masterPitch));}
+ if(mode.value!==sequence.mode)mode.value=sequence.mode;
+ renderSequencePlayMode();
+ reconcileSequenceRows();
+}
+function restoreSequenceArrangement(a,indexMap=null,forceEditor=false,keepRows=false){
+ closeStepPane();stepPreviewIndex=-1;
+ const oldStep=sequence.steps[seqSelected],oldLength=sequence.steps.length,oldTempo=sequence.tempo,oldMode=sequence.mode,oldPlayMode=sequence.playMode,oldMaster=sequence.masterPitch;
+ const p=normalizeSequencePerformance(a);
+ sequence.tempo=p.tempo??sequence.tempo;
+ sequence.masterPitch=p.masterPitch??sequence.masterPitch;
+ sequence.mode=seqModes.includes(p.mode)?p.mode:'forward';sequence.playMode=p.playMode==='once'?'once':'loop';sequence.locked=false;
+ if(Array.isArray(a.steps)){
+  const saved=new Set(presets.map(p=>'saved:'+p.name));
+  const steps=normalizeSequenceSteps(a.steps);for(const step of steps)if(step.patch.startsWith('saved:')&&!saved.has(step.patch))resetMutedStep(step);
+  if(!steps.length&&seqRunning)stopAll();
+  if(indexMap)remapSequenceSelection(indexMap);
+  if(seqSelected>=steps.length)clearStepSelection();
+  if(indexMap||steps.length!==sequence.steps.length){if(!keepRows)selectedRows.clear();else for(const start of selectedRows)if(start>=steps.length)selectedRows.delete(start);seqRowOperation=null;}
+  if(!indexMap)for(const map of [seqLastRandomNames,seqRandomVoices])for(const index of map.keys())if(steps[index]?.patch!==sequence.steps[index]?.patch)map.delete(index);
+  sequence.steps=steps;
+ }
+ if(!sequence.steps.length)sequence.locked=false;
+ seqAssignmentRevision++;renderSequenceSettings();
+ const changedTransport=indexMap||oldLength!==sequence.steps.length||oldTempo!==sequence.tempo||oldMode!==sequence.mode||oldPlayMode!==sequence.playMode||oldMaster!==sequence.masterPitch;
+ updateSequence(false,changedTransport?'transport':'arrangement',indexMap);renderSequenceTransport();
+ if(seqSelected>=0&&(forceEditor||oldStep?.patch!==sequence.steps[seqSelected]?.patch)){seqEditingVoice=undefined;showSelectedStep();}
+ else if(seqSelected>=0){showMatrixContext();renderSelectedStepStatus();}
+
+}
+function loadSavedSequence(name){
+ const item=savedSequences.find(x=>x.name===name);if(!item||!ensureCapacityFor(item.sequence,presets))return;
+ finishSliderEdit();sequenceGesture=null;
+ pushSequenceUndo({arrangement:sequenceArrangement(),patches:sequenceSnapshot(),checkedRows:[...selectedRows],keepRows:true});
+ const a=item.sequence;
+ // A loaded sequence begins with the entire arrangement selected for playback.
+ selectedRows.clear();seqRowOperation=null;clearStepSelection(false);
+ const performanceData=readPerformanceData(a);
+ if(typeof performanceData.reverbUnlocked==='boolean')reverbUnlocked=performanceData.reverbUnlocked;
+ seqLastRandomNames.clear();seqRandomVoices.clear();
+ sequence.voiceDrafts=validatedDrafts(a.voiceDrafts);seqVoiceDrafts.clear();seqVoiceFreqs.clear();seqPlaybackPatches.clear();
+ if(validPreset(a.currentPatch)){workingPresetName=null;selectedPreset=null;seqWorkingPatch=sequence.currentPatch=normalizeNative(a.currentPatch);}
+ clearSequenceEnvelopeEdits();syncEditedLibrary();
+ restoreSequenceArrangement(a,null,true);
+ if(!seqRunning&&seqSelected<0&&seqWorkingPatch)restorePreset(seqWorkingPatch,false,true,false,!reverbUnlocked,false,true);
+ applySequencePerformance(a);renderRowActions();syncSequenceLoop();
+ $('saved-sequences').value=name;renderSavedSequences();renderSequenceHistory();
+}
+function undoSequence(){
+ const started=typeof performance!=='undefined'?performance.now():0;
+ finishSliderEdit();sequenceGesture=null;const wasTransferring=!!seqRowOperation;seqRowOperation=null;const pending=sequenceHistory.at(-1);if(!pending||!ensureCapacityFor(pending))return;const entry=sequenceHistory.pop();
+ if(entry.saved){savedSequences=entry.saved;removeMissingSavedReferences();persistSavedSequences();}
+ if(entry.patches){sequence.voiceDrafts=validatedDrafts(entry.patches.voiceDrafts);seqVoiceDrafts.clear();seqVoiceFreqs.clear();seqPlaybackPatches.clear();seqWorkingPatch=sequence.currentPatch=entry.patches.currentPatch;clearSequenceEnvelopeEdits();syncEditedLibrary();}
+ if(entry.stepEdit){
+  const {i,field,value}=entry.stepEdit,step=sequence.steps[i];
+  if(step){
+   if(field==='settings'){sequence.steps[i]=normalizeSequenceSteps([value])[0];if(stepPreviewIndex===i&&(!seqRunning||seqPaused)){send('step-preview-volume',{value:sequence.steps[i].volume??1});send('step-preview-clip',{enabled:sequence.steps[i].softClip!==false});}}
+   else step[field]=field==='patch'&&value.startsWith('saved:')&&!presets.some(p=>'saved:'+p.name===value)?'mute':value;
+   if(field==='pitch')showStepPitch(i,value);
+   else{
+    seqAssignmentRevision++;if(sequence.steps[i].patch!==step.patch||field==='patch'){seqRandomVoices.delete(i);seqLastRandomNames.delete(i);}renderSequenceStepAssignment(i);
+    if(seqSelected===i){seqEditingVoice=undefined;showSelectedStep();}
+    if(stepPaneIndex===i){stepPaneChoice=sequence.steps[i].patch==='random'?sequence.steps[i].fixedPatch??null:sequence.steps[i].patch;renderStepPane();}
+   }
+   syncSequenceArrangement(field!=='pitch');renderNoteStatus();deferSequenceSave();
+  }
+ }else if(entry.fieldEdit){
+  const {field,value}=entry.fieldEdit;sequence[field]=value;
+  if(field==='tempo'){$('sequence-tempo').value=value;$('sequence-tempo-value').textContent=fmt(value)+' BPM';syncSequenceConfig();}
+  else{$('sequence-master-pitch').value=value;$('sequence-master-pitch-value').textContent=octaveText(value);$('sequence-master-pitch').setAttribute('aria-valuetext',octaveText(value));send('sequence-master-pitch',{value});}
+  renderNoteStatus();deferSequenceSave();
+ }else if(entry.arrangement){
+  if(entry.checkedRows){selectedRows.clear();for(const row of entry.checkedRows)selectedRows.add(row);}
+  restoreSequenceArrangement(entry.arrangement,entry.indexMap??null,!!entry.patches,!!entry.keepRows);
+  if(entry.patches)applySequencePerformance(entry.arrangement);
+ }
+ renderSequenceHistory();if(wasTransferring)renderRowActions();
+ // During playback let the native render loop paint before browser storage.
+ if(seqRunning)deferSequenceSave();else persistSequence();
+ logSync('sequence-undo',{steps:sequence.steps.length,kind:entry.stepEdit?'step':entry.fieldEdit?'field':'arrangement',elapsedMs:typeof performance!=='undefined'?Math.round((performance.now()-started)*100)/100:0});
+}
+function syncSequenceRowSize(){
+ const value=Number.parseInt(globalThis.getComputedStyle?.($('sequence-steps'))?.getPropertyValue('--sequence-columns')??'8',10);
+ const size=Number.isInteger(value)&&value>0?value:8;
+ if(size===sequenceRowSize)return;
+ sequenceRowSize=size;selectedRows.clear();seqRowOperation=null;syncSequenceLoop();rebuildSequenceRows();
+}
+function setupSequence(){
+ const tempo=config.sequenceTempo,pitch=config.sequencePitch,masterPitch=config.sequenceMasterPitch;
+ sequence={tempo:tempo.default,masterPitch:masterPitch.default,mode:'forward',playMode:'loop',locked:false,voiceDrafts:{},currentPatch:null,steps:Array.from({length:config.sequencer.steps},(_,i)=>({pitch:configuredValue(pitch.default+[0,7,3,12,0,-5,7,3][i%8],pitch),patch:'current'}))};
+ try{
+  const saved=storage.read(sequenceKey,null),p=normalizeSequencePerformance(saved);
+  if(Number.isFinite(p.tempo))sequence.tempo=p.tempo;
+  if(Number.isFinite(p.masterPitch))sequence.masterPitch=p.masterPitch;
+  if(seqModes.includes(p.mode))sequence.mode=p.mode;
+  sequence.playMode=p.playMode==='once'?'once':'loop';
+  sequence.locked=false;
+  sequence.voiceDrafts=validatedDrafts(saved?.voiceDrafts);
+  if(validPreset(saved?.currentPatch)){sequence.currentPatch=normalizeNative(saved.currentPatch);seqWorkingPatch=sequence.currentPatch;}
+  if(Array.isArray(saved?.steps))sequence.steps=normalizeSequenceSteps(saved.steps);
+  if(!sequence.steps.length)sequence.locked=false;
+ }catch{}
+ setRange($('sequence-tempo'),tempo,sequence.tempo);$('sequence-tempo-value').textContent=fmt(sequence.tempo)+' BPM';
+ $('sequence-tempo').addEventListener('input',e=>{beginSequenceChange('tempo');sequence.tempo=Number(e.target.value);$('sequence-tempo-value').textContent=fmt(sequence.tempo)+' BPM';updateSequence(true)});
+ wireSequenceGesture($('sequence-tempo'),'tempo');
+ // Semitones are already logarithmic frequency coordinates: 12 steps = one octave.
+ setRange($('sequence-master-pitch'),masterPitch,sequence.masterPitch);
+ $('master-pitch-min').textContent=octaveText(masterPitch.min);
+ $('master-pitch-max').textContent=octaveText(masterPitch.max);
+ $('sequence-master-pitch-value').textContent=octaveText(sequence.masterPitch);$('sequence-master-pitch').setAttribute('aria-valuetext',octaveText(sequence.masterPitch));
+ $('sequence-master-pitch').addEventListener('input',e=>{
+  beginSequenceChange('masterPitch');sequence.masterPitch=Number(e.target.value);
+  $('sequence-master-pitch-value').textContent=octaveText(sequence.masterPitch);$('sequence-master-pitch').setAttribute('aria-valuetext',octaveText(sequence.masterPitch));
+  updateSequence(true,"master");renderNoteStatus();
+ });
+ wireSequenceGesture($('sequence-master-pitch'),'masterPitch');
+ $('sequence-mode').value=sequence.mode;$('sequence-mode').disabled=false;
+ renderSequencePlayMode();$('sequence-play-mode').addEventListener('click',()=>{beginSequenceChange();sequence.playMode=sequence.playMode==='once'?'loop':'once';renderSequencePlayMode();updateSequence();});
+ $('sequence-mode').addEventListener('change',e=>{beginSequenceChange();sequence.mode=e.target.value;seqPitches.forEach((_,i)=>showStepPitch(i,sequence.steps[i].pitch));updateSequence()});
+ sequenceRowSize=Number.parseInt(globalThis.getComputedStyle?.($('sequence-steps'))?.getPropertyValue('--sequence-columns')??'8',10)||8;
+ rebuildSequenceRows();setupStepPane();
+ $('sequence-duplicate').addEventListener('click',()=>showDuplicatePicker('rows'));setupDuplicatePicker();
+ $('sequence-delete-rows').addEventListener('click',deleteSelectedSequenceRows);
+ $('sequence-clear-rows').addEventListener('click',clearSelectedSequenceRows);
+ $('sequence-add-row').addEventListener('click',addSequenceRow);
+ $('sequence-clear').addEventListener('click',clearSequence);
+ try{const saved=storage.read(savedSequencesKey,[]);if(Array.isArray(saved))savedSequences=saved.filter(x=>typeof x?.name==='string'&&x.sequence&&Array.isArray(x.sequence.steps)&&Number.isFinite(readPerformanceData(x.sequence).tempo)).map(item=>({...item,sequence:encodeSequenceRecord(item.sequence)}));}catch{}
+ renderSavedSequences();renderSequenceHistory();
+ $('save-sequence').addEventListener('click',saveSequence);$('save-sequence').disabled=false;
+ wireFileExchange(null,'sequence-file','sequences');
+ $('sequence-undo').addEventListener('click',undoSequence);
+ $('sync-log').addEventListener('click',exportSyncLog);$('sync-log').disabled=false;
+ $('sequence-play').addEventListener('click',toggleSequence);setupSequenceView();renderSequenceTransport();
+}
+function reconcileSequenceRows(){
+ if(renderedRowSize!==sequenceRowSize||seqCards.length!==sequence.steps.length){rebuildSequenceRows(true);return;}
+ sequence.steps.forEach((step,i)=>showStepPitch(i,step.pitch));
+ renderSequenceLock();updateStepSelectionUI();renderRowActions();scheduleSequenceFollow(true);
+}
+function rebuildSequenceRows(reuse=false){
+ closeStepPane();
+ if(!reuse){
+  const saved=new Set(presets.map(p=>'saved:'+p.name));
+  for(const step of sequence.steps)cleanStepAssignments(step,saved);
+ }
+ const container=$('sequence-steps');
+ const keep=reuse&&renderedRowSize===sequenceRowSize?Math.floor(Math.min(seqCards.length,sequence.steps.length)/sequenceRowSize)*sequenceRowSize:0;
+ if(!keep)container.replaceChildren();
+ else while(container.children.length>keep/sequenceRowSize)container.removeChild(container.children[container.children.length-1]);
+ seqCards.length=seqPitches.length=seqReadouts.length=seqPickers.length=seqSelectButtons.length=seqCompactLabels.length=keep;
+ seqRowElements.length=seqRowChecks.length=keep/sequenceRowSize;
+ renderedRowSize=sequenceRowSize;
+ if(!keep)sequenceLockButton=null;
+ const pitch=config.sequencePitch;
+ let row,rowCheckbox;
+ sequence.steps.forEach((step,i)=>{
+  if(i<keep){showStepPitch(i,step.pitch);return;}
+  if(i%sequenceRowSize===0){
+   const start=i,number=Math.floor(i/sequenceRowSize)+1;
+   row=document.createElement('div');row.className='sequence-row';
+   const label=document.createElement('label');label.className='sequence-row-checkbox';
+   const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=selectedRows.has(start);
+   checkbox.setAttribute('aria-label','Select sequencer row '+number+' (steps '+(start+1)+'–'+Math.min(start+sequenceRowSize,sequence.steps.length)+')');
+   checkbox.addEventListener('change',()=>pickSequenceRow(start,checkbox.checked));
+   row.addEventListener('click',e=>{if((seqRowOperation||e.target===row)&&e.target!==checkbox&&e.target!==label&&!label.contains?.(e.target))pickSequenceRow(start,!selectedRows.has(start));});
+   row.addEventListener('dragover',e=>{
+    if(!stepDrag?.rowTransfer||!seqCards[start])return;
+    e.preventDefault();const target=stepDragTarget(e,start,seqCards[start]);stepDrag={...stepDrag,...target};
+    if(e.dataTransfer)e.dataTransfer.dropEffect=target.mode==='move'?'move':'copy';refreshStepPreview();
+   });
+   row.addEventListener('drop',e=>{
+    if(!stepDrag?.rowTransfer||!seqCards[start])return;
+    e.preventDefault();const {mode,target}=stepDragTarget(e,start,seqCards[start]);const {indices,rowTransfer}=stepDrag;
+    stepDrag=null;clearStepPreview();applyStepTransfer(mode,target,indices,[],rowTransfer);
+   });
+   seqRowElements.push(row);seqRowChecks.push(checkbox);
+   label.append(checkbox);rowCheckbox=label;container.append(row);
+  }
+  const card=document.createElement('div');card.className='seq-step';
+  card.addEventListener('click',e=>{if(!seqRowOperation&&e.target===card)selectSequenceStep(i,true,e.shiftKey,false,true,e.ctrlKey||e.metaKey)});
+  const heading=document.createElement('button');heading.type='button';heading.className='seq-step-label';heading.textContent=String(i+1).padStart(2,'0');
+  heading.setAttribute('aria-label','Select step '+(i+1)+' for editing');heading.setAttribute('aria-pressed','false');
+  heading.title='Click to select · Ctrl-click multiple · Shift-click range · Drag to move; Ctrl copies; Ctrl+Shift inserts';heading.draggable=true;
+  heading.addEventListener('click',e=>{if(suppressDragClick===i){suppressDragClick=-1;return;}if(!seqRowOperation)selectSequenceStep(i,true,!!e?.shiftKey,false,true,!!(e?.ctrlKey||e?.metaKey));});
+  wireStepDrag(card,heading,i);
+  const indicator=document.createElement('span');indicator.className='seq-beat-indicator';indicator.setAttribute('aria-hidden','true');heading.append(indicator);
+  const value=document.createElement('output');value.className='seq-pitch-value';value.textContent=pitchText(step.pitch);
+  const slider=document.createElement('input');slider.type='range';slider.className='seq-pitch';slider.setAttribute('aria-label','Step '+(i+1)+' pitch offset in semitones');slider.setAttribute('aria-orientation','vertical');slider.setAttribute('aria-valuetext',pitchText(step.pitch));setRange(slider,pitch,step.pitch);
+  slider.addEventListener('input',e=>editStepPitch(i,Number(e.target.value)));
+  wireSequenceGesture(slider,'pitch:'+i);
+  const select=document.createElement('button');select.type='button';select.className='seq-patch';select.setAttribute('aria-label','Step '+(i+1)+' patch');select.setAttribute('aria-expanded','false');select.setAttribute('aria-controls','step-pane');select.addEventListener('click',()=>openStepPane(i));
+  const compact=document.createElement('span');compact.className='seq-compact-patch';seqCompactLabels.push(compact);
+  card.append(heading,value,slider,select,compact);
+  row.append(card);
+  if((i+1)%sequenceRowSize===0||i===sequence.steps.length-1)row.append(rowCheckbox);
+  seqCards.push(card);seqPitches.push(slider);seqReadouts.push(value);seqPickers.push(select);seqSelectButtons.push(heading);
+ });
+ if(!sequence.steps.length){
+  const empty=document.createElement('p');empty.className='sequence-empty';empty.textContent='No steps. Use More → Add row to add blank steps.';container.append(empty);
+ }
+ renderSequenceLock();
+ updateStepSelectionUI();
+ const active=seqActive;
+ seqActive=-1;
+ setActiveStep(active);
+ renderRowActions();scheduleSequenceFollow(true);
+}
+async function toggleSequence(){
+ if(seqRunning){
+  if(seqPaused){
+   seqPaused=false;seqAwaitingResume=true;seqLastClockFrame=-1;seqLastClockAt=0;seqStallReported=false;setSequenceHealth('');logSync('resume',{beat:seqLatestRendered?.beat});
+   send('sequence-resume',{id:seqId});acquireScreenWake();recoverAudio();transport();
+  }else{
+   seqPaused=true;seqAwaitingResume=false;seqStallReported=false;seqLastClockFrame=-1;seqLastClockAt=0;setSequenceHealth('');
+   if(seqPresentationFrame!==null)cancelAnimationFrame(seqPresentationFrame);seqPresentationFrame=null;
+   logSync('pause',{beat:seqLatestRendered?.beat,displayBeat:seqVisualBeat});
+   send('sequence-pause',{id:seqId});releaseScreenWake();transport();
+  }
+  return;
+ }
+ if(seqStarting||busy||!sequence.steps.length||!ensureCapacityFor(presets,sequence,seqWorkingPatch))return;
+ seqStarting=true;renderSequenceTransport();renderRowActions();
+ if(!running)await startPlayback('sequence');
+ seqStarting=false;renderRowActions();
+ if(!running||!sequence.steps.length){if(running&&!sequence.steps.length)stopAll();renderSequenceTransport();return;}
+ resetNotePresentation();seqSentLibrary=null;playbackStatsSample=null;playbackStatsAt=-Infinity;outputTimingSample=null;outputTimingAt=-Infinity;finishSliderEdit();seqBefore=null;clearSequenceEnvelopeEdits();seqAuditionName=null;
+ seqVoiceDrafts.clear();seqVoiceFreqs.clear();seqPlaybackPatches.clear();
+ if(!seqWorkingPatch)seqWorkingPatch=sequence.currentPatch??currentPreset('Current patch');
+ seqWorkingPatch=fitPatch(seqWorkingPatch);sequence.currentPatch=seqWorkingPatch;persistSequence();
+ seqVoice=null;seqLiveNote={voice:null,patch:seqWorkingPatch,frequency:seqWorkingPatch.frequency};
+ seqRunning=true;seqPaused=false;seqAwaitingResume=false;setActiveStep(-1);seqLastNote=null;const id=++seqId;
+ acquireScreenWake();setSequenceHealth('');
+ logSync('start',{sampleRate:ctx?.sampleRate,tempo:sequence.tempo,baseLatency:ctx?.baseLatency,outputLatency:ctx?.outputLatency,latencyHint:'playback',playbackStatsSupported:!!ctx?.playbackStats,userAgent:navigator.userAgent});
+ syncSequencePatches();syncSequenceConfig();send('sequence-start',{id,sourceId:++sourceId,currentPatch:wireSequencePatch(seqWorkingPatch),startIndex:seqSelected>=0?seqSelected:undefined});
+ if(stepPaneAuditionVoice!==undefined)syncStepPaneAudition();
+ startNotePresentation();
+ if(seqSelected>=0)showSelectedStep();else{showMatrixContext();renderEnvelopeUI();updateLiveInspection();}
+ transport();if(!renderSelectedStepStatus())$('sequence-status').textContent='Playing';
+}
+function stopSequence(notify=true){
+ if(!seqRunning)return;
+ finishSliderEdit();
+ // Reconcile the final beat before returning to the working matrix.
+ logSync('stop',{lastRenderedBeat:seqLatestRendered?.beat,displayBeat:seqVisualBeat});
+ if(seqLatestRendered)sequenceNote(seqLatestRendered);
+ resetNotePresentation();
+ // Explicit Edit patch is an editor selection, independent of transport.
+ // Do not replace it even if playback ends or Matrix Start stops the sequence.
+ // Ordinary sequence inspection still returns to the standalone working patch.
+ const keepEditor=seqExplicitEdit&&seqSelected>=0&&!seqPreviewPending;
+ if(keepEditor)stepPreviewIndex=seqSelected;
+ else{
+  clearStepSelection(false);
+  if(seqWorkingPatch)restorePreset(seqWorkingPatch,false,false,false,!reverbUnlocked,true);
+ }
+ seqRunning=false;seqPaused=false;seqAwaitingResume=false;releaseScreenWake();setSequenceHealth('');seqVoice=null;if(!keepEditor)seqEditingVoice=undefined;clearSequenceEnvelopeEdits();
+ seqVoiceDrafts.clear();seqVoiceFreqs.clear();seqPlaybackPatches.clear();seqLiveNote=null;
+ seqBefore=null;setActiveStep(-1);seqLastNote=null;
+ const id=++seqId;if(notify)send('sequence-stop',{id});
+ showMatrixContext();updatePinReadout();renderEnvelopeUI();updateFrequencyUI();persistState();persistSequence();renderSequenceTransport();
+}
+function readPlaybackStats(audio,now){
+ // PlaybackStats is available on supported new Chromium versions. Read its
+ // native latency interval, not the cumulative difference of two clocks.
+ if(now-playbackStatsAt<1000)return playbackStatsSample;
+ playbackStatsAt=now;
+ try{
+  const stats=audio.playbackStats;
+  if(!stats)return playbackStatsSample=null;
+  playbackStatsSample={playbackLatency:stats.averageLatency,playbackMin:stats.minimumLatency,
+   playbackMax:stats.maximumLatency,underrunDuration:stats.underrunDuration,underrunEvents:stats.underrunEvents,totalDuration:stats.totalDuration};
+  stats.resetLatency?.();
+  return playbackStatsSample;
+ }catch{return playbackStatsSample=null;}
+}
+function deviceClockDiagnostics(audio,now=performance.now()){
+ if(!audio)return {};
+ const renderTime=audio.currentTime;
+ // Output timing properties can acquire Chromium's graph lock. Limit
+ // those native reads to 10 Hz; interpolate the timestamp for animation.
+ if(!outputTimingSample||now-outputTimingAt>=100||outputTimingSample.audio!==audio){
+  let stamp;
+  try{stamp=audio.getOutputTimestamp?.();}catch{}
+  outputTimingSample={audio,baseLatency:audio.baseLatency||0,outputLatency:audio.outputLatency||0,stamp};
+  outputTimingAt=now;
+ }
+ const {baseLatency,outputLatency,stamp}=outputTimingSample;
+ const result={renderTime,baseLatency,outputLatency,...readPlaybackStats(audio,now)};
+ if(stamp&&Number.isFinite(stamp.contextTime)&&stamp.contextTime>=0&&stamp.performanceTime>0&&Number.isFinite(stamp.performanceTime)){
+  const deviceTime=stamp.contextTime+(audio.state==='running'?(now-stamp.performanceTime)/1000:0);
+  const deviceFrame=renderFrameAt(deviceTime,audio.sampleRate);
+  Object.assign(result,{deviceTime,deviceFrame,deviceLagMs:(renderTime-deviceTime)*1000,stampContextTime:stamp.contextTime,stampPerformanceTime:stamp.performanceTime,stampAgeMs:now-stamp.performanceTime});
+ }
+ return result;
+}
+function resetNotePresentation(){
+ if(seqPresentationFrame!==null)cancelAnimationFrame(seqPresentationFrame);
+ seqPresentationFrame=null;seqTransportSegments.length=0;seqNoteMetadata.clear();seqRenderedPatches.clear();
+ seqLastClockFrame=-1;seqLastClockAt=0;seqStallReported=false;
+ seqPresentedBeat=-1;seqLatestRendered=null;seqDisplayFrame=-1;seqVisualBeat=-1;seqLastPaintTime=0;seqMissingBeat=-1;
+}
+function startNotePresentation(){
+ if(seqRunning&&!seqPaused&&!seqAwaitingResume&&seqPresentationFrame===null)seqPresentationFrame=requestAnimationFrame(presentSequenceNotes);
+}
+function acceptTransport(m){
+ if(!seqRunning||m.id!==seqId)return;
+ const s=m.segment;
+ if(!s||!Number.isFinite(s.firstFrame)||!Number.isFinite(s.period)||s.period<=0||!Number.isInteger(s.firstBeat)||s.length<1)return;
+ insertSegment(seqTransportSegments,s);if(seqTransportSegments.length>128)seqTransportSegments.shift();logSync('transport',{...s});
+ if(seqAwaitingResume&&!seqPaused){seqAwaitingResume=false;seqLastClockAt=0;seqLastClockFrame=-1;seqStallReported=false;setSequenceHealth('');renderNoteStatus();}
+ startNotePresentation();
+}
+function presentSequenceNotes(){
+ seqPresentationFrame=null;
+ if(!seqRunning){resetNotePresentation();return;}
+ if(seqPaused||seqAwaitingResume)return;
+ if(ctx&&seqTransportSegments.length){
+  const now=performance.now(),diagnostics=deviceClockDiagnostics(ctx,now);
+  const clock=outputFrameAt({...diagnostics,sampleRate:ctx.sampleRate,previousFrame:seqDisplayFrame,processingDelayFrames:activeDSPFactor>1?24:0});
+  const frame=clock.frame;
+  const renderFrame=renderFrameAt(ctx.currentTime,ctx.sampleRate);
+  // Transport segments are re-anchored on resume and tempo changes; an
+  // earlier rendered note's deadline is invalid after either operation.
+  const segment=seqTransportSegments.at(-1);
+  const expectedNext=frameAtBeat(segment,Math.max(segment.firstBeat,(seqLatestRendered?.beat??-1)+1));
+  const overdue=renderFrame>expectedNext+ctx.sampleRate*2;
+  if(renderFrame!==seqLastClockFrame){
+   seqLastClockFrame=renderFrame;seqLastClockAt=now;
+   if(seqStallReported&&!overdue){
+    seqStallReported=false;setSequenceHealth('');logSync('audio-clock-recovered',{renderFrame,beat:seqLatestRendered?.beat});
+   }
+  }
+  if(!seqStallReported&&((seqLastClockAt&&now-seqLastClockAt>2500)||
+     overdue)){
+   seqStallReported=true;logSync('audio-stall',{state:ctx.state,renderFrame,lastBeat:seqLatestRendered?.beat,lastBeatFrame:seqLatestRendered?.contextFrame,expectedNext});
+   setSequenceHealth('Audio stalled · export the sync log if playback does not resume.');recoverAudio();
+  }
+  const deviceNote=renderedNoteAtFrame(seqNoteMetadata,diagnostics.deviceFrame);
+  if(deviceNote){diagnostics.deviceBeat=deviceNote.beat;diagnostics.deviceStep=deviceNote.index+1;}
+  Object.assign(diagnostics,{kind:clock.kind,time:clock.time,estimatedPlaybackLatency:clock.latency,deviceTrusted:clock.deviceTrusted,rawFrame:clock.rawFrame,clockHeld:clock.held});
+  if(seqLastPaintTime&&now-seqLastPaintTime>100)logSync('display-gap',{gapMs:Math.round(now-seqLastPaintTime),presentationFrame:frame});
+  seqLastPaintTime=now;
+  // Resolve the actual rendered event at independently estimated playout
+  // position. Never advance an independent visual beat counter.
+  seqDisplayFrame=frame;
+  const predicted=positionAtFrame(seqTransportSegments,seqDisplayFrame);
+  const note=renderedNoteAtFrame(seqNoteMetadata,seqDisplayFrame);
+  // If the next beat is due but its rendered record has not arrived, do
+  // not present either a guessed next step or a stale previous step.
+  if(predicted&&(!note||note.beat<predicted.beat)){
+   if(seqMissingBeat!==predicted.beat){
+    seqMissingBeat=predicted.beat;
+    setActiveStep(-1);seqLastNote=null;seqLiveNote=null;
+    if(!renderSelectedStepStatus())$('sequence-status').textContent='Waiting for audio step…';
+    logSync('display-wait',{expectedBeat:predicted.beat,expectedIndex:predicted.index,latestRenderedBeat:seqLatestRendered?.beat,presentationFrame:seqDisplayFrame,...diagnostics});
+   }
+  }else if(note){
+   const {beat,index}=note;
+   const changed=beat>=seqVisualBeat&&(seqVisualBeat!==beat||seqActive!==visibleSequenceIndex(note));
+   if(changed){
+    const previous=seqVisualBeat;
+    // One operation updates both the green card and its sounding voice.
+    // Remember even beats skipped by the display; use only rendered events
+    // whose output frame has reached the listener, never future predictions.
+    for(let b=Math.max(previous+1,beat-128);b<beat;b++){const past=seqNoteMetadata.get(b);if(past)rememberRandomNote(past);}
+    seqPresentedBeat=beat;seqVisualBeat=beat;seqMissingBeat=-1;
+    sequenceNote(note);
+    logSync('display',{beat,index,step:index+1,renderedIndex:note.index,renderedBeat:beat,activeIndex:seqActive,
+     expectedBeat:predicted?.beat,expectedIndex:predicted?.index,stepError:predicted?index-predicted.index:null,
+     requested:note.requested,voice:note.voice,muted:note.muted,revision:note.assignmentRevision,assignedNow:sequence.steps[index]?.patch,
+     presentationFrame:seqDisplayFrame,reportedFrame:clock.rawFrame,beatFrame:note.contextFrame,renderFrame:Math.round(ctx.currentTime*ctx.sampleRate),
+     lastRenderedBeat:seqLatestRendered?.beat,renderedLeadBeats:(seqLatestRendered?.beat??beat)-beat,
+     missedBeats:previous<0?0:Math.max(0,beat-previous-1),...diagnostics});
+   }
+   // Retain the most recent rendered records for diagnostics.
+   // The bounded ledger is independent of editable assignments.
+  }
+ }
+ startNotePresentation();
+}
+function queueSequenceNote(m){
+ if(!seqRunning||m.id!==seqId)return;
+ // Metadata has an immutable source-version ID, NOT a mutable voice name.
+ // No heavy matrix snapshots are cloned by the worklet at a normal beat.
+ const voice=m.voice??null;
+ if(m.patch)seqRenderedPatches.set(m.patchId??voice,m.patch);
+ const patch=seqRenderedPatches.get(m.patchId??voice)??m.patch??null;
+ const event={...m,patch,queued:true};
+ if(!Number.isInteger(m.beat)||!Number.isFinite(m.contextFrame))return;
+ // Resolve an explicitly requested random preview even if the UI misses
+ // painting that particular beat. This only loads the editing matrix;
+ // the green playhead still waits for the true hardware output frame.
+ if(seqRandomSeek&&m.seekToken===seqRandomSeek.token){
+  const target=seqRandomSeek.index;seqRandomSeek=null;
+  if(m.index===target&&seqSelected===target&&m.requested==='random'&&sequence.steps[target]?.patch==='random'&&(m.assignmentRevision===undefined||m.assignmentRevision===seqAssignmentRevision)){
+   seqRandomVoices.set(target,voice);seqLastRandomNames.set(target,voiceName(voice));showSelectedStep();
+  }
+ }
+ logSync('audio-beat',{beat:m.beat,index:m.index,frame:m.contextFrame,expectedFrame:m.expectedFrame,
+  pitch:m.pitch,masterPitch:m.masterPitch,patchId:m.patchId,frequency:m.frequency,errorFrames:m.clockErrorFrames,receivedRenderFrame:ctx?renderFrameAt(ctx.currentTime,ctx.sampleRate):null,step:m.index+1,nextFrame:m.nextContextFrame,revision:m.assignmentRevision,requested:m.requested,voice:m.voice,muted:m.muted,audition:m.audition??false});
+ seqNoteMetadata.set(m.beat,event);
+ // Backgrounded tabs may pause painting indefinitely. Keep recent metadata only.
+ while(seqNoteMetadata.size>128)seqNoteMetadata.delete(seqNoteMetadata.keys().next().value);
+ if(!seqLatestRendered||m.beat>=seqLatestRendered.beat)seqLatestRendered=event;
+ startNotePresentation();
+}
+function visibleSequenceIndex(m){return (m.assignmentRevision===undefined||m.assignmentRevision>=seqLayoutRevision)&&sequence.steps[m.index]?m.index:-1;}
+function rememberRandomNote(m){
+ if(m.requested!=='random'||sequence.steps[m.index]?.patch!=='random'||visibleSequenceIndex(m)<0)return false;
+ seqRandomVoices.set(m.index,m.voice??null);seqLastRandomNames.set(m.index,voiceName(m.voice??null));return true;
+}
+function sequenceNote(m){
+ if(!seqRunning||m.id!==seqId)return;
+ // No matrix restore, aggregate envelope scan, Save comparison, or reverb
+ // redraw on ordinary beats. Keep only the small playhead and live note.
+ setActiveStep(visibleSequenceIndex(m));
+ seqVoice=m.voice??null;
+ if(m.patch)seqPlaybackPatches.set(seqVoice,m.patch);
+ const patch=m.queued?m.patch:stepPatchFor(m.index,seqVoice)??m.patch??seqPlaybackPatches.get(seqVoice);
+ if(patch&&!m.muted){
+  seqLiveNote={voice:seqVoice,patch,frequency:m.queued?(m.frequency??patch.frequency):patch.frequency??m.frequency};
+  if(!m.queued)seqVoiceFreqs.set(seqVoice,seqLiveNote.frequency);
+
+ }
+ if(rememberRandomNote(m)){
+  if(seqSelected===m.index&&seqPreviewPending){
+   // Audio already queued before a seek may still play. It is not the
+   // requested random audition. Only its actual seek event opens the matrix.
+   if(!seqRandomSeek||seqRandomSeek.index!==m.index||!m.queued||m.seekToken===seqRandomSeek.token){
+    seqRandomSeek=null;showSelectedStep();
+   }
+  }
+ }
+ seqLastNote={index:visibleSequenceIndex(m),requested:m.requested,pitch:m.pitch,masterPitch:m.masterPitch??sequence.masterPitch,muted:!!m.muted,name:m.requested==='mute'?'Mute':m.requested==='open'?(m.muted?'Open · silent':'Open · '+voiceName(seqVoice)):m.patch?.name??voiceName(seqVoice)};
+ // Playback only updates lightweight transport/voice metadata. The matrix
+ // and its envelope controls stay frozen until a deliberate edit/selection.
+ renderNoteStatus();
+}
+function sequenceFrequencyState(m){
+ if(!seqRunning||m.id!==seqId)return;
+ const voice=m.voice??null;if(voice===null&&seqWorkingPatch||sequence.voiceDrafts[voice])return;seqVoiceFreqs.set(voice,m.frequency);
+ if(seqLiveNote?.voice===voice)seqLiveNote={...seqLiveNote,frequency:m.frequency};
+ if(seqSelected>=0&&!seqPreviewPending&&!seqExplicitEdit&&seqEditingVoice===voice&&!sequence.steps[seqSelected]?.drafts?.[voice??'current']){
+  frequency=[...m.frequency];if(selectedSource!==null)updateFrequencyUI(false);
+ }else if(seqSelected<0&&voice===seqVoice&&selectedSource!==null)updateFrequencyUI(false);
+}
+function editCenterFrequency(v){
+ if(seqPreviewPending||selectedMaster&&!allEnvelopeScope())return;
+ if(allEnvelopeScope()){setCenterScalePercent(v);return;}
+ if(selectedSource===null)return;
+ const indices=frequencyTargets();
+ if(indices.length>1){
+  const updates=new Map(indices.map(i=>[i,configuredValue(v,config[frequencyKeys[i]])]));
+  const transform=base=>({...base,frequency:base.frequency.map((f,i)=>updates.get(i)??f)});
+  if(seqRunning&&seqSelected<0){const voice=seqLiveNote?.voice??null,base=stepPatchFor(seqActive,voice);if(base&&seqActive>=0)rememberStepPatch(seqActive,voice,transform(base));}
+  else{for(const [i,value] of updates)frequency[i]=value;sendPatch(false,transform);}
+  updateFrequencyUI(false);return;
+ }
+ const index=selectedSource;v=configuredValue(v,config[frequencyKeys[index]]);
+ $('frequency-value').textContent=fmt(v);$('frequency').setAttribute('aria-valuetext',fmt(v)+' Hz · octave scale');
+ if(seqSelected>=0){
+  frequency[index]=v;rememberRangePatch(seqEditingVoice,currentPreset(voiceName(seqEditingVoice)),false,base=>{const f=[...base.frequency];f[index]=v;return {...base,frequency:f};});
+  if(!seqRunning)send('frequency',{index,value:v});
+ }else if(seqRunning){
+  const voice=seqLiveNote?.voice??null,step=seqActive,patch=stepPatchFor(step,voice);
+  if(patch&&step>=0){const f=[...patch.frequency];f[index]=v;rememberStepPatch(step,voice,{...patch,frequency:f});}
+ }else{frequency[index]=v;send('frequency',{index,value:v});if(sequence){seqWorkingPatch=sequence.currentPatch=currentPreset('Current patch');}}
+ updateCenterFrequencySummary();
+}
+function renderSelectedStepStatus(){
+ const step=sequence?.steps[seqSelected];if(!step)return false;
+ const audition=step.playMode==='solo'&&step.fixedPatch;
+ const last=seqLastRandomNames.get(seqSelected);
+ const name=step.patch==='random'?((last??'Random saved patch — not played yet')+(audition&&last!==voiceName(step.fixedPatch)?' · Solo: '+voiceName(step.fixedPatch):'')):
+  step.patch==='mute'?'Mute':step.patch==='open'?'Open':voiceName(step.patch);
+ const readout=$('sequence-status'),text='Selected '+stepSelectionLabel()+' · '+name;
+ if(readout.textContent!==text)readout.textContent=text;
+ return true;
+}
+function renderNoteStatus(){
+ if(renderSelectedStepStatus())return;
+ if(seqPaused){$('sequence-status').textContent='Paused · step '+Math.max(1,seqActive+1);return;}
+ if(!seqRunning||!seqLastNote){if(!seqRunning)renderSequenceTransport();else $('sequence-status').textContent='Playing';return;}
+ const {index,pitch,masterPitch,name}=seqLastNote;
+ if(index<0){$('sequence-status').textContent='Playing · row edit queued';return;}
+ $('sequence-status').textContent=('Step '+(index+1))+' · '+(seqLastNote.muted?'':pitchText(pitch+masterPitch)+' · ')+name+(seqLastNote.requested&&sequence.steps[index]?.patch!==seqLastNote.requested?' · edit queued':'');
+}
+function transport(){
+ const quiet=running||tailing||busy||seqRunning||!!audioTest;
+ if(hoverQuiet!==quiet){
+  hoverQuiet=quiet;$('instrument').classList.toggle('audio-active',quiet);
+  for(const el of cells.values()){if(quiet)el.removeAttribute('title');else el.title=el.getAttribute?.('aria-label')??'';}
+ }
+ updateTrigger();renderSequenceTransport();renderDSPSettings();renderInstrumentCommands();renderAudioDiagnostics();renderFeedbackTrace();
+ const status=$('status');status.textContent=audioTest?'Audio test':busy?'Starting…':seqPaused?'Sequence paused':running?'Playing':tailing?'Processor / tail active':'Stopped';
+ const button=$('play');button.disabled=busy;button.classList.toggle('running',(running||tailing||!!audioTest)&&!seqRunning);button.innerHTML='<span class="play-icon">'+((running||tailing||audioTest)&&!seqRunning?'■':'▶')+'</span> '+(audioTest?'Stop test':seqRunning?'Play matrix':running?'Stop':tailing?'Stop audio':'Start');
+ $('matrix-signal').hidden=!running||seqRunning||seqStarting;
+}
+function acceptMatrixSignal(m){
+ if(!running||seqRunning||m.id!==sourceId)return;
+ const output=$('matrix-signal');
+ let connected=0;const outputSuffix=':'+topology.output;
+ for(const [key,gain] of pins)if(gain>0&&key.endsWith(outputSuffix))connected++;
+ const reason=!connected?'Connect an oscillator to OUT.':volume===0?'Output volume is zero.':'Check output-pin and master envelopes, and source frequency envelopes. Tap Trigger to restart.';
+ const level=span=>span>0.00002?Math.round(20*Math.log10(Math.max(span/2,1e-8)))+' dBFS':'silent';
+ let message=!connected?'Connect an oscillator to OUT.'+(m.span>0.00002?' · Reverb tail':''):m.span>0.00002?'Output signal · '+(m.channels?'L '+level(m.channels[0].span)+' · R '+level(m.channels[1].span):level(m.span)):'No varying audio · '+reason;
+ if(m.engineRevision!==111)message+=' · Audio engine version mismatch; reload the page.';
+ if(m.dspRate)message+=' · DSP '+(m.dspRate/1000).toFixed(1).replace(/\.0$/,'')+' kHz';
+ if(Array.isArray(m.limited)&&m.limited.length)message+=' · '+m.limited.map(i=>names[i]).join(', ')+' at internal bandwidth limit';
+ if(Number.isFinite(m.masterEnvelope)&&m.masterEnvelope<.9999)message+=' · Master env '+Math.round(m.masterEnvelope*100)+'%';
+ if(selectedPin!==null&&Array.isArray(m.outputEnvelopes)){const active=m.outputEnvelopes.find(e=>e.key===selectedPin);if(active)message+=' · OUT env '+Math.round(active.value*100)+'%';}
+ if(Array.isArray(m.sync))for(const {osc,hz} of m.sync)message+=' · OSC '+(osc+1)+' sync '+Math.round(hz).toLocaleString()+' resets/s'+(hz===0?' (below threshold or no rising edges)':'');
+ if(Array.isArray(m.pwm))for(const {osc,low,high} of m.pwm){
+  const a=Math.round(low*100),b=Math.round(high*100);
+  message+=' · OSC '+(osc+1)+' PWM '+(a===b?a:a+'–'+b)+'%'+(a===b?' (steady; check modulation envelopes)':'');
+ }
+ const device=ctx?readPlaybackStats(ctx,performance.now()):null;
+ const gaps=m.renderGaps??0,underruns=device?.underrunEvents??0;
+ audioGapSummary='Render gaps: '+gaps+' · Device underruns: '+(device?underruns:'unavailable');
+ if(Number.isFinite(m.reverbFrames))audioGapSummary+=' · Reverb '+(m.wet===0&&m.wetTarget===0&&!m.reverbActive?'bypassed':m.reverbActive?'active':'idle')+' ('+m.reverbFrames.toLocaleString()+' tank samples)';
+ if(activePalette==='output-palette')renderAudioDiagnostics();
+ if(gaps>0||underruns>0)message='Audio gaps: render '+gaps+' ('+Math.round(1000*(m.renderGapFrames??0)/(ctx?.sampleRate??48000))+' ms)'+(device?' · device '+underruns:'')+' · '+message;
+ if(activePalette==='matrix-palette'&&output.textContent!==message){output.textContent=message;output.title=message;}
+ logSync('matrix-signal',{peak:m.peak,span:m.span,channels:m.channels,frequency:m.frequency,renderFrequency:m.renderFrequency,dspRate:m.dspRate,engineRevision:m.engineRevision,sync:m.sync,masterEnvelope:m.masterEnvelope,outputEnvelopes:m.outputEnvelopes,limited:m.limited,frame:m.frame,outputPins:connected,state:ctx?.state,renderGaps:m.renderGaps,renderGapFrames:m.renderGapFrames,underrunEvents:device?.underrunEvents,underrunDuration:device?.underrunDuration});
+}
+function error(message){$('error').textContent=message;$('error').hidden=false;if(activePalette==='sequencer-panel')setSequenceHealth(message);}
+function setSequenceHealth(message){
+ const el=$('sequence-health');el.textContent=message;el.hidden=!message;
+}
+function releaseScreenWake(){
+ const lock=wakeLock;wakeLock=null;if(lock)lock.release().catch(()=>{});
+}
+async function acquireScreenWake(){
+ if(!seqRunning||seqPaused||wakeLock||wakePending||!navigator.wakeLock||document.visibilityState==='hidden')return;
+ wakePending=true;
+ try{
+  const lock=await navigator.wakeLock.request('screen');
+  if(!seqRunning||seqPaused){await lock.release();return;}
+  wakeLock=lock;logSync('wake-lock',{held:true});
+  lock.addEventListener('release',()=>{if(wakeLock===lock)wakeLock=null;logSync('wake-lock',{held:false});});
+ }catch(e){logSync('wake-lock-unavailable',{message:e.message});}
+ finally{wakePending=false;}
+}
+function recoverAudio(){
+ const audio=ctx;if(!audio||!seqRunning||seqPaused||document.visibilityState==='hidden'||audio.state==='running'||audio.state==='closed'||audioRecovery)return;
+ setSequenceHealth('Audio interrupted · resuming…');
+ logSync('audio-resume-attempt',{state:audio.state,beat:seqLatestRendered?.beat});
+ const recovery=resumeAudio(audio).then(()=>{
+  if(audio.state!=='running')throw Error('Audio device is still interrupted');
+  if(ctx===audio&&seqRunning){setSequenceHealth('');logSync('audio-resumed',{state:audio.state,beat:seqLatestRendered?.beat});}
+ }).catch(e=>{
+  if(ctx===audio&&seqRunning&&!seqPaused){logSync('audio-resume-failed',{state:audio.state,message:e.message});setSequenceHealth('Audio interrupted · tap Pause, then Play to retry.');}
+ }).finally(()=>{if(audioRecovery===recovery)audioRecovery=null;});
+ audioRecovery=recovery;
+}
+function failSequenceAudio(detail,kind){
+ logSync(kind,{message:detail,state:ctx?.state,beat:seqLatestRendered?.beat,displayBeat:seqVisualBeat,...deviceClockDiagnostics(ctx)});
+ resetNotePresentation();seqRunning=false;seqPaused=false;seqAwaitingResume=false;seqBefore=null;setActiveStep(-1);seqLastNote=null;running=false;tailing=false;releaseScreenWake();
+ const message='Audio stopped unexpectedly. Tap Start or Play to restart; export the sync log.';
+ error(message);setSequenceHealth(message);closeAudioOutput();transport();
+}
+function cancelTailWatchdog(){if(tailWatchdog!==null){clearTimeout(tailWatchdog);tailWatchdog=null;}}
+function closeAudioOutput(reason='graph-closed'){
+ if(feedbackTraceState==='recording'||feedbackTraceState==='waiting'){feedbackTraceState='idle';feedbackTraceReport=null;renderFeedbackTrace();}
+ // Disconnect the native graph even if the worklet has stopped responding.
+ // Clear references first so delayed messages cannot close a new context.
+ cancelTailWatchdog();outputScope?.setGraph(null,null);const audio=ctx,worklet=node,safety=outputSafetyGain,session=diagnosticSession;ctx=null;node=null;outputSafetyGain=null;tailing=false;emergencyStopping=false;diagnosticSession=null;
+ if(session){try{worklet?.port.postMessage({type:'diagnostic-flush',flushId:'disconnect'});}catch{}}
+ try{worklet?.disconnect?.();safety?.disconnect?.();}catch{}
+ if(session)finishDiagnostic(session,audio,worklet,reason);
+ else if(audio?.state!=='closed'){
+  // Let already rendered fade-out samples reach the device before closing
+  // a functioning context. Diagnostics keeps it alive for post-roll anyway.
+  if((reason==='rendered'||reason==='manual-stop-audio'||reason==='dry-timeout'||reason==='timeout')&&audio?.state==='running'&&typeof audio.getOutputTimestamp==='function'){
+   const delay=Math.ceil(1000*Math.max(.025,(audio.baseLatency??0)+(audio.outputLatency??0)));
+   setTimeout(()=>audio.close().catch(()=>{}),Math.min(1000,delay));
+  }else audio?.close().catch(()=>{});
+ }
+}
+function finishTail(expectedNode,expectedId,reason){
+ if(expectedNode!==node||sourceId!==expectedId||running||!tailing)return;
+ // Normal completion follows the actual sample-clock fade and FIR/reverb
+ // drain, never an arbitrary UI timeout. A watchdog or second Stop uses
+ // a native gain ramp so even a tardy worklet cannot be cut mid-wave.
+ if(reason==='timeout'||reason==='dry-timeout'||reason==='manual-stop-audio'){
+  if(emergencyStopping)return;
+  emergencyStopping=true;cancelTailWatchdog();
+  const audio=ctx,gain=outputSafetyGain?.gain;
+  logSync('stop-emergency-fade',{id:expectedId,reason,state:audio?.state});
+  audioGapSummary+=' · '+(reason==='manual-stop-audio'?'Stopping audio':'Processor response delayed')+' · safety fade';
+  const close=(rendered)=>{
+   if(node!==expectedNode||sourceId!==expectedId||running||!tailing)return;
+   logSync('stop-emergency-complete',{id:expectedId,reason,fadeRendered:rendered});
+   audioGapSummary+=' · '+(rendered?'safety fade rendered':'audio clock stalled; forced close');
+   closeAudioOutput(reason);transport();
+  };
+  if(!gain||audio?.state!=='running'){close(false);return;}
+  const start=audio.currentTime,end=start+.008,deadline=performance.now()+1500;
+  try{gain.cancelScheduledValues?.(start);gain.setValueAtTime(1,start);gain.linearRampToValueAtTime(0,end);diagnosticEvent('safety-gain-ramp',{startContextSeconds:start,endContextSeconds:end,from:1,to:0,reason});}catch{close(false);return;}
+  const poll=()=>{
+   if(node!==expectedNode||sourceId!==expectedId||running||!tailing)return;
+   if(audio.currentTime>=end+128/audio.sampleRate){close(true);return;}
+   if(audio.state!=='running'||performance.now()>=deadline){close(false);return;}
+   tailWatchdog=setTimeout(poll,20);
+  };
+  tailWatchdog=setTimeout(poll,20);renderAudioDiagnostics();return;
+ }
+ if(emergencyStopping)return;
+ audioGapSummary+=' · tail ended';
+ closeAudioOutput(reason);transport();
+}
+function stopAll(){
+ if(emergencyStopping)return;
+ if(audioTest)finishAudioTest(audioTest);
+ if(busy)return;
+ const dryStop=!seqRunning&&wet===0;
+ diagnosticSession?.markStop(ctx?.currentTime);if(diagnosticSession){diagnosticSession.stopSnapshot=diagnosticPatchSnapshot();sampleDiagnosticDevice(diagnosticSession,ctx);}
+ stepPreviewIndex=-1;
+ stopSequence();seqAuditionName=null;running=false;cancelTailWatchdog();
+ if(!node){closeAudioOutput();transport();return;}
+ tailing=true;const stoppedNode=node,id=++sourceId;
+ audioGapSummary='Stop sent · waiting for audio processor'+(dryStop?' · dry bypass':'');logSync('matrix-stop-sent',{id,wet,dryStop,state:ctx?.state});
+ send('source',{on:false,id});
+ // Normal completion is driven by the worklet. If its render clock
+ // stalls, never wait forever for the tail-ended message.
+ tailWatchdog=setTimeout(()=>finishTail(stoppedNode,id,dryStop?'dry-timeout':'timeout'),dryStop?2000:Math.ceil((1.5*config.reverbTail.max+2)*1000));
+ transport();
+}
+function startStop(){
+ if(audioTest){finishAudioTest(audioTest);return;}
+ if(busy)return;
+ if(seqRunning){
+  // Audition the explicitly loaded editor, or the standalone matrix
+  // after ordinary sequence inspection, even when playback was paused.
+  stopSequence(false);running=false;return startPlayback();
+ }
+ if(running)return stopAll();
+ if(tailing){finishTail(node,sourceId,'manual-stop-audio');return;}
+ return startPlayback();
+}
+// Native pickers can dispatch change after their opening gesture, when
+// autoplay permission has expired. Prepare a silent context on the gesture.
+function getAudioContext(){
+ if(!ctx){
+  const Audio=window.AudioContext||window.webkitAudioContext;
+  if(!Audio)throw Error('Web Audio is unavailable in this browser.');
+  // Android's 4 ms interactive device callback left very little margin for
+  // scheduling jitter. Playback mode requests a native continuous-playback
+  // buffer instead; the browser reports its actual latency.
+  ctx=new Audio({latencyHint:'playback'});playbackStatsAt=-Infinity;playbackStatsSample=null;
+  const audio=ctx;lastAudioRate=audio.sampleRate;$('audio-rate').textContent=audio.sampleRate.toLocaleString()+' Hz';audio.addEventListener('statechange',()=>{
+   if(ctx!==audio)return;
+   if(!seqRunning){if(audio.state==='closed'){closeAudioOutput();running=false;transport();return;}if(running&&audio.state!=='running'){logSync('matrix-audio-state',{state:audio.state});$('matrix-signal').textContent='Audio device '+audio.state+' · tap Stop, then Start.';}return;}
+   logSync('audio-state',{state:audio.state,beat:seqLatestRendered?.beat,...deviceClockDiagnostics(audio)});
+   if(audio.state==='running'){setSequenceHealth('');return;}
+   if(audio.state==='closed'){failSequenceAudio('AudioContext closed unexpectedly','audio-closed');return;}
+   if(!seqPaused){setSequenceHealth('Audio interrupted · waiting to resume');recoverAudio();}
+  });
+ }
+ return ctx;
+}
+function primePickerAudio(){
+ if(running||busy||tailing)return;
+ try{
+  const audio=getAudioContext();
+  audio.resume().catch(()=>{});
+  // A picker may be opened without selecting a patch. Do not leave an
+  // unused context running indefinitely.
+  if(!node)setTimeout(()=>{
+   if(ctx===audio&&!node&&!running&&!busy){
+    ctx=null;audio.close().catch(()=>{});
+   }
+  },60000);
+ }catch{}
+}
+function wirePickerAudio(el){
+ for(const event of ['pointerdown','pointerup','click','keydown'])el.addEventListener(event,primePickerAudio);
+ el.addEventListener('pointerdown',()=>{if(seqRunning)logSync('picker-open',{control:el.getAttribute?.('aria-label')??el.id,...deviceClockDiagnostics(ctx)});});
+ el.addEventListener('change',()=>{if(seqRunning)logSync('picker-change',{control:el.getAttribute?.('aria-label')??el.id,...deviceClockDiagnostics(ctx)});});
+}
+async function resumeAudio(audio){
+ if(audio.state==='running')return;
+ let timer;
+ try{
+  await Promise.race([
+   audio.resume(),
+   new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Audio permission is waiting for a tap. Tap Start to audition the selected patch.')),4000);})
+  ]);
+ }finally{clearTimeout(timer)}
+}
+// Two sustained, low-level reference tones isolate the browser/device path
+// from the AudioWorklet and arbitrary feedback, envelopes and wet routing.
+function renderAudioDiagnostics(){
+ const locked=diagnosticPreferenceLocked(),settings=$('settings-diagnostic-enabled'),heavy=$('settings-diagnostic-heavy');
+ if(settings&&heavy){settings.disabled=locked;if(!$('instrument-settings').open){settings.checked=diagnosticEnabled;heavy.checked=diagnosticDetail==='heavy';}heavy.disabled=locked||!settings.checked;}
+ const zip=$('diagnostic-download'),captureStatus=$('diagnostic-status');
+ if(zip)zip.disabled=!lastDiagnosticZip;
+ if(captureStatus&&captureStatus.textContent!==diagnosticStatus)captureStatus.textContent=diagnosticStatus;
+ for(const id of ['audio-gap-summary','settings-audio-gap-summary']){const status=$(id);if(status&&status.textContent!==audioGapSummary)status.textContent=audioGapSummary;}
+ for(const kind of ['native','worklet']){
+  const el=$('test-'+kind),disabled=busy||seqRunning;
+  if(el.disabled!==disabled)el.disabled=disabled;
+  const label=audioTest?.kind===kind?'Stop test':kind==='native'?'Device tone':'Engine tone';
+  if(el.textContent!==label)el.textContent=label;
+ }
+}
+function audioTestStatus(test){
+ let events='unavailable';try{const n=test.audio.playbackStats?.underrunEvents;if(Number.isFinite(n))events=n;}catch{}
+ return (test.kind==='native'?'Device':'Engine')+' tone · '+(test.kind==='native'?'native 440 Hz':test.factor+'× DSP, 440 Hz')+' · Render gaps: '+(test.kind==='native'?'not applicable':test.gaps)+' · Device underruns: '+events;
+}
+function finishAudioTest(test,failed=false){
+ if(audioTest!==test)return;
+ audioTest=null;clearTimeout(test.timer);clearTimeout(test.poll);
+ try{test.node?.disconnect?.();}catch{}
+ try{test.oscillator?.stop?.();}catch{}
+ if(!failed)audioGapSummary=audioTestStatus(test)+' · Ended';
+ test.audio.close().catch(()=>{});
+ transport();
+}
+async function startAudioTest(kind){
+ if(seqRunning||busy)return;
+ if(audioTest){const same=audioTest.kind===kind;finishAudioTest(audioTest);if(same)return;}
+ running=false;closeAudioOutput();
+ let test;
+ try{
+  const Audio=window.AudioContext||window.webkitAudioContext;
+  if(!Audio)throw Error('Web Audio is unavailable.');
+  const audio=new Audio({latencyHint:'playback'});
+  test={kind,audio,factor:dspFactor(),gaps:0,timer:null,poll:null,node:null,oscillator:null};audioTest=test;
+  audioGapSummary='Starting '+kind+' test…';transport();
+  await resumeAudio(audio);if(audioTest!==test)return;
+  if(kind==='native'){
+   const osc=audio.createOscillator(),gain=audio.createGain(),t=audio.currentTime;
+   test.oscillator=osc;test.node=gain;osc.type='sine';osc.frequency.value=440;
+   gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(.055,t+.015);
+   gain.gain.setValueAtTime(.055,t+7.96);gain.gain.linearRampToValueAtTime(0,t+8);
+   osc.connect(gain);gain.connect(audio.destination);osc.start(t);osc.stop(t+8.01);
+  }else{
+   const url=typeof OFFLINE_WORKLET_SOURCE==='string'?URL.createObjectURL(new Blob([OFFLINE_WORKLET_SOURCE],{type:'text/javascript'})):'./engine-v111.mjs';
+   try{await audio.audioWorklet.addModule(url);}finally{if(typeof OFFLINE_WORKLET_SOURCE==='string')URL.revokeObjectURL(url);}
+   if(audioTest!==test)return;
+   const t=createTopology(2,2),env={delay:0,attack:0,startLevel:1,level:1,release:null,endLevel:1,enabled:false};
+   const patch={name:'Audio diagnostic',topology:topologyStamp(t),frequency:[440,440,1,1],pins:[{source:0,row:t.output,gain:.5,ampEnv:env},{source:3,row:t.output,gain:.5,ampEnv:env}],sourceEnvs:Array(4).fill(env),masterEnv:env,volume:.12,wet:0,decay:.1};
+   const n=test.node=new AudioWorkletNode(audio,'patch-matrix',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],processorOptions:{...patch,frequencies:patch.frequency,oversampling:test.factor,modulation:config.modulation}});
+   n.port.onmessage=({data:m})=>{if(audioTest===test&&m.type==='matrix-signal'){test.gaps=m.renderGaps??0;audioGapSummary=audioTestStatus(test);renderAudioDiagnostics();}};
+   n.onprocessorerror=()=>{if(audioTest===test){audioGapSummary='Engine tone failed';finishAudioTest(test,true);}};
+   n.connect(audio.destination);n.port.postMessage({type:'matrix-start',patch,id:1});
+  }
+  const poll=()=>{if(audioTest!==test)return;audioGapSummary=audioTestStatus(test);renderAudioDiagnostics();test.poll=setTimeout(poll,1000);};
+  poll();test.timer=setTimeout(()=>finishAudioTest(test),8050);
+ }catch(e){if(test&&audioTest===test){audioGapSummary='Audio test failed: '+e.message;finishAudioTest(test,true);}else if(!test){audioGapSummary='Audio test failed: '+e.message;transport();}}
+}
+async function startPlayback(mode='matrix',stepVolume=1){
+ if(audioTest)finishAudioTest(audioTest);
+ if(busy||running)return;
+ busy=true;cancelTailWatchdog();
+ if(emergencyStopping&&outputSafetyGain&&ctx){const g=outputSafetyGain.gain;g.cancelScheduledValues?.(ctx.currentTime);g.setValueAtTime(1,ctx.currentTime);emergencyStopping=false;}
+ transport();$('error').hidden=true;
+ try{
+  const audio=getAudioContext();
+  await resumeAudio(audio);
+  if(audio.state!=='running')throw Error('Audio device is not running. Tap Start again.');
+  if(!node){
+   const moduleURL=typeof OFFLINE_WORKLET_SOURCE==='string'?URL.createObjectURL(new Blob([OFFLINE_WORKLET_SOURCE],{type:'text/javascript'})):'./engine-v111.mjs';
+   try{await ctx.audioWorklet.addModule(moduleURL);}finally{if(typeof OFFLINE_WORKLET_SOURCE==='string')URL.revokeObjectURL(moduleURL);}
+   activeDSPFactor=dspFactor();
+   $('audio-rate').textContent=audio.sampleRate.toLocaleString()+' Hz · DSP '+(audio.sampleRate*activeDSPFactor).toLocaleString()+' Hz';
+   const capture=beginDiagnostic(audio,mode);
+   node=new AudioWorkletNode(ctx,'patch-matrix',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],processorOptions:{diagnosticCapture:capture?capture.info.diagnosticMode:false,centerScale:centerScalePercent/100,amplitudeEnvelopesEnabled:globalAmpEnabled,frequencyEnvelopesEnabled:globalFreqEnabled,oversampling:activeDSPFactor,topology:topologyStamp(topology),frequencies:frequency,volume,wet,decay,reverbUnlocked,pins:pinArray(),masterEnv,sourceEnvs,modulation:config.modulation}});
+   const worklet=node;let startupReadyResolve;
+   node.onprocessorerror=e=>{if(node===worklet)failSequenceAudio(e?.message??'AudioWorklet processor error','processor-error');};
+   node.port.onmessage=({data:m})=>{
+    if(m.type==='startup-ready'){capture?.event({type:m.type,atMs:performance.now(),...m});startupReadyResolve?.(m);return;}
+    if(capture&&m.type==='sequence-note')capture.lastRenderedSequenceNote={name:m.voice?.startsWith('saved:')?m.voice.slice(6):m.patch?.name??'Current',voice:m.voice??null,muted:!!m.muted,step:m.index,contextFrame:m.contextFrame,patchId:m.patchId};
+    if(acceptDiagnostic(capture,m))return;if(capture&&['source-stopped','tailEnded','render-gap','sequence-note','sequence-complete','sequence-transport','matrix-signal'].includes(m.type))capture.event({type:'worklet-event',atMs:performance.now(),contextSeconds:audio.currentTime,message:m});if(node!==worklet)return;if(m.type==='source-stopped'){if(m.id===sourceId&&tailing){audioGapSummary='Stop acknowledged · wet '+Math.round(m.wet*100)+'% · reverb '+(m.reverbActive?'active':'empty')+' ('+m.reverbFrames.toLocaleString()+' tank samples)';logSync('matrix-stop-ack',m);renderAudioDiagnostics();}return;}if(m.type==='feedback-trace'){receiveFeedbackTrace(m);return;}if(m.type==='matrix-signal'){acceptMatrixSignal(m);return;}if(m.type==='sequence-paused'){if(seqRunning&&m.id===seqId)logSync('paused-confirmed',m);return;}if(m.type==='render-gap'||m.type==='sequence-skipped'){if(seqRunning&&m.id===seqId)logSync(m.type,m);return;}if(m.type==='sequence-transport'){acceptTransport(m);return;}if(m.type==='sequence-complete'){if(seqRunning&&m.id===seqId){logSync('sequence-complete',m);stopAll();}return;}if(m.type==='sequence-note'){queueSequenceNote(m);return;}if(m.type==='sequence-frequency-state'){sequenceFrequencyState(m);return;}if(m.type==='tailEnded'&&!busy)finishTail(worklet,m.id,'rendered');};
+   const safety=outputSafetyGain=audio.createGain();safety.gain.value=1;node.connect(safety);
+   if(capture){
+    const probe=capture.probe=new AudioWorkletNode(audio,'patch-output-probe',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:'explicit',channelInterpretation:'discrete'});
+    probe.port.onmessage=({data:m})=>acceptDiagnostic(capture,m);
+    probe.onprocessorerror=()=>{capture.event({type:'probe-error',atMs:performance.now()});if(capture.finish)capture.finish('probe-error');else if(node===worklet)failSequenceAudio('Output recording processor failed','probe-error');};
+    safety.connect(probe);probe.connect(audio.destination);
+   }else safety.connect(ctx.destination);
+   outputScope?.setGraph(audio,safety);
+   // Keep the synth silent until the actual worklet clock has delivered
+   // 0.75 s of contiguous render frames. Initial browser/device gaps
+   // are logged separately rather than allowed to interrupt the new note.
+   let readyTimer;
+   const ready=await new Promise(resolve=>{
+    startupReadyResolve=resolve;
+    readyTimer=setTimeout(()=>resolve(null),4000);
+    send('prepare-start');
+   });
+   clearTimeout(readyTimer);startupReadyResolve=undefined;
+   if(node!==worklet||ctx!==audio||audio.state!=='running')throw Error('Audio startup interrupted. Tap Start again.');
+   if(!ready){logSync('startup-settle-timeout',{contextSeconds:audio.currentTime});throw Error('Audio render clock did not settle. Tap Start again.');}
+   if(ready.engineRevision!==111)throw Error('Audio engine version mismatch (expected 111, received '+ready.engineRevision+'). Reload the page.');
+   if(capture){sampleDiagnosticDevice(capture,audio);capture.event({type:'audible-start-ready',atMs:performance.now(),contextSeconds:audio.currentTime,workletReady:!!ready,frame:ready?.frame??null});}
+
+  }
+  running=true;tailing=false;audioGapSummary='Measuring playback…';
+  if(mode==='matrix'){
+   const patch=currentPreset('Current');
+   if(sequence&&seqSelected<0){seqWorkingPatch=sequence.currentPatch=patch;deferSequenceSave();}
+   logSync('matrix-start',{outputPins:patch.pins.filter(p=>p.row===topology.output).length,volume,wet,frequency:patch.frequency,state:audio.state,sampleRate:audio.sampleRate});
+   $('matrix-signal').textContent='Checking output…';
+   send('matrix-start',{patch,id:++sourceId,stepVolume:stepPreviewIndex>=0?sequence.steps[stepPreviewIndex]?.volume??1:stepVolume,stepSoftClip:stepPreviewIndex<0||sequence.steps[stepPreviewIndex]?.softClip!==false});
+  }
+ }catch(e){error('Cannot start audio: '+e.message);closeAudioOutput();running=false}
+ finally{busy=false;transport()}
+}
+async function boot(){
+ try{
+  let ini;
+  if(typeof OFFLINE_CONFIG==='string')ini=OFFLINE_CONFIG;
+  else{const response=await fetch('config-v111.ini',{cache:'no-cache'});if(!response.ok)throw Error('Cannot load config.ini');ini=await response.text();}
+  config=parseIni(ini);readStartingTopology();readDSPPreference();readPerformancePreferences();
+  readDiagnosticPreference();renderAudioDiagnostics();
+  $('diagnostic-download').addEventListener('click',downloadDiagnostic);
+  for(const action of ['click','input','change','keydown','pointerdown','pointerup'])document.addEventListener(action,recordDiagnosticUI,true);
+  $('feedback-trace').addEventListener('click',clickFeedbackTrace);$('test-native').addEventListener('click',()=>startAudioTest('native'));$('test-worklet').addEventListener('click',()=>startAudioTest('worklet'));
+  registerSynthListbox();registerEnvelopeGraph();
+  if(typeof IntersectionObserver==='function'){try{outputScope=new OutputScope({panel:$('matrix-scope'),canvas:$('scope-canvas'),enabled:$('scope-enabled'),channel:$('scope-channel'),windowSelect:$('scope-window'),rangeSelect:$('scope-range'),rangeLabel:$('scope-range-label'),status:$('scope-status')});}catch{$('scope-status').textContent='Scope unavailable';}}
+  // Load existing browser data before enabling editing or painting the matrix.
+  await storage.open([presetKey,stateKey,sequenceKey,savedSequencesKey]);
+  history=storage.readUndo('patch').filter(entry=>!entry.saved||entry.libraryDelete);sequenceHistory=storage.readUndo('sequence');
+  undoSerial=Math.max(history.at(-1)?.undoOrder??0,sequenceHistory.at(-1)?.undoOrder??0);
+  const savedState=storage.read(stateKey,null);
+  let size=startingTopology;
+  if(validPreset(savedState?.current)){try{size=patchTopology({topology:savedState.topology??savedState.current.topology});}catch{size=patchTopology(savedState.current);}}
+  configureModelTopology(size.audioCount,size.lfoCount,config);
+  renderMatrix();
+  const current=readPatchState();
+  setRange($('pin-volume'),config.pinVolume,config.pinVolume.default);$('pin-min').textContent=pct(config.pinVolume.min);$('pin-max').textContent=pct(config.pinVolume.max);
+  if(current)restorePreset(current,false,true,true,true);else resetPatch(false);
+  $('reverb-unlock').addEventListener('click',toggleReverb);
+  const centerSlider=$('frequency');
+  centerSlider.addEventListener('pointerdown',()=>{if(!centerSlider.disabled&&!allEnvelopeScope())beginSliderEdit('frequency')});
+  centerSlider.addEventListener('input',e=>{if(centerSlider.disabled)return;if(allEnvelopeScope())setCenterScalePercent(2**Number(e.target.value));else{beginSliderEdit('frequency');editCenterFrequency(2**Number(e.target.value));rememberConnected();updateSaveButton();}});
+  for(const evt of ['change','blur','pointerup','pointercancel'])centerSlider.addEventListener(evt,finishSliderEdit);
+  wireSlider('pin-volume',editPinGain);
+  $('remove').addEventListener('click',removeSelectedPin);
+  for(const kind of envelopeKinds){
+   const graph=$(kind+'-graph');
+   graph.addEventListener('envelopestart',()=>{for(const other of envelopeKinds)if(other!==kind)$(other+'-graph').stop?.();for(const spinner of distributionSpinners.values())spinner.stop();if(newRandomMode)beginTemplateGesture();else beginSliderEdit(kind+'-graph');});
+   graph.addEventListener('envelopeend',()=>{if(newRandomMode)finishTemplateGesture();else finishSliderEdit();});
+   graph.addEventListener('envelopechange',e=>{
+    if(seqPreviewPending)return;
+    const {envelope,fields,levelShift}=e.detail,values=Object.fromEntries(fields.map(f=>[f,envelope[f]]));
+    if(newRandomMode){for(const [f,v] of Object.entries(values))setTemplateField(kind,f,v);}
+    else{if(levelShift!==undefined)applyEnvelopeVerticalShift(kind,envelopeTargets(kind),levelShift);else applyEnvelopeValues(kind,envelopeTargets(kind),values);rememberConnected();updateSaveButton();}
+    renderEnvelopeUI();
+   });
+   for(const field of envelopeFields){
+    const spin=$(kind+'-'+field+'-distribution');
+    const binding=bindNumberSpinner(spin,{min:0,max:100,step:10,getValue:()=>templateValue(kind,templateFieldKey(kind,field),field).percent,setValue:v=>{setTemplateField(kind,field,undefined,v);renderEnvelopeUI();},onStart:()=>{for(const k of envelopeKinds)$(k+'-graph').stop?.();beginTemplateGesture();},onEnd:finishTemplateGesture,isEnabled:()=>newRandomMode&&!seqPreviewPending&&!(kind==='amp'&&field==='delay'&&(extraSelectedPins.size&&!matrixAllMode?pinSelectionKeys().every(k=>outputDelayForbidden(k)):outputDelayForbidden(envelopeScope(kind)))),pixelsPerTick:8});
+    distributionSpinners.set(kind+'-'+field,binding);
+   }
+  }
+  $('envelope-enabled').addEventListener('change',e=>setScopedEnvelopeEnabled(e.target.checked));
+  $('global-amplitude-envelopes').addEventListener('change',e=>setGlobalEnvelopeEnabled('amp',e.target.checked));
+  $('global-frequency-envelopes').addEventListener('change',e=>setGlobalEnvelopeEnabled('freq',e.target.checked));
+  $('envelope-new-random').addEventListener('click',()=>setNewRandomMode(!newRandomMode));
+  $('random-envelopes').addEventListener('click',randomEnvelopes);
+  $('trigger').addEventListener('click',triggerEnvelopes);
+  wireSlider('output-volume',v=>editOutputField('volume',v));
+  wireSlider('wet',v=>editOutputField('wet',v));
+  wireSlider('tail',v=>editOutputField('decay',v));
+  $('play').addEventListener('click',startStop);$('reset').addEventListener('click',()=>resetPatch());$('reset').disabled=false;$('random').addEventListener('click',randomPatch);$('random').disabled=false;$('back').addEventListener('click',backPatch);$('save').addEventListener('click',()=>{if(activeNamedPatch())savePreset();});$('save-new')?.addEventListener('click',()=>savePreset(true));updateSaveButton();
+  wireFileExchange(null,'patch-file','patches');wirePickerAudio($('saved-patches'));
+  readPresets();setupSequence();setupInstrumentSettings();updateBack();transport();
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){finishSliderEdit();persistState();if(sequence)persistSequence();void storage.flush()}if(seqRunning){logSync('visibility',{state:document.visibilityState,...deviceClockDiagnostics(ctx)});if(document.visibilityState==='visible'){acquireScreenWake();recoverAudio();}}});
+  for(const event of ['focus','blur'])window.addEventListener(event,()=>{if(seqRunning){logSync('window-'+event,deviceClockDiagnostics(ctx));if(event==='focus'){acquireScreenWake();recoverAudio();}}});
+  window.addEventListener('pagehide',()=>{finishSliderEdit();persistState();if(sequence)persistSequence();storage.checkpoint();void storage.flush()});
+ }catch(e){error(e.message)}
+}
+boot();
