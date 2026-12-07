@@ -30,13 +30,11 @@ html{scroll-behavior:auto;scroll-snap-type:none;scroll-padding:0}
 .seq-toolbar{position:relative;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(66px,1.25fr);gap:4px;align-items:stretch;flex:none}
 .seq-toolbar button{min-height:48px;font-size:.8rem;padding:4px 2px}
 .seq-toolbar #sequence-play{font-size:.9rem;min-width:0}
-.sequence-more .seq-livebar{margin-bottom:8px}
 /* Overlay is anchored to the toolbar, not part of the frame's flow. */
 .sequence-more{position:absolute;right:0;bottom:calc(100% + 6px);z-index:8;width:min(100%,23rem);max-height:min(64dvh,27rem);padding:10px;overflow:auto;overscroll-behavior:contain}
 .sequence-more .sequence-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-items:stretch}
 .sequence-more .sequence-actions select{max-width:none;width:100%}
 .sequence-more .sequence-top{flex-direction:column;align-items:stretch;gap:10px;margin-top:12px}
-.sequence-more .sequence-master-control{width:100%}
 .sequence-help-details{font-size:.78rem;color:var(--muted);margin-top:9px}
 .sequence-help-details summary{cursor:pointer;padding:5px 0}
 .sequence-help-details .seq-legend{margin:8px 0 0;line-height:1.4;max-height:none}

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {mountEnvelopeEditors,jogSpinnerRate,renderRepeatButton} from '../v123/ui-components.mjs';
-import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v123/popup-panel.mjs';
-import {ScopeComparison,drawVanillaScope} from '../v123/scope-comparison.mjs';
-import {scopeWindow,autoScopeMilliseconds} from '../v123/output-scope.mjs';
+import {mountEnvelopeEditors,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../v124/ui-components.mjs';
+import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v124/popup-panel.mjs';
+import {ScopeComparison,drawVanillaScope} from '../v124/scope-comparison.mjs';
+import {scopeWindow,autoScopeMilliseconds} from '../v124/output-scope.mjs';
 let checks=0;
 function check(value,label){assert.ok(value,label);checks++;console.log('PASS',label);}
 class El{
@@ -100,8 +100,12 @@ check(source.connections.size===2&&source.connections.has(destination)&&raf.size
 comparison.setGraph(null,null);
 check(source.connections.size===1&&raf.size===0,'audio stop releases all scope resources');
 const repeat=new El();renderRepeatButton(repeat,true);
-check(repeat.innerHTML.includes('<svg')&&repeat.attrs['aria-label']==='Once playback','Once icon and accessible label');
-renderRepeatButton(repeat,false);check(repeat.attrs['aria-label']==='Loop playback','Loop icon and accessible label');
+check(repeat.attrs['data-icon']==='once'&&repeat.attrs['aria-label']==='Once playback','Once arrow icon and accessible label');
+renderRepeatButton(repeat,false);check(repeat.attrs['data-icon']==='loop'&&repeat.attrs['aria-label']==='Loop playback','Loop arrow and accessible label');
+setTransportIcon(repeat,'pause','Pause sequence');check(repeat.attrs['data-icon']==='pause'&&repeat.attrs['aria-label']==='Pause sequence','shared pause icon');
+check(followScrollTarget(0,200,400,100)===0,'Follow does not invent space for a single visible row');
+check(followScrollTarget(0,1000,400,-100)===0&&followScrollTarget(500,1000,400,300)===600,'Follow clamps first and last rows to content');
+check(followScrollTarget(200,1000,400,140)===340,'Follow centers an interior row');
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 check((html.match(/class="popup-panel /g)||[]).length===10&&!html.includes('class="popup-grip"'),'all ten popups use shared generated chrome');
 console.log(checks+' component checks passed');

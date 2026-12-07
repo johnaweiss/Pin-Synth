@@ -1,12 +1,10 @@
-# Approved pending work after v123
+# Approved pending work after v124
 
 ## Batch 2 — scopes
 - Pin context Solo popup scope: inspect selected pin alone; for audio oscillator pins also solo in actual output. Closing scope must not end solo. Provide explicit exit from solo. Keep capture and measurement overhead low.
 
 ## Batch 3 — matrix and sequencer
-- Shared transport icons across all screens: reproduce the reference shapes in our own consistent icon style (straight right-pointing arrow for Once; rounded circular arrow for Loop; triangle for Play, two vertical bars for Pause, square for Stop). No visible text on these buttons; retain accessible names and tooltips.
-- Reuse the existing shared toolbar/transport button component and consistent icon sizing, color, stroke and visual weight. Place Stop immediately beside Play/Pause. Preserve existing transport semantics, including matrix Stop/tail behavior.
-- Centralize all GUI presentation in shared CSS and design tokens; remove JavaScript-authored styling, inline presentation attributes and duplicate styles. JavaScript may switch semantic state/classes; data-dependent drawing and geometry remain functional rather than static styling.
+- Continue centralized GUI styling/code sharing audit (outside the completed shared transport icons and sequencer slider row): eliminate obsolete static JS-authored presentation and consolidate duplicated CSS. Functional drag/resize geometry remains dynamic.
 - Confirm random pitch and random order independence only if requested; v123 exposes the existing mutually exclusive random-pitch playback mode as a two-state button.
 - Right-click pin menu: Solo, Delete, Copy/Paste envelopes (do not copy source center frequency); preserve multiselection behavior and approval before paste.
 - Redo next to Undo, restoring the exact recorded post-change state (especially random patch); no rerandomization.
@@ -17,5 +15,6 @@
 - Continue cleanup with explicit checks: remove orphaned CSS selectors for retired matrix/sequence menus; reuse list/picker and popup-shell code rather than duplicate controls. Consolidate duplicated layout rules and design tokens when safe; no extra DSP hot-path redirects.
 
 ## Batch 4 — DSP
+- Supplied static case: v123 isolated the dominant upper-frequency content to OSC 3 Square → OSC 2 Amp (route 8:5) by replaying both supplied files at 48 kHz, each DSP factor, and with/without that single route. No DAC clipping observed offline. Compare actual device diagnostic and global envelope/DSP settings before attributing the reported extreme static to a numerical defect; retain original patch and algorithm for future comparison.
 - Retest the three retained feedback-math prototypes with matched inputs and deterministic captures before replacing DSP calculations.
 - Trace clicks and distortion at each signal-chain point; compare expected numeric samples with actual samples, distinguish legitimate modulation spikes, clipping and scheduling/underruns. Compare the same patch with identical volume and each DSP factor. Benchmark diagnostic overhead, using light/heavy/off and matched output; test long playback with diagnostics off.

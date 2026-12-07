@@ -81,7 +81,6 @@ button,input{font:inherit}button{-webkit-tap-highlight-color:transparent;touch-a
 .seq-patch:disabled{opacity:.7;cursor:default}
 @media(max-width:600px){.patch-picker{max-width:140px;padding-left:7px}}
 
-.sequence-master-control{margin-top:12px}.sequence-master-control input[type=range]{accent-color:var(--pin)}
 
 .reverb-unlock{color:var(--muted);background:var(--c-222a2e,#222a2e);border:1px solid var(--c-465157,#465157);border-radius:5px;padding:5px 10px;font-size:.8rem;font-weight:750}
 .reverb-unlock[aria-pressed="true"]{color:var(--pin);background:var(--c-51441f,#51441f);border-color:var(--pin)}
@@ -115,9 +114,6 @@ button,input{font:inherit}button{-webkit-tap-highlight-color:transparent;touch-a
 .seq-toolbar button{min-height:44px;padding:6px 3px;font-size:.92rem;font-weight:800;min-width:0;border-radius:6px}
 .seq-tool{background:var(--c-263139,#263139);border:1px solid var(--c-53636a,#53636a);color:var(--text)}
 .seq-tool[aria-pressed=true],.seq-tool[aria-expanded=true]{background:var(--c-51441f,#51441f);border-color:var(--pin);color:var(--pin)}
-.seq-livebar{display:flex;align-items:center;gap:8px;min-height:35px;font-size:.8rem;font-weight:650;flex:none}
-.seq-livebar input[type=range]{flex:1;min-width:0;margin:0;height:32px}
-.seq-livebar output{font:700 .86rem ui-monospace,monospace;white-space:nowrap;color:var(--accent);min-width:75px;text-align:right}
 .sequence-status{font-size:.76rem;margin:0;min-height:1.2em;line-height:1.2;overflow-wrap:anywhere;flex:none}
 .sequence-health{color:var(--c-ffd058,#ffd058);font-size:.74rem;padding:3px 5px;background:var(--c-332e1d,#332e1d);border-radius:4px}
 .sequence-more{flex:none;max-height:38dvh;overflow:auto}
@@ -125,8 +121,6 @@ button,input{font:inherit}button{-webkit-tap-highlight-color:transparent;touch-a
 .sequence-more .sequence-actions{justify-content:flex-start;gap:5px}
 .sequence-more button,.sequence-more select,.sequence-row-actions button{min-height:38px}
 .sequence-more .sequence-top{margin:6px 0 2px;align-items:center;gap:12px}
-.sequence-more .sequence-master-control{flex:1;margin:0;min-width:0}
-.sequence-more .sequence-master-control input{margin:2px 0}
 .sequence-row-actions{display:none;margin:0;flex:none}
 .sequence-row-actions.has-selection{display:flex}
 .sequence-scroll{position:relative;overflow-y:auto;overscroll-behavior-y:contain;scrollbar-color:var(--c-46565a,#46565a) var(--c-15191c,#15191c);min-height:0;max-height:70dvh;flex:1 1 auto;scroll-behavior:auto;overflow-anchor:none}
@@ -137,8 +131,6 @@ button,input{font:inherit}button{-webkit-tap-highlight-color:transparent;touch-a
 @media(max-width:420px){
  .seq-toolbar button{font-size:.8rem}
  .sequencer-panel{padding:7px 6px}
- .seq-livebar{gap:5px}
- .seq-livebar output{min-width:61px;font-size:.76rem}
  .sequence-more .seq-mode{min-width:95px}
  .sequence-row-actions .save-button{font-size:.7rem;padding:4px}
 }
