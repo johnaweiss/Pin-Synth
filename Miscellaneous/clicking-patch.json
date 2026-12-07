@@ -1,0 +1,1194 @@
+{
+  "format": "patch-matrix-synth",
+  "version": 1,
+  "kind": "patches",
+  "scope": "current",
+  "patches": [
+    {
+      "name": "Glimmer-SVF3QEJNX8F34",
+      "topology": {
+        "version": 1,
+        "audioCount": 3,
+        "lfoCount": 2
+      },
+      "frequency": [
+        457,
+        791.18,
+        54,
+        11.32,
+        13.71
+      ],
+      "pins": [
+        {
+          "source": 7,
+          "row": 12,
+          "gain": 0.23,
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0.99,
+            "attack": 1.05,
+            "level": 0,
+            "release": 0,
+            "endLevel": 1,
+            "enabled": true
+          }
+        },
+        {
+          "source": 4,
+          "row": 8,
+          "gain": 0.79,
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0,
+            "attack": 0,
+            "level": 0.18,
+            "release": 7.1,
+            "endLevel": 0,
+            "enabled": false
+          }
+        },
+        {
+          "source": 4,
+          "row": 1,
+          "gain": 0.62,
+          "ampEnv": {
+            "delay": 5,
+            "startLevel": 0,
+            "attack": 5,
+            "level": 0,
+            "release": 0,
+            "endLevel": 0.25,
+            "enabled": false
+          }
+        },
+        {
+          "source": 3,
+          "row": 5,
+          "gain": 0.09,
+          "ampEnv": {
+            "delay": 7.1,
+            "startLevel": 1,
+            "attack": 0,
+            "level": 0,
+            "release": 1.6,
+            "endLevel": 0.36,
+            "enabled": false
+          }
+        },
+        {
+          "source": 6,
+          "row": 10,
+          "gain": 0.08,
+          "ampEnv": {
+            "delay": 5,
+            "startLevel": 0.44,
+            "attack": 5,
+            "level": 0.35,
+            "release": null,
+            "endLevel": 0.32,
+            "enabled": false
+          }
+        },
+        {
+          "source": 0,
+          "row": 12,
+          "gain": 0.24,
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0.84,
+            "attack": 6.5,
+            "level": 0.4,
+            "release": 3.49,
+            "endLevel": 0.62,
+            "enabled": true
+          }
+        },
+        {
+          "source": 9,
+          "row": 4,
+          "gain": 0.47,
+          "ampEnv": {
+            "delay": 3.46,
+            "startLevel": 0,
+            "attack": 6.53,
+            "level": 0.19,
+            "release": null,
+            "endLevel": 0.58,
+            "enabled": true
+          }
+        },
+        {
+          "source": 8,
+          "row": 0,
+          "gain": 0.91,
+          "ampEnv": {
+            "delay": 3.3,
+            "startLevel": 0.08,
+            "attack": 0,
+            "level": 0.88,
+            "release": 0,
+            "endLevel": 0.62,
+            "enabled": true
+          }
+        }
+      ],
+      "envelopes": [
+        {
+          "key": "0:0",
+          "ampEnv": {
+            "delay": 4.38,
+            "startLevel": 0,
+            "attack": 5.61,
+            "level": 0,
+            "release": null,
+            "endLevel": 0,
+            "enabled": true
+          }
+        },
+        {
+          "key": "0:1",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0.87,
+            "attack": 2.1,
+            "level": 0.6,
+            "release": 1.55,
+            "endLevel": 0.52,
+            "enabled": false
+          }
+        },
+        {
+          "key": "0:12",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0.84,
+            "attack": 6.5,
+            "level": 0.4,
+            "release": 3.49,
+            "endLevel": 0.62,
+            "enabled": true
+          }
+        },
+        {
+          "key": "0:2",
+          "ampEnv": {
+            "delay": 3.82,
+            "startLevel": 1,
+            "attack": 0,
+            "level": 0,
+            "release": 6.17,
+            "endLevel": 0.33,
+            "enabled": false
+          }
+        },
+        {
+          "key": "0:4",
+          "ampEnv": {
+            "delay": 4.76,
+            "startLevel": 0,
+            "attack": 4.09,
+            "level": 0,
+            "release": 1.14,
+            "endLevel": 0,
+            "enabled": false
+          }
+        },
+        {
+          "key": "0:5",
+          "ampEnv": {
+            "delay": 7.9,
+            "startLevel": 0.2,
+            "attack": 0,
+            "level": 0.4,
+            "release": null,
+            "endLevel": 1,
+            "enabled": false
+          }
+        },
+        {
+          "key": "0:6",
+          "ampEnv": {
+            "delay": 3.58,
+            "startLevel": 0.68,
+            "attack": 6.41,
+            "level": 1,
+            "release": null,
+            "endLevel": 0.05,
+            "enabled": true
+          }
+        },
+        {
+          "key": "0:8",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0.16,
+            "attack": 6.5,
+            "level": 0.03,
+            "release": 2.5,
+            "endLevel": 0.26,
+            "enabled": true
+          }
+        },
+        {
+          "key": "10:0",
+          "ampEnv": {
+            "delay": 4.3,
+            "startLevel": 1,
+            "attack": 0,
+            "level": 1,
+            "release": null,
+            "endLevel": 0,
+            "enabled": false
+          }
+        },
+        {
+          "key": "10:1",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0.77,
+            "attack": 3.06,
+            "level": 0,
+            "release": 6.93,
+            "endLevel": 1,
+            "enabled": false
+          }
+        },
+        {
+          "key": "10:2",
+          "ampEnv": {
+            "delay": 3.5,
+            "startLevel": 0,
+            "attack": 3.5,
+            "level": 0,
+            "release": 2.99,
+            "endLevel": 0,
+            "enabled": false
+          }
+        },
+        {
+          "key": "10:4",
+          "ampEnv": {
+            "delay": 9.5,
+            "startLevel": 0,
+            "attack": 0,
+            "level": 0.2,
+            "release": 0,
+            "endLevel": 0,
+            "enabled": true
+          }
+        },
+        {
+          "key": "10:5",
+          "ampEnv": {
+            "delay": 6.07,
+            "startLevel": 1,
+            "attack": 0,
+            "level": 0.26,
+            "release": 3.92,
+            "endLevel": 0.37,
+            "enabled": false
+          }
+        },
+        {
+          "key": "10:6",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0.19,
+            "attack": 1.15,
+            "level": 0,
+            "release": 0.65,
+            "endLevel": 0.22,
+            "enabled": true
+          }
+        },
+        {
+          "key": "1:0",
+          "ampEnv": {
+            "delay": 9.7,
+            "startLevel": 0.8,
+            "attack": 0,
+            "level": 0,
+            "release": 0.29,
+            "endLevel": 0.8,
+            "enabled": false
+          }
+        },
+        {
+          "key": "1:1",
+          "ampEnv": {
+            "delay": 7.09,
+            "startLevel": 1,
+            "attack": 2.9,
+            "level": 1,
+            "release": 0,
+            "endLevel": 0,
+            "enabled": false
+          }
+        },
+        {
+          "key": "1:10",
+          "ampEnv": {
+            "delay": 7.81,
+            "startLevel": 1,
+            "attack": 1.01,
+            "level": 0.54,
+            "release": 1.17,
+            "endLevel": 0,
+            "enabled": true
+          }
+        },
+        {
+          "key": "1:12",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0,
+            "attack": 3.35,
+            "level": 0.6,
+            "release": 3.15,
+            "endLevel": 0,
+            "enabled": false
+          }
+        },
+        {
+          "key": "1:2",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0.57,
+            "attack": 7.55,
+            "level": 1,
+            "release": 1.3,
+            "endLevel": 0,
+            "enabled": true
+          }
+        },
+        {
+          "key": "1:4",
+          "ampEnv": {
+            "delay": 5.34,
+            "startLevel": 1,
+            "attack": 4.65,
+            "level": 0,
+            "release": 0,
+            "endLevel": 0,
+            "enabled": false
+          }
+        },
+        {
+          "key": "1:5",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0,
+            "attack": 0,
+            "level": 0.9,
+            "release": 8.3,
+            "endLevel": 0,
+            "enabled": true
+          }
+        },
+        {
+          "key": "1:6",
+          "ampEnv": {
+            "delay": 5.53,
+            "startLevel": 1,
+            "attack": 4.46,
+            "level": 1,
+            "release": null,
+            "endLevel": 0,
+            "enabled": true
+          }
+        },
+        {
+          "key": "1:8",
+          "ampEnv": {
+            "delay": 6.36,
+            "startLevel": 0,
+            "attack": 0,
+            "level": 0.79,
+            "release": 3.63,
+            "endLevel": 0.48,
+            "enabled": false
+          }
+        },
+        {
+          "key": "1:9",
+          "ampEnv": {
+            "delay": 0.5,
+            "startLevel": 0.57,
+            "attack": 0,
+            "level": 0.31,
+            "release": 0.5,
+            "endLevel": 0.4,
+            "enabled": false
+          }
+        },
+        {
+          "key": "2:0",
+          "ampEnv": {
+            "delay": 1.73,
+            "startLevel": 0.99,
+            "attack": 8.26,
+            "level": 0.15,
+            "release": 0,
+            "endLevel": 0.94,
+            "enabled": false
+          }
+        },
+        {
+          "key": "2:1",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0,
+            "attack": 0,
+            "level": 0.1,
+            "release": 0,
+            "endLevel": 0,
+            "enabled": true
+          }
+        },
+        {
+          "key": "2:10",
+          "ampEnv": {
+            "delay": 7.75,
+            "startLevel": 0.55,
+            "attack": 2.24,
+            "level": 0,
+            "release": 0,
+            "endLevel": 0,
+            "enabled": true
+          }
+        },
+        {
+          "key": "2:11",
+          "ampEnv": {
+            "delay": 10,
+            "startLevel": 0.01,
+            "attack": 0,
+            "level": 1,
+            "release": null,
+            "endLevel": 0.02,
+            "enabled": true
+          }
+        },
+        {
+          "key": "2:12",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0,
+            "attack": 9.04,
+            "level": 0,
+            "release": 0.95,
+            "endLevel": 0.3,
+            "enabled": false
+          }
+        },
+        {
+          "key": "2:2",
+          "ampEnv": {
+            "delay": 5.61,
+            "startLevel": 0.09,
+            "attack": 0,
+            "level": 0,
+            "release": 4.38,
+            "endLevel": 0.09,
+            "enabled": false
+          }
+        },
+        {
+          "key": "2:3",
+          "ampEnv": {
+            "delay": 3.15,
+            "startLevel": 0.71,
+            "attack": 6.84,
+            "level": 0,
+            "release": 0,
+            "endLevel": 1,
+            "enabled": true
+          }
+        },
+        {
+          "key": "2:4",
+          "ampEnv": {
+            "delay": 1.15,
+            "startLevel": 0,
+            "attack": 8.84,
+            "level": 0,
+            "release": 0,
+            "endLevel": 1,
+            "enabled": false
+          }
+        },
+        {
+          "key": "2:5",
+          "ampEnv": {
+            "delay": 0.4,
+            "startLevel": 0,
+            "attack": 0,
+            "level": 0,
+            "release": 0,
+            "endLevel": 0,
+            "enabled": false
+          }
+        },
+        {
+          "key": "2:6",
+          "ampEnv": {
+            "delay": 5.65,
+            "startLevel": 1,
+            "attack": 4.34,
+            "level": 0.96,
+            "release": null,
+            "endLevel": 0,
+            "enabled": false
+          }
+        },
+        {
+          "key": "2:7",
+          "ampEnv": {
+            "delay": 4.78,
+            "startLevel": 0.28,
+            "attack": 5.21,
+            "level": 1,
+            "release": null,
+            "endLevel": 0,
+            "enabled": true
+          }
+        },
+        {
+          "key": "3:0",
+          "ampEnv": {
+            "delay": 9.13,
+            "startLevel": 0.53,
+            "attack": 0,
+            "level": 0.59,
+            "release": 0.86,
+            "endLevel": 0.64,
+            "enabled": true
+          }
+        },
+        {
+          "key": "3:1",
+          "ampEnv": {
+            "delay": 10,
+            "startLevel": 0,
+            "attack": 0,
+            "level": 0.34,
+            "release": 0,
+            "endLevel": 0,
+            "enabled": true
+          }
+        },
+        {
+          "key": "3:12",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0.35,
+            "attack": 4.92,
+            "level": 1,
+            "release": 5.07,
+            "endLevel": 0.11,
+            "enabled": true
+          }
+        },
+        {
+          "key": "3:2",
+          "ampEnv": {
+            "delay": 5.79,
+            "startLevel": 0,
+            "attack": 0,
+            "level": 0.34,
+            "release": 4.2,
+            "endLevel": 0,
+            "enabled": false
+          }
+        },
+        {
+          "key": "3:4",
+          "ampEnv": {
+            "delay": 4.41,
+            "startLevel": 0,
+            "attack": 4.75,
+            "level": 0.21,
+            "release": 0.83,
+            "endLevel": 0.59,
+            "enabled": false
+          }
+        },
+        {
+          "key": "3:5",
+          "ampEnv": {
+            "delay": 7.1,
+            "startLevel": 1,
+            "attack": 0,
+            "level": 0,
+            "release": 1.6,
+            "endLevel": 0.36,
+            "enabled": false
+          }
+        },
+        {
+          "key": "3:6",
+          "ampEnv": {
+            "delay": 6.46,
+            "startLevel": 0.74,
+            "attack": 0,
+            "level": 0.83,
+            "release": 3.53,
+            "endLevel": 0.7,
+            "enabled": false
+          }
+        },
+        {
+          "key": "4:0",
+          "ampEnv": {
+            "delay": 0.96,
+            "startLevel": 0,
+            "attack": 5,
+            "level": 0.4,
+            "release": 4.03,
+            "endLevel": 1,
+            "enabled": false
+          }
+        },
+        {
+          "key": "4:1",
+          "ampEnv": {
+            "delay": 5,
+            "startLevel": 0,
+            "attack": 5,
+            "level": 0,
+            "release": 0,
+            "endLevel": 0.25,
+            "enabled": false
+          }
+        },
+        {
+          "key": "4:12",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0.59,
+            "attack": 5.2,
+            "level": 0.23,
+            "release": 2.45,
+            "endLevel": 1,
+            "enabled": false
+          }
+        },
+        {
+          "key": "4:2",
+          "ampEnv": {
+            "delay": 6.11,
+            "startLevel": 0,
+            "attack": 3.6,
+            "level": 0.04,
+            "release": 0.27,
+            "endLevel": 1,
+            "enabled": false
+          }
+        },
+        {
+          "key": "4:4",
+          "ampEnv": {
+            "delay": 2.9,
+            "startLevel": 0.7,
+            "attack": 2.2,
+            "level": 1,
+            "release": null,
+            "endLevel": 0,
+            "enabled": true
+          }
+        },
+        {
+          "key": "4:5",
+          "ampEnv": {
+            "delay": 3.4,
+            "startLevel": 0,
+            "attack": 0,
+            "level": 0.35,
+            "release": 6.59,
+            "endLevel": 0,
+            "enabled": false
+          }
+        },
+        {
+          "key": "4:6",
+          "ampEnv": {
+            "delay": 10,
+            "startLevel": 1,
+            "attack": 0,
+            "level": 0.4,
+            "release": null,
+            "endLevel": 1,
+            "enabled": false
+          }
+        },
+        {
+          "key": "4:8",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0,
+            "attack": 0,
+            "level": 0.18,
+            "release": 7.1,
+            "endLevel": 0,
+            "enabled": false
+          }
+        },
+        {
+          "key": "4:9",
+          "ampEnv": {
+            "delay": 8.73,
+            "startLevel": 0.81,
+            "attack": 1.26,
+            "level": 0.36,
+            "release": 0,
+            "endLevel": 0,
+            "enabled": true
+          }
+        },
+        {
+          "key": "5:0",
+          "ampEnv": {
+            "delay": 0.2,
+            "startLevel": 0.77,
+            "attack": 1.7,
+            "level": 0.96,
+            "release": null,
+            "endLevel": 0.14,
+            "enabled": true
+          }
+        },
+        {
+          "key": "5:1",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0,
+            "attack": 6.58,
+            "level": 0,
+            "release": 3.41,
+            "endLevel": 0,
+            "enabled": true
+          }
+        },
+        {
+          "key": "5:12",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 1,
+            "attack": 8.65,
+            "level": 0.75,
+            "release": null,
+            "endLevel": 0,
+            "enabled": true
+          }
+        },
+        {
+          "key": "5:2",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0,
+            "attack": 6.12,
+            "level": 1,
+            "release": 3.87,
+            "endLevel": 0,
+            "enabled": true
+          }
+        },
+        {
+          "key": "5:3",
+          "ampEnv": {
+            "delay": 4.14,
+            "startLevel": 0.62,
+            "attack": 1.36,
+            "level": 0,
+            "release": 4.49,
+            "endLevel": 0.05,
+            "enabled": true
+          }
+        },
+        {
+          "key": "5:4",
+          "ampEnv": {
+            "delay": 5.78,
+            "startLevel": 0,
+            "attack": 4.21,
+            "level": 0.21,
+            "release": 0,
+            "endLevel": 0,
+            "enabled": false
+          }
+        },
+        {
+          "key": "5:5",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 1,
+            "attack": 0,
+            "level": 0.62,
+            "release": 0,
+            "endLevel": 0.82,
+            "enabled": false
+          }
+        },
+        {
+          "key": "5:6",
+          "ampEnv": {
+            "delay": 4.17,
+            "startLevel": 0.73,
+            "attack": 0,
+            "level": 1,
+            "release": 5.82,
+            "endLevel": 0.21,
+            "enabled": false
+          }
+        },
+        {
+          "key": "5:7",
+          "ampEnv": {
+            "delay": 10,
+            "startLevel": 0,
+            "attack": 0,
+            "level": 1,
+            "release": 0,
+            "endLevel": 0,
+            "enabled": true
+          }
+        },
+        {
+          "key": "6:0",
+          "ampEnv": {
+            "delay": 3.34,
+            "startLevel": 0,
+            "attack": 0,
+            "level": 1,
+            "release": 6.65,
+            "endLevel": 0.41,
+            "enabled": true
+          }
+        },
+        {
+          "key": "6:1",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 1,
+            "attack": 0,
+            "level": 0.26,
+            "release": 0.85,
+            "endLevel": 1,
+            "enabled": false
+          }
+        },
+        {
+          "key": "6:10",
+          "ampEnv": {
+            "delay": 5,
+            "startLevel": 0.44,
+            "attack": 5,
+            "level": 0.35,
+            "release": null,
+            "endLevel": 0.32,
+            "enabled": false
+          }
+        },
+        {
+          "key": "6:12",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0,
+            "attack": 10,
+            "level": 0,
+            "release": 0,
+            "endLevel": 0.62,
+            "enabled": true
+          }
+        },
+        {
+          "key": "6:6",
+          "ampEnv": {
+            "delay": 10,
+            "startLevel": 0,
+            "attack": 0,
+            "level": 0.26,
+            "release": 0,
+            "endLevel": 0.12,
+            "enabled": true
+          }
+        },
+        {
+          "key": "6:9",
+          "ampEnv": {
+            "delay": 8.54,
+            "startLevel": 1,
+            "attack": 1.45,
+            "level": 0.5,
+            "release": null,
+            "endLevel": 0.02,
+            "enabled": false
+          }
+        },
+        {
+          "key": "7:1",
+          "ampEnv": {
+            "delay": 4.11,
+            "startLevel": 1,
+            "attack": 5.88,
+            "level": 0,
+            "release": null,
+            "endLevel": 0.98,
+            "enabled": true
+          }
+        },
+        {
+          "key": "7:10",
+          "ampEnv": {
+            "delay": 0.47,
+            "startLevel": 0,
+            "attack": 9.52,
+            "level": 1,
+            "release": null,
+            "endLevel": 0,
+            "enabled": false
+          }
+        },
+        {
+          "key": "7:12",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0.99,
+            "attack": 1.05,
+            "level": 0,
+            "release": 0,
+            "endLevel": 1,
+            "enabled": true
+          }
+        },
+        {
+          "key": "7:8",
+          "ampEnv": {
+            "delay": 3.79,
+            "startLevel": 1,
+            "attack": 6.2,
+            "level": 0.72,
+            "release": 0,
+            "endLevel": 0.27,
+            "enabled": false
+          }
+        },
+        {
+          "key": "8:0",
+          "ampEnv": {
+            "delay": 3.3,
+            "startLevel": 0.08,
+            "attack": 0,
+            "level": 0.88,
+            "release": 0,
+            "endLevel": 0.62,
+            "enabled": true
+          }
+        },
+        {
+          "key": "8:12",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0.37,
+            "attack": 9.3,
+            "level": 0.84,
+            "release": 0.69,
+            "endLevel": 1,
+            "enabled": true
+          }
+        },
+        {
+          "key": "8:2",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0.41,
+            "attack": 0,
+            "level": 1,
+            "release": 4.85,
+            "endLevel": 0,
+            "enabled": true
+          }
+        },
+        {
+          "key": "8:3",
+          "ampEnv": {
+            "delay": 4.17,
+            "startLevel": 1,
+            "attack": 3.21,
+            "level": 0.54,
+            "release": 2.6,
+            "endLevel": 1,
+            "enabled": false
+          }
+        },
+        {
+          "key": "8:5",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0.4,
+            "attack": 0.45,
+            "level": 0.57,
+            "release": null,
+            "endLevel": 0.28,
+            "enabled": true
+          }
+        },
+        {
+          "key": "8:7",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0.42,
+            "attack": 6.26,
+            "level": 1,
+            "release": 3.73,
+            "endLevel": 0.15,
+            "enabled": true
+          }
+        },
+        {
+          "key": "8:9",
+          "ampEnv": {
+            "delay": 10,
+            "startLevel": 1,
+            "attack": 0,
+            "level": 0,
+            "release": 0,
+            "endLevel": 0.08,
+            "enabled": false
+          }
+        },
+        {
+          "key": "9:0",
+          "ampEnv": {
+            "delay": 5.23,
+            "startLevel": 0.22,
+            "attack": 4.76,
+            "level": 1,
+            "release": 0,
+            "endLevel": 0.88,
+            "enabled": false
+          }
+        },
+        {
+          "key": "9:1",
+          "ampEnv": {
+            "delay": 0,
+            "startLevel": 0.96,
+            "attack": 5.03,
+            "level": 0,
+            "release": 4.96,
+            "endLevel": 0,
+            "enabled": true
+          }
+        },
+        {
+          "key": "9:2",
+          "ampEnv": {
+            "delay": 9.66,
+            "startLevel": 0,
+            "attack": 0,
+            "level": 0.98,
+            "release": 0.33,
+            "endLevel": 0,
+            "enabled": true
+          }
+        },
+        {
+          "key": "9:4",
+          "ampEnv": {
+            "delay": 3.46,
+            "startLevel": 0,
+            "attack": 6.53,
+            "level": 0.19,
+            "release": null,
+            "endLevel": 0.58,
+            "enabled": true
+          }
+        },
+        {
+          "key": "9:5",
+          "ampEnv": {
+            "delay": 6.66,
+            "startLevel": 0.65,
+            "attack": 0,
+            "level": 0,
+            "release": 3.33,
+            "endLevel": 0.65,
+            "enabled": false
+          }
+        },
+        {
+          "key": "9:6",
+          "ampEnv": {
+            "delay": 4.69,
+            "startLevel": 0,
+            "attack": 4.69,
+            "level": 0,
+            "release": 0.61,
+            "endLevel": 0,
+            "enabled": false
+          }
+        }
+      ],
+      "sourceEnvs": [
+        {
+          "delay": 0.6,
+          "startLevel": 1.88,
+          "attack": 2.7,
+          "level": 0,
+          "release": null,
+          "endLevel": 1.3,
+          "enabled": false
+        },
+        {
+          "delay": 0,
+          "startLevel": 0,
+          "attack": 5.29,
+          "level": 0.73,
+          "release": 4.7,
+          "endLevel": 0.59,
+          "enabled": true
+        },
+        {
+          "delay": 0.13,
+          "startLevel": 1.44,
+          "attack": 6.64,
+          "level": 0.49,
+          "release": 3.22,
+          "endLevel": 0.11,
+          "enabled": true
+        },
+        {
+          "delay": 0,
+          "startLevel": 2,
+          "attack": 2.6,
+          "level": 0.05,
+          "release": 0,
+          "endLevel": 1.56,
+          "enabled": true
+        },
+        {
+          "delay": 5,
+          "startLevel": 1.79,
+          "attack": 5,
+          "level": 1.05,
+          "release": null,
+          "endLevel": 0,
+          "enabled": false
+        }
+      ],
+      "volume": 0.85,
+      "wet": 0.27,
+      "decay": 5.35,
+      "masterEnv": {
+        "delay": 0,
+        "startLevel": 1,
+        "attack": 5.59,
+        "level": 1,
+        "release": 4.4,
+        "endLevel": 1,
+        "enabled": true
+      }
+    }
+  ]
+}
