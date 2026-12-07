@@ -79,7 +79,7 @@ function setDSPPreference(v){
 }
 const globalEnvelopeFields={amp:{},freq:{}};
 let newRandomMode=false,randomTemplates={amp:{all:{},pins:{}},freq:{all:{},pins:{}}},templateGesture=null;
-const distributionSpinners=new Map();
+const distributionSpinners=new Map(),envelopeValueSpinners=new Map();
 function envelopeScope(kind){
  if(matrixAllMode)return null;
  return kind==='amp'?(selectedMaster?'master':selectedPin):selectedMaster?null:selectedSource;
@@ -109,8 +109,8 @@ function templateValue(kind,key,field){
  const type=kind==='amp'&&key==='master'?'master':kind;
  const base=defaultEnvelope(type)[field];
  const rule=randomTemplate(kind,key)[field]??{value:base,percent:0};
- if(envelopeLevelFields.includes(field))return {...rule,value:configuredValue(rule.value,envConfig(type,field))};
- if(['delay','attack','release'].includes(field)&&rule.value!==null)return {...rule,value:Math.max(0,Math.min(config.envelopeTime.max,rule.value))};
+ if(envelopeLevelFields.includes(field))return {...rule,value:envelopeFieldValue(kind,key,field,rule.value)};
+ if(['delay','attack','sustain','release'].includes(field)&&rule.value!==null)return {...rule,value:Math.max(0,Math.min(config.envelopeTime.max,rule.value))};
  return rule;
 }
 function setTemplateField(kind,field,value,percent){
@@ -133,7 +133,7 @@ function finishTemplateGesture(){
 }
 function stopEnvelopeGestures(){
  for(const kind of envelopeKinds)$(kind+'-graph').stop?.();
- for(const spinner of distributionSpinners.values())spinner.stop();
+ for(const spinner of distributionSpinners.values())spinner.stop();for(const spinner of envelopeValueSpinners.values())spinner.stop();
  finishTemplateGesture();finishSliderEdit();
 }
 function setNewRandomMode(on){
@@ -402,7 +402,7 @@ function send(type,payload={}){
 }
 function envConfig(kind,field){return config[kind+field[0].toUpperCase()+field.slice(1)]}
 function defaultEnvelope(kind){
- return {delay:0,startLevel:envConfig(kind,'startLevel').default,attack:envConfig(kind,'attack').default,level:envConfig(kind,'level').default,
+ return {delay:0,startLevel:envConfig(kind,'startLevel').default,attack:envConfig(kind,'attack').default,sustain:envConfig(kind,'sustain').default,level:envConfig(kind,'level').default,
   release:releaseTime(envConfig(kind,'release').default,envConfig(kind,'release')),endLevel:envConfig(kind,'endLevel').default,enabled:true};
 }
 function normalizeEnvelope(e,kind,noDelay=false){
@@ -411,8 +411,8 @@ function normalizeEnvelope(e,kind,noDelay=false){
  const time=v=>Math.max(0,Math.min(config.envelopeTime.max,Number.isFinite(v)?v:0));
  // Preserve exact imported frequency ratios (e.g. 1300/750); the editor's
  // controls still snap user gestures to their configured increments.
- const level=f=>{const c=envConfig(kind,f);return kind==='freq'?Math.max(c.min,Math.min(c.max,e[f])):configuredValue(e[f],c);};
- return limitEnvelopeDuration({delay:kind==='master'||noDelay?0:time(e.delay),startLevel:level('startLevel'),attack:time(e.attack),level:level('level'),
+ const level=f=>{const c=envConfig(kind,f);return kind==='freq'?Math.max(0,Math.min(2**config.freqEnvelopeOctave.max,e[f])):configuredValue(e[f],c);};
+ return limitEnvelopeDuration({delay:kind==='master'||noDelay?0:time(e.delay),startLevel:level('startLevel'),attack:time(e.attack),sustain:e.sustain===null?null:time(e.sustain),level:level('level'),
   release:e.release===null?null:time(e.release),endLevel:level('endLevel'),enabled:e.enabled!==false},config.envelopeTime.max);
 }
 function pinEnvelope(key){const e={...(envelopeSettings.get(key)??defaultEnvelope('amp'))};if(outputDelayForbidden(key))e.delay=0;return e}
@@ -455,7 +455,7 @@ function envelopeFieldValue(kind,key,field,value){
  if(field==='enabled')return !!value;
  else{
   const c=envelopeLevelFields.includes(field)?fieldConfig(kind,key,field):config.envelopeTime;
-  next=field==='release'&&value===null?null:configuredValue(value,c);
+  next=(field==='release'||field==='sustain')&&value===null?null:kind==='freq'&&envelopeLevelFields.includes(field)?Math.max(0,Math.min(2**config.freqEnvelopeOctave.max,value)):configuredValue(value,c);
  }
  return next;
 }
@@ -556,8 +556,8 @@ function commonEnvelopeField(envs,field){
 }
 function envelopeReadout(kind,field,value){
  if(value===undefined)return '—';
- if(envelopeLevelFields.includes(field)){const n=kind==='freq'?value-1:value;return (kind==='freq'&&n>0?'+':'')+pct(n);}
- if(value===null)return 'Hold';
+ if(envelopeLevelFields.includes(field)){if(kind==='freq'){if(value===0)return '0 Hz';const n=Math.log2(value);return (n>0?'+':'')+fmt(n)+' oct';}return pct(value);}
+ if(value===null)return '∞';
  return fmt(value)+' s';
 }
 function voiceName(voice){return voice?.startsWith('saved:')?voice.slice(6):'Current patch'}
@@ -653,7 +653,7 @@ function renderEnvelopeKind(kind,targets,envs){
  for(const field of envelopeFields){
   const out=$(kind+'-'+field+'-value'),v=field==='delay'&&noDelay?0:dist?templateValue(kind,templateFieldKey(kind,field),field).value:commonEnvelopeField(envs,field);
   if(v!==undefined)graph[field]=v;else{mixed=true;if(envelopeLevelFields.includes(field))mixedLevels=true;}
-  out.textContent=envelopeReadout(kind,field,v);
+  out.textContent=envelopeReadout(kind,field,v);envelopeValueSpinners.get(kind+'-'+field)?.refresh();
   const spin=$(kind+'-'+field+'-distribution');
   spin.hidden=!dist||field==='delay'&&noDelay;spin.disabled=seqPreviewPending||field==='delay'&&noDelay;
   if(dist){
@@ -665,7 +665,7 @@ function renderEnvelopeKind(kind,targets,envs){
   }
  }
  graph.enabled=enabled??true;
- if(activePalette==='matrix-palette'&&matrixEnvelopesOpen)$(kind+'-graph').configure?.(graph,{maxLevel:fieldConfig(kind,key,'level').max,centerLevel:kind==='freq'?1:0,scope:(dist?'new:':'current:')+(key??'all'),disabled:seqPreviewPending||!dist&&!targets.length,mixed:!dist&&mixed,bypassed,noDelay,independentTimes:allEnvelopeScope()||targets.length>1,verticalDrag:!mixedLevels});
+ if(activePalette==='matrix-palette'&&matrixEnvelopesOpen)$(kind+'-graph').configure?.(graph,{maxLevel:kind==='freq'?2**config.freqEnvelopeOctave.max:fieldConfig(kind,key,'level').max,log:kind==='freq',octaveMin:config.freqEnvelopeOctave.min,octaveMax:config.freqEnvelopeOctave.max,octaveStep:config.freqEnvelopeOctave.step,centerLevel:kind==='freq'?1:0,scope:(dist?'new:':'current:')+(key??'all'),disabled:seqPreviewPending||!dist&&!targets.length,mixed:!dist&&mixed,bypassed,noDelay,independentTimes:allEnvelopeScope()||targets.length>1,verticalDrag:kind==='freq'||!mixedLevels});
 
 }
 function envelopeDisplay(kind,automatic=false){
@@ -3792,7 +3792,7 @@ function stopAll(){
  const dryStop=!seqRunning&&wet===0;
  diagnosticSession?.markStop(ctx?.currentTime);if(diagnosticSession){diagnosticSession.stopSnapshot=diagnosticPatchSnapshot();sampleDiagnosticDevice(diagnosticSession,ctx);}
  stepPreviewIndex=-1;
- stopSequence();seqAuditionName=null;running=false;cancelTailWatchdog();
+ stopSequence(false);seqAuditionName=null;running=false;cancelTailWatchdog();
  if(!node){closeAudioOutput();transport();return;}
  tailing=true;const stoppedNode=node,id=++sourceId;
  audioGapSummary='Stop sent · waiting for audio processor'+(dryStop?' · dry bypass':'');logSync('matrix-stop-sent',{id,wet,dryStop,state:ctx?.state});
@@ -3948,7 +3948,7 @@ async function startPlayback(mode='matrix',stepVolume=1){
    node.port.onmessage=({data:m})=>{
     if(m.type==='startup-ready'){capture?.event({type:m.type,atMs:performance.now(),...m});startupReadyResolve?.(m);return;}
     if(capture&&m.type==='sequence-note')capture.lastRenderedSequenceNote={name:m.voice?.startsWith('saved:')?m.voice.slice(6):m.patch?.name??'Current',voice:m.voice??null,muted:!!m.muted,step:m.index,contextFrame:m.contextFrame,patchId:m.patchId};
-    if(acceptDiagnostic(capture,m))return;if(capture&&['source-stopped','tailEnded','render-gap','sequence-note','sequence-complete','sequence-transport','matrix-signal'].includes(m.type))capture.event({type:'worklet-event',atMs:performance.now(),contextSeconds:audio.currentTime,message:m});if(node!==worklet)return;if(m.type==='source-stopped'){if(m.id===sourceId&&tailing){audioGapSummary='Stop acknowledged · wet '+Math.round(m.wet*100)+'% · reverb '+(m.reverbActive?'active':'empty')+' ('+m.reverbFrames.toLocaleString()+' tank samples)';logSync('matrix-stop-ack',m);renderAudioDiagnostics();}return;}if(m.type==='feedback-trace'){receiveFeedbackTrace(m);return;}if(m.type==='matrix-signal'){acceptMatrixSignal(m);return;}if(m.type==='sequence-paused'){if(seqRunning&&m.id===seqId)logSync('paused-confirmed',m);return;}if(m.type==='render-gap'||m.type==='sequence-skipped'){if(seqRunning&&m.id===seqId)logSync(m.type,m);return;}if(m.type==='sequence-transport'){acceptTransport(m);return;}if(m.type==='sequence-complete'){if(seqRunning&&m.id===seqId){logSync('sequence-complete',m);stopAll();}return;}if(m.type==='sequence-note'){queueSequenceNote(m);return;}if(m.type==='sequence-frequency-state'){sequenceFrequencyState(m);return;}if(m.type==='tailEnded'&&!busy)finishTail(worklet,m.id,'rendered');};
+    if(acceptDiagnostic(capture,m))return;if(capture&&['source-stopped','tailEnded','render-gap','sequence-note','sequence-complete','sequence-transport','matrix-signal'].includes(m.type))capture.event({type:'worklet-event',atMs:performance.now(),contextSeconds:audio.currentTime,message:m});if(node!==worklet)return;if(m.type==='source-stopped'){if(m.id===sourceId&&tailing){if(m.releaseSeconds>0){cancelTailWatchdog();const id=m.id,seconds=m.releaseSeconds+(m.wet===0&&m.wetTarget===0?2:1.5*config.reverbTail.max+2);tailWatchdog=setTimeout(()=>finishTail(worklet,id,m.wet===0&&m.wetTarget===0?'dry-timeout':'timeout'),Math.ceil(seconds*1000));}audioGapSummary='Stop acknowledged · wet '+Math.round(m.wet*100)+'% · reverb '+(m.reverbActive?'active':'empty')+' ('+m.reverbFrames.toLocaleString()+' tank samples)';logSync('matrix-stop-ack',m);renderAudioDiagnostics();}return;}if(m.type==='feedback-trace'){receiveFeedbackTrace(m);return;}if(m.type==='matrix-signal'){acceptMatrixSignal(m);return;}if(m.type==='sequence-paused'){if(seqRunning&&m.id===seqId)logSync('paused-confirmed',m);return;}if(m.type==='render-gap'||m.type==='sequence-skipped'){if(seqRunning&&m.id===seqId)logSync(m.type,m);return;}if(m.type==='sequence-transport'){acceptTransport(m);return;}if(m.type==='sequence-complete'){if(seqRunning&&m.id===seqId){logSync('sequence-complete',m);stopAll();}return;}if(m.type==='sequence-note'){queueSequenceNote(m);return;}if(m.type==='sequence-frequency-state'){sequenceFrequencyState(m);return;}if(m.type==='tailEnded'&&!busy)finishTail(worklet,m.id,'rendered');};
    const safety=outputSafetyGain=audio.createGain();safety.gain.value=1;node.connect(safety);
    if(capture){
     const probe=capture.probe=new AudioWorkletNode(audio,'patch-output-probe',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:'explicit',channelInterpretation:'discrete'});
@@ -3994,7 +3994,8 @@ async function boot(){
   $('diagnostic-download').addEventListener('click',downloadDiagnostic);
   for(const action of ['click','input','change','keydown','pointerdown','pointerup'])document.addEventListener(action,recordDiagnosticUI,true);
   $('feedback-trace').addEventListener('click',clickFeedbackTrace);$('test-native').addEventListener('click',()=>startAudioTest('native'));$('test-worklet').addEventListener('click',()=>startAudioTest('worklet'));
-  registerSynthListbox();registerEnvelopeGraph();
+  registerSynthListbox();registerEnvelopeGraph(config);
+   const scaleButton=$('freq-scale');const sc=config.freqEnvelopeScale;let scale=sc.default;try{const saved=Number(localStorage.getItem('pin-synth-frequency-viewport-scale'));if(saved>=sc.min&&saved<=sc.max)scale=saved;}catch{}const applyScale=v=>{scale=v;scaleButton.textContent=v+' oct';$('freq-graph').setScale(v);try{localStorage.setItem('pin-synth-frequency-viewport-scale',String(v));}catch{}};const scaleBinding=bindNumberSpinner(scaleButton,{...sc,getValue:()=>scale,setValue:v=>{applyScale(v);scaleBinding.refresh();},pixelsPerTick:12});applyScale(scale);scaleBinding.refresh();
   if(typeof IntersectionObserver==='function'){try{outputScope=new OutputScope({panel:$('matrix-scope'),canvas:$('scope-canvas'),enabled:$('scope-enabled'),freeze:$('scope-freeze'),channel:$('scope-channel'),windowSelect:$('scope-window'),rangeSelect:$('scope-range'),rangeLabel:$('scope-range-label'),status:$('scope-status')});}catch{$('scope-status').textContent='Scope unavailable';}}
   // Load existing browser data before enabling editing or painting the matrix.
   await storage.open([presetKey,stateKey,sequenceKey,savedSequencesKey,envelopeProfileKey]);
@@ -4028,6 +4029,13 @@ async function boot(){
     renderEnvelopeUI();
    });
    for(const field of envelopeFields){
+    const valueControl=$(kind+'-'+field+'-value'),level=envelopeLevelFields.includes(field),log=kind==='freq'&&level,range=log?config.freqEnvelopeOctave:level?envConfig(kind,field):config.envelopeTime;
+    const current=()=>newRandomMode?templateValue(kind,templateFieldKey(kind,field),field).value:commonEnvelopeField(envelopeTargets(kind).map(t=>liveInspection()?liveEnvelope(kind,t):getEnvelope(kind,t)),field);
+    const get=()=>{const v=current();return log?(v>0?Math.log2(v):range.min):v===null?range.max:Number.isFinite(v)?v:range.default;};
+    const set=v=>{const next=log?2**v:v;if(newRandomMode)setTemplateField(kind,field,next);else applyEnvelopeValues(kind,envelopeTargets(kind),{[field]:next});renderEnvelopeUI();};
+    const enabled=()=>!seqPreviewPending&&(newRandomMode||envelopeTargets(kind).length>0)&&!(kind==='amp'&&field==='delay'&&(newRandomMode?outputDelayForbidden(templateFieldKey(kind,field)):envelopeTargets(kind).every(k=>outputDelayForbidden(k))));
+    const valueBinding=bindNumberSpinner(valueControl,{min:range.min,max:range.max,step:range.step,getValue:get,setValue:set,onStart:()=>{if(newRandomMode)beginTemplateGesture();else beginSliderEdit(kind+'-'+field);},onEnd:()=>{if(newRandomMode)finishTemplateGesture();else finishSliderEdit();},isEnabled:enabled,onTap:field==='sustain'||field==='release'?()=>{const v=current()===null?envConfig(kind,field).default:null;if(newRandomMode)setTemplateField(kind,field,v);else applyEnvelopeValues(kind,envelopeTargets(kind),{[field]:v});renderEnvelopeUI();}:undefined});
+    envelopeValueSpinners.set(kind+'-'+field,valueBinding);
     const spin=$(kind+'-'+field+'-distribution');
     const binding=bindNumberSpinner(spin,{min:0,max:100,step:10,getValue:()=>templateValue(kind,templateFieldKey(kind,field),field).percent,setValue:v=>{setTemplateField(kind,field,undefined,v);renderEnvelopeUI();},onStart:()=>{for(const k of envelopeKinds)$(k+'-graph').stop?.();beginTemplateGesture();},onEnd:finishTemplateGesture,isEnabled:()=>newRandomMode&&!seqPreviewPending&&!(kind==='amp'&&field==='delay'&&(extraSelectedPins.size&&!matrixAllMode?pinSelectionKeys().every(k=>outputDelayForbidden(k)):outputDelayForbidden(envelopeScope(kind)))),pixelsPerTick:8});
     distributionSpinners.set(kind+'-'+field,binding);

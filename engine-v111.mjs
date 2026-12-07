@@ -611,7 +611,7 @@ const __synth_module_envelope_time=(()=>{
 const MAX_ENVELOPE_SECONDS=20;
 /** @param {any} env @param {number} [max] @param {string[]|null} [changed] */
 function limitEnvelopeDuration(env,max=MAX_ENVELOPE_SECONDS,changed=null){
- const e={...env};const keys=['delay','attack',...(e.release===null?[]:['release'])];
+ const e={...env,sustain:env.sustain===null?null:Math.max(0,Number.isFinite(env.sustain)?env.sustain:0)};const keys=['delay','attack',...(e.sustain===null?[]:['sustain']),...(e.release===null?[]:['release'])];
  for(const key of keys)e[key]=Math.max(0,Number.isFinite(e[key])?e[key]:0);
  const total=keys.reduce((s,k)=>s+e[k],0);
  if(total<=max+1e-9)return e;
@@ -712,27 +712,38 @@ function correctSample(next,c,w){
  return next+(c>=0?1-next:1+next)*c*w;
 }
 function envelopeSpec(raw=defaultEnvelope,amplitude=false,rate=sampleRate){
- const shape=envelopeShape(raw),maxLevel=amplitude?1:2;
- const e=limitEnvelopeDuration({delay:Math.max(0,shape.delay??0),attack:Math.max(0,shape.attack),startLevel:clamp(shape.startLevel,0,maxLevel),level:clamp(shape.level,0,maxLevel),endLevel:clamp(shape.endLevel,0,maxLevel),release:shape.release,enabled:shape.enabled!==false});
- const a=Math.round(e.attack*rate),d=Math.round(e.delay*rate);
+ const shape=envelopeShape(raw),maxLevel=amplitude?1:Number.MAX_VALUE;
+ const e=limitEnvelopeDuration({delay:Math.max(0,shape.delay??0),attack:Math.max(0,shape.attack),startLevel:clamp(shape.startLevel,0,maxLevel),level:clamp(shape.level,0,maxLevel),endLevel:clamp(shape.endLevel,0,maxLevel),sustain:shape.sustain===null?null:Math.max(0,shape.sustain??0),release:shape.release,enabled:shape.enabled!==false});
+ const a=Math.round(e.attack*rate),d=Math.round(e.delay*rate),s=e.sustain===null?Infinity:Math.round(e.sustain*rate);
  let r=e.release===null?Infinity:Math.round(Math.max(0,e.release)*rate);
  // A nominally instant amplitude release after a finite attack would
  // create a discontinuity *inside* a note. Use a tiny physical slew.
  // Zero attack + zero release still has its original constant value.
- if(amplitude&&a>0&&r<Math.round(rate*DECLICK_SECONDS))r=Math.round(rate*DECLICK_SECONDS);
+ if(amplitude&&(a>0||s>0)&&r<Math.round(rate*DECLICK_SECONDS))r=Math.round(rate*DECLICK_SECONDS);
  // Normal, unmodified routes use their original oscillator waveform exactly.
- const unity=!e.enabled||d===0&&a===0&&(r===Infinity&&e.level===1||r===0&&e.endLevel===1)||e.startLevel===1&&e.level===1&&(r===Infinity||e.endLevel===1);
- return {...e,a,r,d,unity};
+ const unity=!e.enabled||e.startLevel===1&&e.level===1&&(r===Infinity||e.endLevel===1)||d===0&&a===0&&s===0&&(r===Infinity&&e.level===1||r===0&&e.endLevel===1);
+ return {...e,a,r,d,s,log:!amplitude,ls:Math.log(Math.max(1/4096,e.startLevel)),lm:Math.log(Math.max(1/4096,e.level)),le:Math.log(Math.max(1/4096,e.endLevel)),unity};
 }
-function equalEnvelope(a,b){return a&&a.delay===b.delay&&a.attack===b.attack&&a.release===b.release&&a.startLevel===b.startLevel&&a.level===b.level&&a.endLevel===b.endLevel&&a.enabled===b.enabled}
-function envelopeValue(e,age){
+function equalEnvelope(a,b){return a&&a.delay===b.delay&&a.attack===b.attack&&a.sustain===b.sustain&&a.release===b.release&&a.startLevel===b.startLevel&&a.level===b.level&&a.endLevel===b.endLevel&&a.enabled===b.enabled}
+function envelopeInterpolate(e,a,b,t,la,lb){
+ if(t<=0||a===b)return a;if(t>=1)return b;
+ return e.log?Math.exp(la+(lb-la)*t):a+(b-a)*t;
+}
+function envelopeValue(e,age,releaseAge=-1){
  if(e.unity)return 1;
+ if(e.s===Infinity&&releaseAge>=0&&e.r!==Infinity){
+  if(e.r===0||releaseAge>=e.r)return e.endLevel;
+  const start=envelopeValue(e,Math.max(0,age-releaseAge));
+  return envelopeInterpolate(e,start,e.endLevel,releaseAge/e.r,e.log?Math.log(Math.max(1/4096,start)):0,e.le);
+ }
  if(age<e.d)return e.startLevel;
  age-=e.d;
- if(age<e.a)return e.startLevel+(e.level-e.startLevel)*(age/e.a);
- if(e.r===Infinity)return e.level;
- if(e.r===0||age>=e.a+e.r)return e.endLevel;
- return e.level+(e.endLevel-e.level)*((age-e.a)/e.r);
+ if(age<e.a)return envelopeInterpolate(e,e.startLevel,e.level,age/e.a,e.ls,e.lm);
+ age-=e.a;
+ if(age<e.s||e.r===Infinity)return e.level;
+ age-=e.s;
+ if(e.r===0||age>=e.r)return e.endLevel;
+ return envelopeInterpolate(e,e.level,e.endLevel,age/e.r,e.lm,e.le);
 }
 // A parameter change acts on the live control, never on a held PCM
 // sample. Rebase a short smoothstep at the last rendered value, so even
@@ -764,7 +775,7 @@ class PatchEngine extends AudioWorkletProcessor {
   this.frequencyTarget=new Float64Array(config.frequencies);
   // A global performance multiplier, independent of patch storage and note transpose.
   this.centerScale=this.centerScaleTarget=Number.isFinite(config.centerScale)&&config.centerScale>0?config.centerScale:1;
-  this.routes=t.ports.map(()=>[]);this.outgoing=t.oscillators.map(()=>[]);this.order=t.oscillators.filter(o=>o.audio).map(o=>o.index);this.running=false;this.level=0;this.meterFrames=0;
+  this.routes=t.ports.map(()=>[]);this.outgoing=t.oscillators.map(()=>[]);this.order=t.oscillators.filter(o=>o.audio).map(o=>o.index);this.running=false;this.stopReleaseAge=-1;this.stopReleaseFrames=0;this.level=0;this.meterFrames=0;
   // Allocate only live (or fading) routes. Sparse arrays give constant-time
   // access by wire coordinate, without a full Cartesian object pool.
   this.routePool=t.ports.map(()=>[]);this.dependencies=new Uint16Array(t.audioCount);this.previousRoutes=[];
@@ -824,7 +835,7 @@ class PatchEngine extends AudioWorkletProcessor {
     case 'feedback-trace-stop':this.finishFeedbackTrace();break;
     case 'source':
      this.setSource(m.on,m.id);
-     if(!m.on)this.port.postMessage({type:'source-stopped',id:m.id,frame:this.renderedFrames,wet:this.wet,wetTarget:this.wetTarget,reverbActive:this.buses.some(b=>b.reverb.active),reverbFrames:this.buses.reduce((sum,b)=>sum+b.reverbFrames,0)});
+     if(!m.on)this.port.postMessage({type:'source-stopped',releaseSeconds:Math.max(0,this.stopReleaseFrames-Math.max(0,this.stopReleaseAge))/this.dspRate,id:m.id,frame:this.renderedFrames,wet:this.wet,wetTarget:this.wetTarget,reverbActive:this.buses.some(b=>b.reverb.active),reverbFrames:this.buses.reduce((sum,b)=>sum+b.reverbFrames,0)});
      break;
     case 'matrix-start':
      // A standalone audition is one atomic transition: never inherit a
@@ -914,7 +925,7 @@ class PatchEngine extends AudioWorkletProcessor {
     case 'sequence-patches':
      this.replaceSequenceLibrary(m.patches);break;
     case 'sequence-start':
-     if(this.sequence?.steps.length){if(!this.running)this.setSource(true,m.sourceId??this.sourceId);else if(m.sourceId!==undefined)this.sourceId=m.sourceId;this.clearSequenceEnvelopeEdits();this.sequenceFrequencyEdits.clear();this.sequencePatchEdits.clear();this.sentNotePatches=new WeakSet();this.sequenceVoice=null;this.sequenceCurrentPatch=m.currentPatch;this.sequenceMuted=true;if(this.level===0)this.muteGateFrames=0;this.sequenceHeldPatch=null;this.sequenceRunning=true;this.sequencePaused=false;this.sequenceResumePending=false;this.oncePlanDirty=true;this.onceEndBeat=null;this.sequenceId=m.id;this.transportDirty=true;this.transportSegment=null;this.transportSeed=(Math.random()*0x100000000)>>>0;this.randomOrderStartBeat=0;this.randomOrderFirstIndex=null;this.sequenceSeekToken=null;this.sequenceSeekIndex=Number.isInteger(m.startIndex)&&m.startIndex>=0&&m.startIndex<this.sequence.steps.length&&(!this.sequenceLoop||this.sequenceLoop.includes(m.startIndex))?m.startIndex:null;this.sequencePreviewVoice=undefined;this.sequencePaneAudition=null;this.pausedVoiceState=null;this.stepVolume=this.stepVolumeTarget=1;this.stepSoftClip=true;this.randomPatches.reset();for(const bag of this.groupBags.values())bag.reset();this.randomPitches.reset();this.sequenceIndex=-1;this.sequenceStartPending=true;this.beatNumber=0;this.sequenceRatio=1;this.sequenceNotePitch=0;this.sequenceRandomOffset=0;}break;
+     if(this.sequence?.steps.length){if(!this.running||this.stopReleaseAge>=0)this.setSource(true,m.sourceId??this.sourceId);else if(m.sourceId!==undefined)this.sourceId=m.sourceId;this.clearSequenceEnvelopeEdits();this.sequenceFrequencyEdits.clear();this.sequencePatchEdits.clear();this.sentNotePatches=new WeakSet();this.sequenceVoice=null;this.sequenceCurrentPatch=m.currentPatch;this.sequenceMuted=true;if(this.level===0)this.muteGateFrames=0;this.sequenceHeldPatch=null;this.sequenceRunning=true;this.sequencePaused=false;this.sequenceResumePending=false;this.oncePlanDirty=true;this.onceEndBeat=null;this.sequenceId=m.id;this.transportDirty=true;this.transportSegment=null;this.transportSeed=(Math.random()*0x100000000)>>>0;this.randomOrderStartBeat=0;this.randomOrderFirstIndex=null;this.sequenceSeekToken=null;this.sequenceSeekIndex=Number.isInteger(m.startIndex)&&m.startIndex>=0&&m.startIndex<this.sequence.steps.length&&(!this.sequenceLoop||this.sequenceLoop.includes(m.startIndex))?m.startIndex:null;this.sequencePreviewVoice=undefined;this.sequencePaneAudition=null;this.pausedVoiceState=null;this.stepVolume=this.stepVolumeTarget=1;this.stepSoftClip=true;this.randomPatches.reset();for(const bag of this.groupBags.values())bag.reset();this.randomPitches.reset();this.sequenceIndex=-1;this.sequenceStartPending=true;this.beatNumber=0;this.sequenceRatio=1;this.sequenceNotePitch=0;this.sequenceRandomOffset=0;}break;
     case 'sequence-seek':
      this.seekSequence(m);break;
     case 'sequence-pane-audition':
@@ -980,7 +991,9 @@ class PatchEngine extends AudioWorkletProcessor {
  }
  setSource(on,id){
   if(!on&&this.feedbackTrace)this.finishFeedbackTrace();
-  this.running=on;if(!on)this.stopSequence();this.sourceId=id;this.tailEnded=false;this.tailProgress=0;this.tailSeconds=0;
+  if(on){this.stopReleaseAge=-1;this.stopReleaseFrames=0;this.running=true;}
+   else if(this.stopReleaseAge<0){const active=this.running&&!this.sequenceMuted&&!this.sequencePaused,ratio=this.sequenceRatio,stepVolume=this.stepVolumeTarget,softClip=this.stepSoftClip;let frames=0;const consider=e=>{if(e?.enabled&&e.s===Infinity&&Number.isFinite(e.r))frames=Math.max(frames,e.r);};if(active){if(this.amplitudeEnvelopesEnabled){consider(this.masterEnv);for(const row of this.routes)for(const p of row)if(p.connected)consider(p.ampEnv);}if(this.frequencyEnvelopesEnabled)for(const e of this.sourceEnvs)consider(e);}this.stopSequence();this.stopReleaseFrames=frames;this.stopReleaseAge=0;this.running=frames>0;this.sequenceRatio=ratio;this.stepVolumeTarget=stepVolume;this.stepSoftClip=softClip;}
+   this.sourceId=id;this.tailEnded=false;this.tailProgress=0;this.tailSeconds=0;
   this.resetMeter();
   if(on){
    this.renderGaps=0;this.renderGapFrames=0;
@@ -1485,11 +1498,11 @@ class PatchEngine extends AudioWorkletProcessor {
  renderOutgoing(n){
   const routes=this.outgoing[n],running=this.running;
   for(let i=0;i<routes.length;i++){const p=routes[i];
-   p.signal=this.wave[p.source]*(p.feedbackControl?p.ampControl.value:slew(p.ampControl,this.amplitudeEnvelopesEnabled?envelopeValue(p.ampEnv,p.ampAge):1,this.envelopeSlew));
+   p.signal=this.wave[p.source]*(p.feedbackControl?p.ampControl.value:slew(p.ampControl,this.amplitudeEnvelopesEnabled?envelopeValue(p.ampEnv,p.ampAge,this.stopReleaseAge):1,this.envelopeSlew));
    if(running)p.ampAge++;
   }
  }
- sourceScale(n){return this.frequencyEnvelopesEnabled?envelopeValue(this.sourceEnvs[n],this.sourceAges[n]):1}
+ sourceScale(n){return this.frequencyEnvelopesEnabled?envelopeValue(this.sourceEnvs[n],this.sourceAges[n],this.stopReleaseAge):1}
  renderSourceScale(n){return slew(this.sourceControls[n],this.sourceScale(n),this.envelopeSlew)*(n<this.topology.audioCount?this.centerScale:1);}
  // Split instantaneous self-feedback coefficients from incoming sources.
  // Only the comparator's own triangle/square PWM and square FM routes use
@@ -1500,7 +1513,7 @@ class PatchEngine extends AudioWorkletProcessor {
    p.gain+=(p.target-p.gain)*this.dspSmooth;
    const src=this.topology.sources[p.source];
    if(p.feedbackControl){
-    const g=p.gain*slew(p.ampControl,this.amplitudeEnvelopesEnabled?envelopeValue(p.ampEnv,p.ampAge):1,this.envelopeSlew);
+    const g=p.gain*slew(p.ampControl,this.amplitudeEnvelopesEnabled?envelopeValue(p.ampEnv,p.ampAge,this.stopReleaseAge):1,this.envelopeSlew);
     if(this.diagnosticTapsActive)p.diagnosticValue=g;
     if(src.wave==='Triangle')tri+=g;else square+=g;
     continue;
@@ -1758,8 +1771,8 @@ class PatchEngine extends AudioWorkletProcessor {
       this.renderOutgoing(n);if(p+step>=1)this.nextSyncWrapMask|=1<<n;this.phase[n]=wrap(p+step);
      }
      const order=this.order;for(let n=0;n<order.length;n++)this.oscillator(order[n]);
-     masterGain=slew(this.masterControl,this.amplitudeEnvelopesEnabled?envelopeValue(this.masterEnv,this.masterAge):1,this.envelopeSlew);
-     if(this.running){this.masterAge++;for(let n=0;n<this.frequency.length;n++)this.sourceAges[n]++;}
+     masterGain=slew(this.masterControl,this.amplitudeEnvelopesEnabled?envelopeValue(this.masterEnv,this.masterAge,this.stopReleaseAge):1,this.envelopeSlew);
+     if(this.running){this.masterAge++;for(let n=0;n<this.frequency.length;n++)this.sourceAges[n]++;if(this.stopReleaseAge>=0&&++this.stopReleaseAge>=this.stopReleaseFrames)this.running=false;}
     }
     const l=this.buses[0],r=this.buses[1];
     this.mixBus(l,masterGain,independent,0);this.mixBus(r,masterGain,independent,1);

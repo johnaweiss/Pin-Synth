@@ -34,7 +34,7 @@ export function configureModelTopology(audioCount,lfoCount,config){
 }
 export const envelopeKinds=['amp','freq'];
 export const allEnvelopeKinds=[...envelopeKinds,'master'];
-export const envelopeFields=['delay','startLevel','attack','level','release','endLevel'];
+export const envelopeFields=['delay','attack','sustain','release','startLevel','level','endLevel'];
 export const envelopeLevelFields=['startLevel','level','endLevel'];
 export const clone=x=>JSON.parse(JSON.stringify(x));
 export const specialStep=p=>p==='mute'||p==='open';
@@ -55,7 +55,7 @@ export function parseIni(text){
  // Old custom INI files use the same percent range for all three levels.
  for(const kind of allEnvelopeKinds)for(const suffix of ['StartLevel','EndLevel'])result[kind+suffix]??={...result[kind+'Level'],default:0};
  result.centerFrequencyScale??={default:100,min:1,max:200,step:1};
- for(const key of ['centerFrequencyScale',...frequencyKeys,...allEnvelopeKinds.flatMap(k=>[k+'StartLevel',k+'EndLevel']),'pinVolume','pinPan','outputVolume','reverbMix','reverbTail','envelopeTime','ampDelay','ampAttack','ampLevel','ampRelease','freqDelay','freqAttack','freqLevel','freqRelease','masterDelay','masterAttack','masterLevel','masterRelease','sequenceTempo','sequencePitch','sequenceMasterPitch','sequenceStepVolume','duplicateCount']){
+ for(const key of ['centerFrequencyScale',...frequencyKeys,...allEnvelopeKinds.flatMap(k=>[k+'StartLevel',k+'EndLevel',k+'Sustain']),'pinVolume','pinPan','freqEnvelopeOctave','freqEnvelopeScale','outputVolume','reverbMix','reverbTail','envelopeTime','ampDelay','ampAttack','ampLevel','ampRelease','freqDelay','freqAttack','freqLevel','freqRelease','masterDelay','masterAttack','masterLevel','masterRelease','sequenceTempo','sequencePitch','sequenceMasterPitch','sequenceStepVolume','duplicateCount']){
   const c=result[key];
   if(!c||!['min','max','default','step'].every(x=>Number.isFinite(c[x]))||c.min>c.default||c.default>c.max||c.step<=0)throw Error('Invalid slider: '+key);
  }
@@ -80,7 +80,7 @@ export function parseIni(text){
 }
 /** @param {any} e @returns {e is Envelope} */
 export function validEnvelope(e){
- return e&&(e.delay===undefined||Number.isFinite(e.delay))&&Number.isFinite(e.attack)&&Number.isFinite(e.level)&&(e.release===null||Number.isFinite(e.release))&&(Number.isFinite(e.startLevel)&&Number.isFinite(e.endLevel)||typeof e.negative==='boolean');
+ return e&&(e.delay===undefined||Number.isFinite(e.delay))&&Number.isFinite(e.attack)&&(e.sustain===undefined||e.sustain===null||Number.isFinite(e.sustain))&&Number.isFinite(e.level)&&(e.release===null||Number.isFinite(e.release))&&(Number.isFinite(e.startLevel)&&Number.isFinite(e.endLevel)||typeof e.negative==='boolean');
 }
 /** @param {number} v @param {RangeConfig} c */
 export function releaseTime(v,c){return Number(v)>=c.max-1e-9?null:v}
@@ -171,7 +171,7 @@ export function distributedEnvelopeField(c,rule,field,extreme,rng=Math.random){
  if(!p){
   const index=last<2||rng()<extreme?(rng()<.5?0:last):1+Math.floor(rng()*(last-1));
   const v=configuredValue(c.min+index*c.step,c);
-  return field==='release'?releaseTime(v,c):v;
+  return field==='release'||field==='sustain'?releaseTime(v,c):v;
  }
  const value=envelopeLevelFields.includes(field)?configuredValue(rule.value,c):rule.value;
  if(p===1||rng()<p)return value;
@@ -193,12 +193,16 @@ export function generateEnvelope(config,kind,rng=Math.random,template={}){
  template=migrateEnvelopeTemplate(template);
  for(const field of envelopeFields){
   const c=config[kind+field[0].toUpperCase()+field.slice(1)];
-  result[field]=distributedEnvelopeField(c,template[field],field,config.random.envelopeExtremeChance,rng);
+  if(kind==='freq'&&envelopeLevelFields.includes(field)&&template[field]?.percent>0){
+   const oct=config.freqEnvelopeOctave,rule=template[field],value=rule.value===0?oct.min:Math.log2(rule.value);
+   const n=distributedEnvelopeField(oct,{...rule,value},field,config.random.envelopeExtremeChance,rng);
+   result[field]=rule.value===0&&n===oct.min?0:2**n;
+  }else result[field]=distributedEnvelopeField(c,template[field],field,config.random.envelopeExtremeChance,rng);
  }
  result.enabled=rng()<config.random.envelopeEnabledChance;
  if(kind==='master')result.delay=0;
  // Preserve exact template values when the other sampled times can fit.
- const flexible=['delay','attack','release'].filter(k=>template[k]?.percent!==100);
+ const flexible=['delay','attack','sustain','release'].filter(k=>template[k]?.percent!==100);
  return limitEnvelopeDuration(result,config.envelopeTime.max,flexible);
 }
 
