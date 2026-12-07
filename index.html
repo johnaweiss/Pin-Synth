@@ -1,18 +1,18 @@
 <!doctype html>
-<html lang="en" data-version="124">
+<html lang="en" data-version="125">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#15191c">
-<title>Pin Synth v124</title>
+<title>Pin Synth v125</title>
 <link rel="manifest" href="/Pin-Synth/manifest.webmanifest?v=3">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="icon" href="./icon-192.png" type="image/png">
-<link rel="stylesheet" href="v124/style.css">
-<link rel="stylesheet" href="v124/palettes.css">
-<link rel="stylesheet" href="v124/editing.css">
-<link rel="stylesheet" href="v124/screens.css">
-<link rel="stylesheet" href="v124/components.css">
+<link rel="stylesheet" href="v125/style.css">
+<link rel="stylesheet" href="v125/palettes.css">
+<link rel="stylesheet" href="v125/editing.css">
+<link rel="stylesheet" href="v125/screens.css">
+<link rel="stylesheet" href="v125/components.css">
 </head>
 <body>
 <div class="global-menu-anchor">
@@ -41,8 +41,8 @@
   <h1 class="console-brand" data-app-brand>Pin <span>Synth</span></h1>
   <div class="matrix-toolbar console-actions" aria-label="Matrix toolbar">
 <div class="saved-patch-anchor"><button id="saved-patches" class="patch-picker" data-picker-kind="Patch" type="button" aria-label="Saved patches — select to play or retrigger" aria-expanded="false" aria-controls="saved-patch-pane" disabled>Patches (0)</button>
-<div id="saved-patch-pane" class="popup-panel saved-patch-pane" role="dialog" aria-label="Saved patches" hidden><div class="popup-header"><h4>Saved patches</h4><button class="popup-close" id="saved-patch-close" type="button" aria-label="Close saved patches">×</button></div><input class="patch-search" id="saved-patch-search" type="search" autocomplete="off" placeholder="Find patch… (* wildcard)" title="* matches one or more characters" aria-label="Search saved patches"><synth-listbox class="step-listbox" id="saved-patch-list" visible-lines="8" role="listbox" aria-label="Saved patches"></synth-listbox><div class="library-list-actions" id="saved-patch-list-actions"></div><details><summary>Help</summary><p>Tap a matrix pin to connect or select it. Tap a singly selected yellow pin again to disconnect it. Ctrl-click adds or removes pins from a multi-selection without changing connections. Drag a connected pin onto another socket, or use Copy and Paste in the global menu or Ctrl+C / Ctrl+V, to copy gain and amplitude envelope after confirmation. Source frequency and frequency envelopes are not copied. Global toggles between the selected pin and all connected pins; Esc switches to All, then clears selection. Select a waveform on the left or an oscillator heading at the top to tune it. Remove deletes the selected instrument and its connections after confirmation; a selected pin identifies its source. The shared controls follow the selection automatically. With no selection, edit all connected pins and sources.</p><p>Audio-rate patching · Select an OUT pin to adjust its stereo pan; All mode adjusts all OUT pins.</p></details></div></div><button class="save-button" id="reset" disabled>New</button><div class="patch-save-anchor"><button class="save-button" id="save" title="Overwrite the active saved patch" disabled>Save</button><button class="save-button" id="save-new" title="Save as a new named patch" disabled>Save As</button><span id="patch-save-notice" class="patch-save-notice" role="status" aria-live="polite" aria-atomic="true"></span></div><button class="save-button" id="back" aria-label="Undo patch change" title="Undo previous patch change" disabled>Undo</button>  <button class="seq-tool" id="matrix-remove-instrument" type="button" disabled>Remove</button><button class="seq-tool" id="matrix-add-toggle" type="button" aria-controls="matrix-add-menu" aria-expanded="false">Add ▾</button>
-  <button class="random-button" id="random" disabled>Random Patch</button><button class="random-button" id="random-envelopes" type="button" disabled>Random Envelopes</button>  <div id="matrix-add-menu" class="popup-panel matrix-more" role="group" aria-label="Add instrument" hidden><button class="save-button" id="matrix-add-osc" type="button">Oscillator</button><button class="save-button" id="matrix-add-lfo" type="button">LFO</button><p id="matrix-add-reason" class="envelope-caption" hidden></p></div><input id="patch-file" type="file" accept=".json,.txt,application/json,text/plain" hidden>
+<div id="saved-patch-pane" class="popup-panel saved-patch-pane" role="dialog" aria-label="Saved patches" hidden><div class="popup-header"><h4>Saved patches</h4><button class="popup-close" id="saved-patch-close" type="button" aria-label="Close saved patches">×</button></div><input class="patch-search" id="saved-patch-search" type="search" autocomplete="off" placeholder="Find patch… (* wildcard)" title="* matches one or more characters" aria-label="Search saved patches"><synth-listbox class="step-listbox" id="saved-patch-list" visible-lines="8" role="listbox" aria-label="Saved patches"></synth-listbox><div class="library-list-actions" id="saved-patch-list-actions"></div><details><summary>Help</summary><p>Tap a matrix pin to connect or select it. Tap a singly selected yellow pin again to disconnect it. Ctrl-click adds or removes pins from a multi-selection without changing connections. Drag a connected pin onto another socket, or use Copy and Paste in the global menu or Ctrl+C / Ctrl+V, to copy gain and amplitude envelope after confirmation. Source frequency and frequency envelopes are not copied. Global toggles between the selected pin and all connected pins; Esc switches to All, then clears selection. Select a waveform on the left or an oscillator heading at the top to tune it. Remove deletes the selected instrument and its connections after confirmation; a selected pin identifies its source. The shared controls follow the selection automatically. With no selection, edit all connected pins and sources.</p><p>Audio-rate patching · Select an OUT pin to adjust its stereo pan; All mode adjusts all OUT pins.</p></details></div></div><button class="save-button" id="reset" disabled>New</button><div class="patch-save-anchor"><button class="save-button" id="save" title="Overwrite the active saved patch" disabled>Save</button><button class="save-button" id="save-new" title="Save as a new named patch" disabled>Save As</button><span id="patch-save-notice" class="patch-save-notice" role="status" aria-live="polite" aria-atomic="true"></span></div>  <button class="seq-tool" id="matrix-remove-instrument" type="button" disabled>Remove</button><button class="seq-tool" id="matrix-add-toggle" type="button" aria-controls="matrix-add-menu" aria-expanded="false">Add ▾</button>
+  <button class="random-button" id="random" disabled>Random Patch</button><button class="random-button" id="random-envelopes" type="button" disabled>Random Envelopes</button><button class="save-button" id="back" aria-label="Undo patch change" title="Undo previous patch change" disabled>Undo</button>  <div id="matrix-add-menu" class="popup-panel matrix-more" role="group" aria-label="Add instrument" hidden><button class="save-button" id="matrix-add-osc" type="button">Oscillator</button><button class="save-button" id="matrix-add-lfo" type="button">LFO</button><p id="matrix-add-reason" class="envelope-caption" hidden></p></div><input id="patch-file" type="file" accept=".json,.txt,application/json,text/plain" hidden>
   <div id="status" class="visually-hidden" role="status">Stopped</div><button class="save-button" id="trigger" type="button" title="Restart all source, pin and master envelopes" disabled>Trigger</button><button class="play icon-button" id="play" data-icon="play" aria-label="Start matrix" disabled></button></div>
  </header>
  <section class="panel matrix-panel" aria-label="Patch matrix">
@@ -185,7 +185,7 @@
 
  <header class="popup-header"><h2 id="import-conflict-title">Import</h2><button class="popup-close" value="cancel" formnovalidate aria-label="Cancel import">×</button></header><p id="import-conflict-description"></p>
  <div class="import-choices"><button class="save-button" value="overwrite" type="submit">Overwrite</button><button class="save-button" id="import-create-new" value="new" type="submit">Create New</button><button class="save-button" value="cancel" type="submit" autofocus>Cancel</button></div>
- </form></dialog><script type="module" src="v124/app.mjs"></script>
+ </form></dialog><script type="module" src="v125/app.mjs"></script>
 <script src="./pwa.js" defer></script>
 </body>
 </html>

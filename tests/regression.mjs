@@ -1,23 +1,23 @@
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
-import {bindNumberSpinner} from '../v124/ui-components.mjs';
-import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader} from '../v124/model.mjs';
-import {clampEnvelopeTimes,envelopeDuration} from '../v124/envelope-time.mjs';
-import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,fitFrequencyViewport} from '../v124/envelope-graph.mjs';
-import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v124/modulation-demos.mjs';
-import {createTopology,topologyStamp} from '../v124/topology-v103.mjs';
-import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v124/envelope-profiles.mjs';
-import {DiagnosticSession} from '../v124/diagnostic-archive.mjs';
+import {bindNumberSpinner} from '../v125/ui-components.mjs';
+import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes} from '../v125/model.mjs';
+import {clampEnvelopeTimes,envelopeDuration} from '../v125/envelope-time.mjs';
+import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,fitFrequencyViewport} from '../v125/envelope-graph.mjs';
+import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v125/modulation-demos.mjs';
+import {createTopology,topologyStamp} from '../v125/topology-v103.mjs';
+import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v125/envelope-profiles.mjs';
+import {DiagnosticSession} from '../v125/diagnostic-archive.mjs';
 import {inflateRawSync} from 'node:zlib';
 
-const config=parseIni(readFileSync(new URL('../v124/config-v124.ini',import.meta.url),'utf8'));
+const config=parseIni(readFileSync(new URL('../v125/config-v125.ini',import.meta.url),'utf8'));
 const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:0,level:1,release:1,endLevel:0,enabled:true};
 let checks=0;
 function check(condition,label){assert.ok(condition,label);checks++;console.log('PASS',label);}
 
 // Import the actual editor's functions without booting its browser UI. This adapter
 // is test-only; production has no test hooks or extra call path.
-const appURL=new URL('../v124/app.mjs',import.meta.url);
+const appURL=new URL('../v125/app.mjs',import.meta.url);
 const appText=readFileSync(appURL,'utf8');
 const appAdapter=appText.replace(/from\s+(['"])(\.\/[^'"]+)\1/g,(_m,q,p)=>'from '+q+new URL(p,appURL).href+q).replace(/\bboot\(\);\s*$/,`
 export function setTestState(c,kind,all,capped){
@@ -28,6 +28,32 @@ export function setTestState(c,kind,all,capped){
  masterEnv={...e,release:capped?20:1};
  const a=pinKey(0,topology.output),b=pinKey(3,topology.output);
  pins.set(a,.5);pins.set(b,.5);envelopeSettings.set(a,{...e});envelopeSettings.set(b,{...e});
+}
+export function testNormalize(p,c){config=c;return normalizeNative(p);}
+export function testActualModEdit(p,c,v){
+ config=c;matrixAllMode=true;selectedMaster=false;selectedPin=null;selectedSource=null;seqSelected=-1;seqRunning=false;sequence=null;
+ pins.clear();pinMemory.clear();envelopeSettings.clear();
+ for(const q of p.pins){const k=pinKey(q.source,q.row);setRouteGain(k,q.gain,q.modulationRatio);setPinEnvelope(k,q.ampEnv);if(q.row===topology.output)setPinPan(k,q.pan);}
+ sourceEnvs=clone(p.sourceEnvs);frequency=clone(p.frequency);masterEnv=clone(p.masterEnv);({volume,wet,decay}=p);
+ const oldRead=updatePinReadout,oldSend=sendPatch;updatePinReadout=()=>{};sendPatch=()=>{};
+ try{editPinGain(v);rememberConnected();return currentPreset(p.name);}
+ finally{updatePinReadout=oldRead;sendPatch=oldSend;}
+}
+export function testSaveOverwrite(p,c){
+ config=c;const before=clone(p),voice='saved:'+p.name,step={pitch:5,volume:.42,patch:voice,drafts:{[voice]:clone(p)}};
+ const old=[stopEnvelopeGestures,matrixSaveSnapshot,renderPresets,persistPresets,persistState,showSavedPatchName,persistSavedSequences,persistSequence,error];
+ let notice='',message='';
+ stopEnvelopeGestures=()=>{};matrixSaveSnapshot=name=>({...p,name,volume:.22});renderPresets=persistPresets=persistState=persistSavedSequences=persistSequence=()=>{};showSavedPatchName=name=>notice=name;error=m=>message=m;
+ seqSelected=-1;seqRunning=false;seqPreviewPending=false;reverbUnlocked=false;presets=[before];workingPresetName=p.name;
+ sequence={steps:[clone(step)],voiceDrafts:{[voice]:clone(p)}};savedSequences=[{name:'Test sequence',sequence:clone(sequence)}];
+ try{
+  const success=savePreset();const edited=clone(presets);const seq=clone(sequence);const saved=clone(savedSequences);
+  workingPresetName=null;const noName=savePreset();const afterNoName=presets.length;const saveAs=savePreset(true);
+  return {success,edited,seq,saved,notice,message,noName,afterNoName,saveAs,afterNew:presets.length};
+ }finally{
+  [stopEnvelopeGestures,matrixSaveSnapshot,renderPresets,persistPresets,persistState,showSavedPatchName,persistSavedSequences,persistSequence,error]=old;
+  sequence=null;presets=[];savedSequences=[];workingPresetName=null;
+ }
 }
 export function testRead(kind,field){return envelopeControlValue(kind,field,envelopeReadFields(kind,envelopeTargets(kind)));}
 export function testApply(kind,field,v){applyEnvelopeValues(kind,envelopeTargets(kind),{[field]:v});}
@@ -89,6 +115,26 @@ check(decodeBundle(sequence,'sequences').sequences.length===1,'current sequence 
 for(const field of ['delay','sustain','startLevel','endLevel']){
  const old=structuredClone(demo.patches[0]);delete old.pins[0].ampEnv[field];check(!validPreset(old),'reject incomplete legacy envelope: '+field);
 }
+{
+ const routes=[{source:0,row:1,gain:.8,ampEnv:env},{source:3,row:2,gain:.3,ampEnv:env},{source:6,row:4,gain:0,ampEnv:env},{source:0,row:t.output,gain:.7,pan:-1,ampEnv:env}];
+ const scaled=scaleModulationRoutes(routes,t.output,.4);
+ check(scaled[0].gain===.4&&Math.abs(scaled[1].gain-.15)<1e-12&&scaled[2].gain===0&&scaled[3]===routes[3],'relative volume scales all modulation gains by exactly the same factor, leaving output pin unchanged');
+ const muted=scaleModulationRoutes(scaled,t.output,0);
+ const restored=scaleModulationRoutes(JSON.parse(JSON.stringify(muted)),t.output,.8);
+ check(restored[0].gain===.8&&Math.abs(restored[1].gain-.3)<1e-12&&restored[2].gain===0&&restored[3].gain===.7,'zero to positive preserves modulation ratios after serialization');
+ const p={name:'Relative test',topology:topologyStamp(t),frequency:[440,800,1,2],pins:routes,sourceEnvs:t.oscillators.map(()=>({...env})),masterEnv:env,volume:.6,wet:.2,decay:2};
+ const edited=app.testActualModEdit(p,config,.13);
+ check(edited.pins[0].gain===.13&&Math.abs(edited.pins[1].gain-.04875)<1e-12&&edited.pins[3].gain===.7&&edited.volume===.6&&edited.wet===.2&&edited.decay===2,'actual matrix global gain edit preserves OUT and master/reverb controls');
+ const roundTrip=app.testNormalize(edited,config);
+ check(roundTrip.pins[1].gain===edited.pins[1].gain,'patch reload preserves unsnapped proportional modulation gain');
+ const zero=app.testActualModEdit(edited,config,0);
+ const raised=app.testActualModEdit(app.testNormalize(JSON.parse(JSON.stringify(zero)),config),config,.8);
+ check(Math.abs(raised.pins[1].gain-.3)<1e-12&&raised.pins[2].gain===0&&raised.pins[3].gain===.7,'actual editor restores exact original balance after zero, persistence and recall');
+ const result=app.testSaveOverwrite(p,config);
+ check(result.success&&result.edited.length===1&&result.edited[0].name===p.name&&result.edited[0].volume===.22,'Save overwrites the active named patch without prompting or creating a new name');
+ check(result.seq.steps[0].patch==='saved:'+p.name&&result.seq.steps[0].pitch===5&&result.seq.steps[0].volume===.42&&!result.seq.steps[0].drafts&&Object.keys(result.saved[0].sequence.voiceDrafts).length===0,'Save updates current and saved sequence references and preserves performance data');
+ check(!result.noName&&result.afterNoName===1&&result.message.includes('Save As')&&result.saveAs&&result.afterNew===2,'Save cannot create a new name; Save As creates a new patch');
+}
 const missingTopology=structuredClone(demo.patches[0]);delete missingTopology.topology;check(!validPreset(missingTopology),'reject missing topology');
 const oldSeq=structuredClone(sequence.sequences[0]);Object.assign(oldSeq.sequence,oldSeq.sequence.performanceData);delete oldSeq.sequence.performanceData;check(!validSequenceItem(oldSeq),'reject old flat sequence schema');
 check(validEnvelope(env),'canonical envelope accepted');
@@ -119,7 +165,7 @@ globalThis.sampleRate=48000;globalThis.currentFrame=0;
 const processors={};
 globalThis.AudioWorkletProcessor=class{constructor(){this.messages=[];this.port={postMessage:m=>this.messages.push(m),onmessage:null};}};
 globalThis.registerProcessor=(name,cls)=>processors[name]=cls;
-await import('../v124/engine-v124.mjs');
+await import('../v125/engine-v125.mjs');
 const Engine=processors['patch-matrix'],Probe=processors['patch-output-probe'];
 const held={...env,startLevel:1,sustain:0,release:null};
 const freq={...env,startLevel:1,level:1,endLevel:1};
@@ -135,7 +181,7 @@ check(energy[0]>0&&releasing[0]>0&&render(hold,30,19200).every(x=>x===0)&&hold.m
 
 function unzipLocal(zip){const data=Buffer.from(zip),out=new Map();let offset=0;while(data.readUInt32LE(offset)===0x04034b50){const m=data.readUInt16LE(offset+8),len=data.readUInt32LE(offset+18),nameLen=data.readUInt16LE(offset+26),extra=data.readUInt16LE(offset+28),name=data.subarray(offset+30,offset+30+nameLen).toString(),start=offset+30+nameLen+extra,bytes=data.subarray(start,start+len);out.set(name,(m===8?inflateRawSync(bytes):bytes).toString());offset=start+len;}return out;}
 for(const mode of ['light','heavy']){
- const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:124});
+ const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:125});
  render(e,110,0,probe);session.markStop(110*128/sampleRate);e.port.onmessage({data:{type:'source',on:false,id:1}});
  probe.port.onmessage({data:{type:'diagnostic-postroll',seconds:1}});
  render(e,380,110*128,probe);e.port.onmessage({data:{type:'diagnostic-flush',flushId:'test'}});
@@ -151,6 +197,6 @@ check(fit.scale===24&&fit.viewport===0,'auto fit shows full 24-octave data range
 const root=new URL('../',import.meta.url);
 const sw=readFileSync(new URL('sw.js',root),'utf8');
 check([...sw.matchAll(/"\.\/([^"]*)"/g)].every(m=>!m[1]||existsSync(new URL(m[1],root))),'all service-worker asset paths resolve');
-const dir=new URL('v124/',root);
+const dir=new URL('v125/',root);
 check(readdirSync(dir).filter(x=>x.endsWith('.mjs')).every(f=>[...readFileSync(new URL(f,dir),'utf8').matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)].every(m=>existsSync(new URL(m[1],dir)))),'all static imports resolve');
 console.log(checks+' regression checks passed');

@@ -70,6 +70,24 @@ export function parseIni(text){
 export function validEnvelope(e){
  return !!e&&Number.isFinite(e.delay)&&Number.isFinite(e.attack)&&Number.isFinite(e.sustain)&&Number.isFinite(e.level)&&(e.release===null||Number.isFinite(e.release))&&Number.isFinite(e.startLevel)&&Number.isFinite(e.endLevel);
 }
+// The aggregate slider specifies the strongest modulation pin's gain.
+// Keep one common multiplier, including zero-valued routes. When the
+// entire bank is muted, retain normalized ratios in route metadata so
+// raising the slider again (including after recall) restores the balance.
+export function scaleModulationRoutes(routes,output,target){
+ const mods=routes.filter(r=>r.row!==output);
+ if(!mods.length)return routes;
+ target=Math.max(0,Math.min(1,target));
+ const peak=Math.max(...mods.map(r=>r.gain));
+ const remembered=peak===0&&mods.some(r=>Number.isFinite(r.modulationRatio));
+ const reference=r=>peak>0?r.gain:remembered?(r.modulationRatio??0):1;
+ const maximum=Math.max(...mods.map(reference));
+ return routes.map(route=>{
+  if(route.row===output)return route;
+  const {modulationRatio,...r}=route,ratio=maximum>0?reference(route)/maximum:0;
+  return {...r,gain:ratio*target,...(target===0?{modulationRatio:ratio}:{})};
+ });
+}
 /** @param {number} v @param {RangeConfig} c */
 /** Draw distinct routes within the pin budget. An audio oscillator
  * has OUT exactly when it receives at least one input. Choose active
@@ -113,7 +131,7 @@ export function validPreset(p){
   [p.volume,p.wet,p.decay].every(Number.isFinite);
 }
 export const exchangeFormat='patch-matrix-synth';
-export const APPLICATION_VERSION=124;
+export const APPLICATION_VERSION=125;
 export function exportHeader(kind,scope='all'){return {format:exchangeFormat,version:1,applicationVersion:APPLICATION_VERSION,kind,scope};}
 /** @param {any} item @returns {item is SavedSequence} */
 export function validSequenceItem(item){

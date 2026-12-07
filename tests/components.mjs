@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {mountEnvelopeEditors,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../v124/ui-components.mjs';
-import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v124/popup-panel.mjs';
-import {ScopeComparison,drawVanillaScope} from '../v124/scope-comparison.mjs';
-import {scopeWindow,autoScopeMilliseconds} from '../v124/output-scope.mjs';
+import {mountEnvelopeEditors,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../v125/ui-components.mjs';
+import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v125/popup-panel.mjs';
+import {ScopeComparison,drawVanillaScope} from '../v125/scope-comparison.mjs';
+import {scopeWindow,autoScopeMilliseconds} from '../v125/output-scope.mjs';
 let checks=0;
 function check(value,label){assert.ok(value,label);checks++;console.log('PASS',label);}
 class El{
