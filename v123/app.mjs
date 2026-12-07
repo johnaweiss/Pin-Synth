@@ -11,7 +11,7 @@ import { clampEnvelopeTimes } from './envelope-time.mjs';
 import { registerEnvelopeGraph, shiftEnvelopeLevels, shiftFrequencyEnvelope } from './envelope-graph.mjs';
 import {builtinProfiles,builtinNames,isBuiltinProfile,profileBundle,decodeProfileBundle} from './envelope-profiles.mjs';
 import { ScopeComparison } from './scope-comparison.mjs';
-import { bindNumberSpinner, mountEnvelopeEditors } from './ui-components.mjs';
+import { bindNumberSpinner, mountEnvelopeEditors, mountConsoleToolbar, renderRepeatButton } from './ui-components.mjs';
 import { createPersistentStore } from './storage.mjs';
 const $=id=>document.getElementById(id);
 const storage=createPersistentStore({factory:globalThis.indexedDB,journal:(()=>{try{return globalThis.localStorage;}catch{return undefined;}})(),onError:message=>error(message)});
@@ -142,6 +142,7 @@ const pushSequenceUndo=entry=>sequenceHistory.push({...entry,undoOrder:++undoSer
 let savedSignatures=new WeakMap();
 const sequenceKey='patch-matrix-sequence-v1';
 const savedSequencesKey='patch-matrix-saved-sequences-v1';
+const selectedSequenceKey='pin-synth-selected-sequence';
 let savedSequences=[],sequenceHistory=[],sequenceGesture=null;
 const managedLists=new Map();
 const approve=message=>globalThis.confirm?.(message)===true;
@@ -299,7 +300,7 @@ function renderFeedbackTrace(){
 function clickFeedbackTrace(){
  if(feedbackTraceState==='ready'){
   const url=URL.createObjectURL(new Blob([JSON.stringify(feedbackTraceReport)+'\n'],{type:'text/plain'}));
-  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v122.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v123.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
   feedbackTraceState='idle';feedbackTraceReport=null;
  }else if(feedbackTraceState==='recording'&&node){feedbackTraceState='waiting';node.port.postMessage({type:'feedback-trace-stop'});}
  else if(feedbackTraceState==='idle'&&node&&running&&!seqRunning&&!busy){feedbackTraceState='recording';feedbackTraceReport={version:APPLICATION_VERSION,engineRevision:APPLICATION_VERSION,patch:currentPreset('Current'),sampleRate:ctx?.sampleRate,dspFactor:activeDSPFactor};node.port.postMessage({type:'feedback-trace-start'});}
@@ -628,7 +629,7 @@ function deleteProfiles(kind,keys){
  persistProfiles();refreshEnvelopeProfiles(kind);return true;
 }
 function exportProfiles(keys=null){
- downloadData(keys?'pin-synth-v122-selected-profiles.json':'pin-synth-v122-envelope-profiles.json',profileBundle(envelopeProfiles,keys?profileKind:null,keys));
+ downloadData(keys?'pin-synth-v123-selected-profiles.json':'pin-synth-v123-envelope-profiles.json',profileBundle(envelopeProfiles,keys?profileKind:null,keys));
 }
 async function importProfiles(raw){
  const incoming=decodeProfileBundle(raw),staged=clone(envelopeProfiles),conflicts=[];
@@ -1527,7 +1528,7 @@ function settingsBundle(){
 }
 function setupInstrumentSettings(){
  const dialog=$('instrument-settings');
- $('export-settings').addEventListener('click',()=>downloadData('pin-synth-v122-user-prefs.json',settingsBundle()));
+ $('export-settings').addEventListener('click',()=>downloadData('pin-synth-v123-user-prefs.json',settingsBundle()));
  const counts=[['default-oscillators','audioCount',config.defaultOscillators],['default-lfos','lfoCount',config.defaultLfos]].map(([id,key,range])=>{
   const el=$(id),getValue=()=>Number(el.value);
   const setValue=v=>{el.value=String(v);binding.refresh();};
@@ -2493,6 +2494,7 @@ function closeSequenceMenu(){
  seqMore=false;managedLists.get('saved-sequence-list')?.clear();renderSequenceMenu();
 }
 const paletteIds=['matrix-palette','output-palette','sequencer-panel'];
+const activePaletteKey='pin-synth-active-palette';
 function syncMatrixControls(){
 
  const picked=selectedSource!==null||selectedPin!==null||selectedMaster,all=allEnvelopeScope();
@@ -2534,6 +2536,7 @@ function switchPalette(id){
   $(['global-matrix','global-output','global-sequencer'][i]).setAttribute('aria-current',current?'page':'false');
  }
  $('instrument').setAttribute('data-palette',id);
+ try{localStorage.setItem(activePaletteKey,id);}catch{}
  if(id==='matrix-palette'){syncMatrixControls();renderEnvelopeUI();}
  if(id==='output-palette')renderAudioDiagnostics();
  renderSequenceView();
@@ -2559,7 +2562,9 @@ function setupPaletteScreens(){
    if(e.key==='ArrowLeft'||e.key==='ArrowUp'){e.preventDefault();advancePalette(-1);}
   }
  });
- closeSavedPatchList();switchPalette(activePalette);
+ closeSavedPatchList();mountConsoleToolbar(document);
+ let restored=activePalette;try{restored=localStorage.getItem(activePaletteKey)||activePalette;}catch{}
+ switchPalette(paletteIds.includes(restored)?restored:activePalette);
 }
 function setupSequenceView(){
  try{seqFollow=localStorage.getItem(sequenceViewKey)==='follow';}catch{}
@@ -2915,6 +2920,7 @@ function renderSavedSequences(){
  const picker=$('saved-sequences');
  if(!savedSequences.some(x=>x.name===picker.value))picker.value='';
  const active=savedSequences.find(x=>x.name===picker.value);
+ try{localStorage.setItem(selectedSequenceKey,picker.value);}catch{}
  setPickerLabel($('sequence-more-toggle'),active?.name,!!active&&!!sequence&&JSON.stringify(encodeSequenceRecord(sequenceSnapshot()))!==JSON.stringify(encodeSequenceRecord(active.sequence)));
  $('saved-sequence-heading').textContent='Saved sequences ('+savedSequences.length+') · newest first';
  if(!seqMore)return;
@@ -3128,12 +3134,22 @@ function clearSequence(){
  beginSequenceChange();
  replaceSequenceSteps([]);
 }
-function renderSequencePlayMode(){const b=$('sequence-play-mode');b.textContent=sequence.playMode==='once'?'Once':'Loop';b.title='Playback: '+b.textContent+' · click to switch';}
+function renderSequencePlayMode(){renderRepeatButton($('sequence-play-mode'),sequence.playMode==='once');}
+function renderSequencePitchMode(){
+ const active=sequence.mode==='random-pitch';
+ $('sequence-random-pitch').setAttribute('aria-pressed',String(active));
+ $('sequence-mode').value=active?'forward':sequence.mode;
+}
+function setSequenceMode(value){
+ if(sequence.mode===value)return;
+ beginSequenceChange();sequence.mode=value;renderSequencePitchMode();
+ seqPitches.forEach((_,i)=>showStepPitch(i,sequence.steps[i].pitch));updateSequence();
+}
 function renderSequenceSettings(){
- const tempo=$('sequence-tempo'),master=$('sequence-master-pitch'),mode=$('sequence-mode');
+ const tempo=$('sequence-tempo'),master=$('sequence-master-pitch');
  if(Number(tempo.value)!==sequence.tempo){tempo.value=sequence.tempo;$('sequence-tempo-value').textContent=fmt(sequence.tempo)+' BPM';}
  if(Number(master.value)!==sequence.masterPitch){master.value=sequence.masterPitch;$('sequence-master-pitch-value').textContent=octaveText(sequence.masterPitch);$('sequence-master-pitch').setAttribute('aria-valuetext',octaveText(sequence.masterPitch));}
- if(mode.value!==sequence.mode)mode.value=sequence.mode;
+ renderSequencePitchMode();
  renderSequencePlayMode();
  reconcileSequenceRows();
 }
@@ -3252,9 +3268,10 @@ function setupSequence(){
   updateSequence(true,"master");renderNoteStatus();
  });
  wireSequenceGesture($('sequence-master-pitch'),'masterPitch');
- $('sequence-mode').value=sequence.mode;$('sequence-mode').disabled=false;
+ renderSequencePitchMode();$('sequence-mode').disabled=false;
  renderSequencePlayMode();$('sequence-play-mode').addEventListener('click',()=>{beginSequenceChange();sequence.playMode=sequence.playMode==='once'?'loop':'once';renderSequencePlayMode();updateSequence();});
- $('sequence-mode').addEventListener('change',e=>{beginSequenceChange();sequence.mode=e.target.value;seqPitches.forEach((_,i)=>showStepPitch(i,sequence.steps[i].pitch));updateSequence()});
+ $('sequence-mode').addEventListener('change',e=>setSequenceMode(e.target.value));
+ $('sequence-random-pitch').addEventListener('click',()=>setSequenceMode(sequence.mode==='random-pitch'?'forward':'random-pitch'));
  sequenceRowSize=Number.parseInt(globalThis.getComputedStyle?.($('sequence-steps'))?.getPropertyValue('--sequence-columns')??'8',10)||8;
  rebuildSequenceRows();setupStepPane();
  $('sequence-duplicate').addEventListener('click',()=>showDuplicatePicker('rows'));setupDuplicatePicker();
@@ -3263,6 +3280,7 @@ function setupSequence(){
  $('sequence-add-row').addEventListener('click',addSequenceRow);
  $('sequence-clear').addEventListener('click',clearSequence);
  try{const saved=storage.read(savedSequencesKey,[]);if(Array.isArray(saved)){savedSequences=saved.filter(supportedSavedSequence).map(item=>({...item,sequence:encodeSequenceRecord(item.sequence)}));unsupportedSequences=saved.filter(x=>!supportedSavedSequence(x));if(unsupportedSequences.length)error(unsupportedSequences.length+' saved sequence(s) use an unsupported format and are retained without loading.');}}catch{}
+ try{$('saved-sequences').value=localStorage.getItem(selectedSequenceKey)||'';}catch{}
  renderSavedSequences();renderSequenceHistory();
  $('save-sequence').addEventListener('click',saveSequence);$('save-sequence').disabled=false;
  wireFileExchange(null,'sequence-file','sequences');
@@ -3874,7 +3892,7 @@ async function startAudioTest(kind){
    gain.gain.setValueAtTime(.055,t+7.96);gain.gain.linearRampToValueAtTime(0,t+8);
    osc.connect(gain);gain.connect(audio.destination);osc.start(t);osc.stop(t+8.01);
   }else{
-   await audio.audioWorklet.addModule(new URL('./engine-v122.mjs',import.meta.url));
+   await audio.audioWorklet.addModule(new URL('./engine-v123.mjs',import.meta.url));
    if(audioTest!==test)return;
    const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:1,level:1,release:null,endLevel:1,enabled:false};
    const patch={name:'Audio diagnostic',topology:topologyStamp(t),frequency:[440,440,1,1],pins:[{source:0,row:t.output,gain:.5,pan:-1,ampEnv:env},{source:3,row:t.output,gain:.5,pan:1,ampEnv:env}],sourceEnvs:Array(4).fill(env),masterEnv:env,volume:.12,wet:0,decay:.1};
@@ -3898,7 +3916,7 @@ async function startPlayback(mode='matrix',stepVolume=1){
   await resumeAudio(audio);
   if(audio.state!=='running')throw Error('Audio device is not running. Tap Start again.');
   if(!node){
-   await ctx.audioWorklet.addModule(new URL('./engine-v122.mjs',import.meta.url));
+   await ctx.audioWorklet.addModule(new URL('./engine-v123.mjs',import.meta.url));
    activeDSPFactor=dspFactor();
    $('audio-rate').textContent=audio.sampleRate.toLocaleString()+' Hz · DSP '+(audio.sampleRate*activeDSPFactor).toLocaleString()+' Hz';
    const capture=beginDiagnostic(audio,mode);
@@ -3906,6 +3924,7 @@ async function startPlayback(mode='matrix',stepVolume=1){
    const worklet=node;let startupReadyResolve;
    node.onprocessorerror=e=>{if(node===worklet)failSequenceAudio(e?.message??'AudioWorklet processor error','processor-error');};
    node.port.onmessage=({data:m})=>{
+    if(m.type==='scope-frequencies'){if(node===worklet)outputScope?.setFrequencies(m.frequencies);return;}
     if(m.type==='startup-ready'){capture?.event({type:m.type,atMs:performance.now(),...m});startupReadyResolve?.(m);return;}
     if(capture&&m.type==='sequence-note')capture.lastRenderedSequenceNote={name:m.voice?.startsWith('saved:')?m.voice.slice(6):m.patch?.name??'Current',voice:m.voice??null,muted:!!m.muted,step:m.index,contextFrame:m.contextFrame,patchId:m.patchId};
     if(acceptDiagnostic(capture,m))return;if(capture&&['source-stopped','tailEnded','render-gap','sequence-note','sequence-complete','sequence-transport','matrix-signal'].includes(m.type))capture.event({type:'worklet-event',atMs:performance.now(),contextSeconds:audio.currentTime,message:m});if(node!==worklet)return;if(m.type==='source-stopped'){if(m.id===sourceId&&tailing){audioGapSummary='Stop acknowledged · wet '+Math.round(m.wet*100)+'% · reverb '+(m.reverbActive?'active':'empty')+' ('+m.reverbFrames.toLocaleString()+' tank samples)';logSync('matrix-stop-ack',m);renderAudioDiagnostics();}return;}if(m.type==='feedback-trace'){receiveFeedbackTrace(m);return;}if(m.type==='matrix-signal'){acceptMatrixSignal(m);return;}if(m.type==='sequence-paused'){if(seqRunning&&m.id===seqId)logSync('paused-confirmed',m);return;}if(m.type==='render-gap'||m.type==='sequence-skipped'){if(seqRunning&&m.id===seqId)logSync(m.type,m);return;}if(m.type==='sequence-transport'){acceptTransport(m);return;}if(m.type==='sequence-complete'){if(seqRunning&&m.id===seqId){logSync('sequence-complete',m);stopAll();}return;}if(m.type==='sequence-note'){queueSequenceNote(m);return;}if(m.type==='sequence-frequency-state'){sequenceFrequencyState(m);return;}if(m.type==='tailEnded'&&!busy)finishTail(worklet,m.id,'rendered');};
@@ -3946,7 +3965,7 @@ async function startPlayback(mode='matrix',stepVolume=1){
 }
 async function boot(){
  try{
-  const response=await fetch(new URL('./config-v122.ini',import.meta.url));if(!response.ok)throw Error('Cannot load configuration');const ini=await response.text();
+  const response=await fetch(new URL('./config-v123.ini',import.meta.url));if(!response.ok)throw Error('Cannot load configuration');const ini=await response.text();
   config=parseIni(ini);readStartingTopology();readDSPPreference();readPerformancePreferences();
   readDiagnosticPreference();renderAudioDiagnostics();
   $('diagnostic-download').addEventListener('click',downloadDiagnostic);
@@ -3954,7 +3973,7 @@ async function boot(){
   $('feedback-trace').addEventListener('click',clickFeedbackTrace);$('test-native').addEventListener('click',()=>startAudioTest('native'));$('test-worklet').addEventListener('click',()=>startAudioTest('worklet'));
   mountEnvelopeEditors($('envelope-grid'));registerSynthListbox();registerEnvelopeGraph(config);
    const scaleButton=$('freq-scale');const sc=config.freqEnvelopeScale;let scale=sc.default;try{const saved=Number(localStorage.getItem('pin-synth-frequency-viewport-scale'));if(saved>=sc.min&&saved<=sc.max)scale=saved;}catch{}const applyScale=v=>{scale=v;scaleButton.textContent=String(v);$('freq-graph').setScale(v);try{localStorage.setItem('pin-synth-frequency-viewport-scale',String(v));}catch{}};const scaleBinding=bindNumberSpinner(scaleButton,{...sc,getValue:()=>Math.min(sc.max,$('freq-graph').scale??scale),setValue:v=>{applyScale(v);scaleBinding.refresh();},pixelsPerTick:12,fling:false});applyScale(scale);scaleBinding.refresh();
-  if(typeof IntersectionObserver==='function'){try{outputScope=new ScopeComparison({modeSelect:$('scope-implementation'),baselinePanel:$('scope-baseline'),alternateCanvas:$('scope-alternate-canvas'),alternateStatus:$('scope-alternate-status'),baseline:{panel:$('matrix-scope'),canvas:$('scope-canvas'),enabled:$('scope-enabled'),freeze:$('scope-freeze'),channel:$('scope-channel'),windowSelect:$('scope-window'),rangeSelect:$('scope-range'),rangeLabel:$('scope-range-label'),status:$('scope-status')}});}catch{$('scope-status').textContent='Scope unavailable';}}
+  if(typeof IntersectionObserver==='function'){try{outputScope=new ScopeComparison({modeSelect:$('scope-implementation'),canvas:$('scope-canvas'),freeze:$('scope-freeze'),windowSelect:$('scope-window'),rangeSelect:$('scope-range'),edgeSelect:$('scope-edge'),rangeLabel:$('scope-range-label'),status:$('scope-status'),onAutoActive:enabled=>node?.port.postMessage({type:'scope-active',enabled})});}catch{$('scope-status').textContent='Scope unavailable';}}
   // Load existing browser data before enabling editing or painting the matrix.
   const storageMode=await storage.open([presetKey,stateKey,sequenceKey,savedSequencesKey,envelopeProfileKey]);
   $('update-available').addEventListener('click',async()=>{

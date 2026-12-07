@@ -184,7 +184,9 @@ export function pickerLabel(name,modified=false){
  return name?(modified?name+' · unsaved':name):'Unsaved';
 }
 export function setPickerLabel(element,name,modified=false){
- element.textContent=pickerLabel(name,modified);
+ const kind=element.dataset?.pickerKind;
+ element.textContent=!name&&kind?kind+' · Unsaved':pickerLabel(name,modified);
+ if(kind)element.setAttribute('aria-label',kind+' picker: '+pickerLabel(name,modified));
  element.title=name?(modified?name+' — modified, unsaved':name):'Unsaved';
 }
 export function setListVisibleLines(list,lines){

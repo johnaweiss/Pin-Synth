@@ -41,13 +41,23 @@ export default class Oscilloscope {
 
   // draw signal
   draw (ctx, x0 = 0, y0 = 0, width = ctx.canvas.width - x0, height = ctx.canvas.height - y0) {
+    this.read()
+    this.drawWindow(ctx, x0, y0, width, height, 0, this.timeDomain.length, 1)
+  }
+
+  // Pin Synth extension: reuse the original byte trace with an independent
+  // trigger window and display gain. The upstream draw/animate API is retained.
+  read () {
     this.analyser.getByteTimeDomainData(this.timeDomain)
-    const step = width / this.timeDomain.length
+  }
+
+  drawWindow (ctx, x0, y0, width, height, from, count, range = 1) {
+    const step = width / count
 
     ctx.beginPath()
     // drawing loop (skipping every second record)
-    for (let i = 0; i < this.timeDomain.length; i += 2) {
-      const percent = this.timeDomain[i] / 256
+    for (let i = 0; i < count; i += 2) {
+      const percent = .5 + (this.timeDomain[from + i] / 256 - .5) / range
       const x = x0 + (i * step)
       const y = y0 + (height * percent)
       ctx.lineTo(x, y)

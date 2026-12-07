@@ -1,12 +1,10 @@
-# Approved pending work after v122
+# Approved pending work after v123
 
 ## Batch 2 — scopes
-- Move all three scope modes to Output. Overlay L/R full height in different colors with legend; compare three renderers, keep their native rendering strategies.
-- Time/vertical scale pickers; expose native library controls. Edge trigger all three implementations, independently per L/R channel, reusing native analyser, buffer and drawing facilities wherever possible.
-- Auto time window: obtain the lowest instantaneous frequency of the audible oscillators connected directly to OUT from the synth's existing frequency parameters, not signal detection or FFT. Choose a suitable display window. No LFO or unused oscillator determines the audio time window.
 - Pin context Solo popup scope: inspect selected pin alone; for audio oscillator pins also solo in actual output. Closing scope must not end solo. Provide explicit exit from solo. Keep capture and measurement overhead low.
 
 ## Batch 3 — matrix and sequencer
+- Confirm random pitch and random order independence only if requested; v123 exposes the existing mutually exclusive random-pitch playback mode as a two-state button.
 - Right-click pin menu: Solo, Delete, Copy/Paste envelopes (do not copy source center frequency); preserve multiselection behavior and approval before paste.
 - Redo next to Undo, restoring the exact recorded post-change state (especially random patch); no rerandomization.
 - Glow connected OUT pins at 10 Hz according to actual amplitude; do the same for modulation pins only if inexpensive, using existing engine data and no audio hot-path UI work.

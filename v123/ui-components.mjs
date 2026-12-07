@@ -127,3 +127,24 @@ export function mountEnvelopeEditors(host){
   return '<div class="envelope-editor" id="'+kind+'-editor"><div class="env-heading"><div class="env-title"><h3 id="'+kind+'-heading">'+title+' envelope</h3><span class="env-bypass-status" id="'+kind+'-envelope-status" hidden></span></div></div><div class="env-profile"><button type="button" class="profile-picker" id="'+kind+'-profile" aria-haspopup="dialog">Unsaved</button><button type="button" id="'+kind+'-profile-save">Save</button><button type="button" id="'+kind+'-profile-delete">Delete</button></div>'+viewport+'<div class="env-values" aria-label="'+title+' envelope parameters">'+row(kind,envelopeTimeControls,'time')+row(kind,envelopeLevelControls,'level')+'</div></div>';
  }).join('');
 }
+
+/** Shared toolbar button presentation, without replacing native controls/events. */
+export function mountConsoleToolbar(root){
+ for(const actions of root.querySelectorAll('.console-actions, .sequence-row-actions')){
+  for(const button of actions.querySelectorAll('button')){
+   if(button.closest('.popup-panel'))continue;
+   button.classList.add('console-button');
+   if(button.classList.contains('patch-picker'))button.classList.add('console-picker');
+  }
+ }
+ if(typeof ResizeObserver==='function')for(const header of root.querySelectorAll('.palette-screen-header')){
+  const update=()=>{if(header.getBoundingClientRect().height)header.style.setProperty('--console-header-bottom',Math.ceil(header.getBoundingClientRect().bottom)+'px');};
+  new ResizeObserver(update).observe(header);
+ }
+}
+export function renderRepeatButton(button,once){
+ const label=once?'Once':'Loop';
+ button.innerHTML='<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4m14-1v2a3 3 0 0 1-3 3H3"/>'+(once?'<path d="M3 3 21 21" stroke="var(--well)" stroke-width="4.5"/><path d="M3 3 21 21"/>':'')+'</svg>';
+ button.setAttribute('aria-label',label+' playback');
+ button.title=label+' playback · click to switch';
+}

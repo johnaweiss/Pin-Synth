@@ -70,7 +70,6 @@ dialog.popup-panel::backdrop{background:var(--popup-backdrop)}
 
 .scope-content{display:flex;flex-direction:column;gap:var(--panel-gap)}
 .scope-heading select{font:inherit;color:var(--text);background:var(--well);border:1px solid var(--line);border-radius:var(--control-radius);padding:4px}
-#scope-alternate-canvas{background:#000}
 
 /* Same focus and section rhythm throughout all three consoles. */
 :is(button,input,select,output,[tabindex]):focus-visible{outline: none;box-shadow:inset 0 0 0 2px var(--focus-color)}
@@ -83,3 +82,51 @@ synth-envelope circle:focus-visible{box-shadow:none;stroke:var(--focus-color);st
 .console-footer{flex:none;min-width:0;color:var(--muted);font-size:.72rem;padding:3px 6px}
 dialog.popup-panel.modeless{position:fixed;inset:8px 8px auto auto;margin:0;z-index:100}
 .env-row-label{color:var(--muted);font-size:.72rem;align-self:center;font-weight:650;white-space:nowrap}
+
+/* Single header/button system for every console. Preserve native button states. */
+:root{--console-button-height:40px;--console-button-font:.9rem;--console-button-gap:4px}
+.instrument .palette>:is(#matrix-screen-header,#sequence-screen-header,#output-screen-header){
+ display:flex;align-items:center;justify-content:space-between;gap:8px;
+ grid-column:1/-1;grid-row:1;position:relative;z-index:15;min-height:44px;
+ flex-wrap:wrap;margin:0;padding-block:2px;padding-left:2px
+}
+.console-heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.instrument .palette :is(#matrix-screen-header,#sequence-screen-header,#output-screen-header) .console-brand{font-size:clamp(1rem,2vw,1.55rem);flex-shrink:0}
+.instrument .palette :is(#matrix-screen-header,#sequence-screen-header,#output-screen-header) .console-actions{
+ display:flex;position:relative;flex:1 1 auto;flex-wrap:wrap;justify-content:flex-end;
+ align-items:center;gap:var(--console-button-gap);min-width:0;margin-left:auto;
+}
+.instrument .palette :is(#matrix-screen-header,#sequence-screen-header,#output-screen-header) .console-actions .console-button{
+ display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;
+ width:auto;min-width:0;height:var(--console-button-height);min-height:var(--console-button-height);
+ padding:4px 9px;font-size:var(--console-button-font);line-height:1.05;text-align:center;
+ border-radius:var(--control-radius);font-weight:750;white-space:nowrap;
+}
+.instrument .palette :is(#matrix-screen-header,#sequence-screen-header,#output-screen-header) .console-actions .console-picker{
+ display:block;max-width:210px;min-width:120px;overflow:hidden;text-overflow:ellipsis;
+ padding-right:24px;text-align:left
+}
+.instrument .palette :is(#matrix-screen-header,#sequence-screen-header,#output-screen-header) .console-actions .play{min-width:76px}
+.instrument .palette :is(#matrix-screen-header,#sequence-screen-header,#output-screen-header) .console-actions .console-button[aria-pressed=true]{
+ background:var(--accent);color:var(--c-17271d,#17271d);border-color:var(--accent)
+}
+#sequence-more:not([hidden]),#step-pane:not([hidden]){
+ top:calc(100% + 6px);bottom:auto;right:0;left:auto;position:absolute;
+ max-width:calc(100vw - 22px);max-height:calc(100dvh - var(--console-header-bottom,100px) - 8px);
+}
+#sequence-more:not([hidden]){width:min(28rem,calc(100vw - 22px))}
+#step-pane:not([hidden]){width:min(34rem,calc(100vw - 22px))}
+#sequence-screen-header .sequence-status{font-size:.8rem;white-space:nowrap}
+.output-scroll{overflow:auto}
+@media(max-width:750px){
+ :root{--console-button-height:34px;--console-button-font:.77rem}
+ .instrument .palette :is(#matrix-screen-header,#sequence-screen-header,#output-screen-header) .console-actions .console-button{padding-inline:6px}
+ .instrument .palette :is(#matrix-screen-header,#sequence-screen-header,#output-screen-header) .console-actions .console-picker{min-width:110px;max-width:155px;padding-right:24px}
+}
+.scope-legend{display:flex;gap:12px;font-weight:800;font-size:.8rem}
+.scope-legend span:before{content:"";display:inline-block;width:22px;height:3px;vertical-align:middle;margin-right:5px;background:currentColor}
+.scope-left{color:#20b765}.scope-right{color:#6496ed}
+#output-scope canvas{height:clamp(160px,30dvh,360px);background:#000}
+
+#sequencer-panel .sequence-row-actions{order:0}
+#sequencer-panel .sequence-row-actions .save-button{height:var(--console-button-height);min-height:var(--console-button-height);font-size:var(--console-button-font)}

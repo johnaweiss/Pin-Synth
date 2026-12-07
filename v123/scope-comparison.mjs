@@ -1,0 +1,105 @@
+import { scopeWindow, scopeAmplitudeRange, autoScopeMilliseconds, drawOriginalGrid, drawOriginalTrace } from './output-scope.mjs';
+import Oscilloscope from './vendor/oscilloscope.mjs';
+
+export const scopeModes=Object.freeze(['original','vanilla','library']);
+export const scopeColors=['#36e88b','#76a8ff'];
+// Retain the supplied vanilla Canvas path and byte-buffer normalization.
+export function drawVanillaScope(ctx,data,from=0,count=data.length,range=1){
+ const {width,height}=ctx.canvas;
+ ctx.beginPath();const sliceWidth=width/count;
+ let x=0;
+ for(let i=0;i<count;i++){
+  const y=height/2+(data[from+i]/128-1)*height/2/range;
+  if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);x+=sliceWidth;
+ }
+ ctx.stroke();
+}
+export class ScopeComparison{
+ constructor({modeSelect,canvas,freeze,windowSelect,rangeSelect,edgeSelect,rangeLabel,status,onAutoActive=()=>{}}){
+  Object.assign(this,{modeSelect,canvas,freeze,windowSelect,rangeSelect,edgeSelect,rangeLabel,status,onAutoActive});
+  this.mode=modeSelect.value||'original';this.audio=null;this.source=null;this.visible=false;this.frozen=false;this.autoActive=false;
+  this.splitter=null;this.analysers=[];this.libraries=[];this.buffers=[];this.frame=null;this.last=-Infinity;this.frequencies=[];
+  this.g=canvas.getContext('2d',{alpha:false});
+  modeSelect.addEventListener('change',()=>this.select(modeSelect.value));
+  freeze.addEventListener('click',()=>{this.frozen=!this.frozen;freeze.setAttribute('aria-pressed',String(this.frozen));freeze.textContent=this.frozen?'Frozen':'Freeze';this.sync();});
+  windowSelect.addEventListener('change',()=>{this.resizeBuffers();this.sync();});
+  document.addEventListener('visibilitychange',()=>this.sync());
+  this.observer=new IntersectionObserver(([entry])=>{this.visible=entry.isIntersecting;this.sync();},{threshold:.02});
+  this.observer.observe(canvas);
+  this.resizeObserver=new ResizeObserver(()=>{if(!this.frozen){this.resize();if(!this.splitter)this.clear();}});
+  this.resizeObserver.observe(canvas);
+  this.clear();
+ }
+ select(mode){if(!scopeModes.includes(mode)||mode===this.mode)return;this.detach();this.mode=mode;this.sync();}
+ setGraph(audio,source){this.detach();this.audio=audio;this.source=source;this.frequencies=[];this.sync();}
+ setFrequencies(frequencies){this.frequencies=frequencies;this.resizeBuffers();}
+ windowMs(){return this.windowSelect.value==='auto'?autoScopeMilliseconds(this.frequencies,this.audio?.sampleRate):Number(this.windowSelect.value)||5;}
+ resize(){
+  const w=Math.max(1,Math.round(this.canvas.clientWidth)),h=Math.max(1,Math.round(this.canvas.clientHeight));
+  if(w!==this.canvas.width)this.canvas.width=w;if(h!==this.canvas.height)this.canvas.height=h;
+ }
+ clear(){if(this.mode==='original')drawOriginalGrid(this.g);else{this.g.fillStyle='#000';this.g.fillRect(0,0,this.canvas.width,this.canvas.height);}}
+ detach(){
+  if(this.frame!==null)cancelAnimationFrame(this.frame);this.frame=null;
+  if(this.splitter){try{this.source.disconnect(this.splitter);}catch{}try{this.splitter.disconnect();}catch{}}
+  for(const library of this.libraries)library.analyser.disconnect();
+  this.splitter=null;this.analysers=[];this.libraries=[];this.buffers=[];
+  if(this.autoActive){this.autoActive=false;this.onAutoActive(false);}
+ }
+ resizeBuffers(){
+  if(!this.splitter)return;
+  const rate=this.audio.sampleRate,count=Math.max(2,Math.ceil(rate*this.windowMs()/1000));
+  const size=Math.min(32768,2**Math.ceil(Math.log2(Math.max(512,count+Math.max(count,Math.ceil(rate*.03))))));
+  if(this.analysers[0]?.fftSize===size&&this.buffers.length)return;
+  for(const analyser of this.analysers)analyser.fftSize=size;
+  this.buffers=this.analysers.map(a=>this.mode==='original'?new Float32Array(size):new Uint8Array(size));
+  for(let c=0;c<this.libraries.length;c++){const l=this.libraries[c];l.analyser.fftSize=size;l.timeDomain=this.buffers[c];}
+ }
+ sync(){
+  if(!this.visible||document.hidden||this.frozen||!this.audio||!this.source){
+   this.detach();if(!this.frozen&&this.visible&&!this.audio)this.clear();
+   this.status.textContent=this.frozen?'Frozen':this.audio?'Out of view':'Stopped';return;
+  }
+  try{
+   if(!this.splitter){
+    this.resize();this.splitter=this.audio.createChannelSplitter(2);this.source.connect(this.splitter);
+    for(let c=0;c<2;c++){
+     const a=this.audio.createAnalyser();this.splitter.connect(a,c);this.analysers.push(a);
+     // Mathiasvr supplies its own analyser and native byte-buffer drawing loop.
+     if(this.mode==='library'){const l=new Oscilloscope(a);this.libraries.push(l);}
+    }
+    this.resizeBuffers();this.last=-Infinity;
+   }
+   const auto=this.windowSelect.value==='auto';if(auto!==this.autoActive){this.autoActive=auto;this.onAutoActive(auto);}
+   if(this.frame===null)this.frame=requestAnimationFrame(t=>this.tick(t));
+  }catch(err){this.detach();this.status.textContent='Scope unavailable: '+err.message;}
+ }
+ tick(time){
+  this.frame=null;if(!this.splitter)return;
+  // Original is limited to 25fps; native alternatives use the display cadence.
+  if(this.mode!=='original'||time-this.last>=40){
+   this.last=time;this.resize();
+   const byte=this.mode!=='original',rate=this.audio.sampleRate,ms=this.windowMs();
+   for(let c=0;c<2;c++){
+    const a=this.analysers[c],b=this.buffers[c];
+    if(this.mode==='library')this.libraries[c].read();
+    else if(byte)a.getByteTimeDomainData(b);else a.getFloatTimeDomainData(b);
+   }
+   const windows=this.buffers.map(b=>scopeWindow(b,rate,ms,byte?128:0,this.edgeSelect.value));
+   const range=scopeAmplitudeRange(this.buffers,windows,this.rangeSelect.value,byte);
+   this.clear();
+   for(let c=0;c<2;c++){
+    this.g.strokeStyle=scopeColors[c];this.g.lineWidth=this.mode==='library'?2:1.5;
+    const w=windows[c];
+    if(this.mode==='original')drawOriginalTrace(this.g,this.buffers[c],w,range);
+    else if(this.mode==='vanilla')drawVanillaScope(this.g,this.buffers[c],w.from,w.count,range);
+    else this.libraries[c].drawWindow(this.g,0,0,this.canvas.width,this.canvas.height,w.from,w.count,range);
+   }
+   const label='±'+range+' · '+Number((windows[0].count*1000/rate).toPrecision(3))+' ms';
+   if(this.rangeLabel.textContent!==label)this.rangeLabel.textContent=label;
+   const status=rate/1000+' kHz · '+this.analysers[0].fftSize+' samples';
+   if(this.status.textContent!==status)this.status.textContent=status;
+  }
+  if(this.splitter)this.frame=requestAnimationFrame(t=>this.tick(t));
+ }
+}
