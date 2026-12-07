@@ -301,7 +301,7 @@ function renderFeedbackTrace(){
 function clickFeedbackTrace(){
  if(feedbackTraceState==='ready'){
   const url=URL.createObjectURL(new Blob([JSON.stringify(feedbackTraceReport)+'\n'],{type:'text/plain'}));
-  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v126.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v127.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
   feedbackTraceState='idle';feedbackTraceReport=null;
  }else if(feedbackTraceState==='recording'&&node){feedbackTraceState='waiting';node.port.postMessage({type:'feedback-trace-stop'});}
  else if(feedbackTraceState==='idle'&&node&&running&&!seqRunning&&!busy){feedbackTraceState='recording';feedbackTraceReport={version:APPLICATION_VERSION,engineRevision:APPLICATION_VERSION,patch:currentPreset('Current'),sampleRate:ctx?.sampleRate,dspFactor:activeDSPFactor};node.port.postMessage({type:'feedback-trace-start'});}
@@ -639,7 +639,7 @@ function deleteProfiles(kind,keys){
  persistProfiles();refreshEnvelopeProfiles(kind);return true;
 }
 function exportProfiles(keys=null){
- downloadData(keys?'pin-synth-v126-selected-profiles.json':'pin-synth-v126-envelope-profiles.json',profileBundle(envelopeProfiles,keys?profileKind:null,keys));
+ downloadData(keys?'pin-synth-v127-selected-profiles.json':'pin-synth-v127-envelope-profiles.json',profileBundle(envelopeProfiles,keys?profileKind:null,keys));
 }
 async function importProfiles(raw){
  const incoming=decodeProfileBundle(raw),staged=clone(envelopeProfiles),conflicts=[];
@@ -738,14 +738,14 @@ function renderEnvelopeUI(){
  if(!master)envelopeDisplay('freq');
 }
 // Each envelope draws its stages independently.
-function randomEnvelope(kind,key){const template=randomTemplate(kind,kind==='master'?'master':key);if(kind==='master'||kind==='amp'&&outputDelayForbidden(key))template.delay={value:0,percent:100};return generateEnvelope(config,kind,Math.random,template);}
+function randomEnvelope(kind,key){const template=randomTemplate(kind,kind==='master'?'master':key);if(kind==='master'||kind==='amp'&&outputDelayForbidden(key))template.delay={value:0,percent:100};return generateEnvelope(config,kind,Math.random,template,getEnvelope(kind,key)?.enabled!==false);}
 function randomizeEnvelope(key){envelopeSettings.set(key,randomEnvelope('amp',key))}
 function randomizeSources(){sourceEnvs=frequencyKeys.map((_,i)=>randomEnvelope('freq',i))}
 function randomizeAllEnvelopes(){
  for(const key of pins.keys())randomizeEnvelope(key);
  const first=[...pins.keys()].some(k=>outputDelayForbidden(k))?null:zeroDelayPin([...pins.keys()]);
  if(first!==null)envelopeSettings.set(first,{...pinEnvelope(first),delay:0});
- randomizeSources();masterEnv=randomEnvelope('master');
+ randomizeSources();masterEnv=randomEnvelope('master','master');
 }
 function updateTrigger(){
  $('trigger').disabled=!running||busy;
@@ -945,14 +945,14 @@ function updateFrequencyUI(highlights=true){
  if(allEnvelopeScope()&&!seqPreviewPending){
   const c=config.centerFrequencyScale;
   $('source-label').textContent='Audio oscillators · relative';$('source-label').title='Scales audio oscillator centers equally; LFO frequencies remain unchanged';$('frequency-unit').textContent='%';
-  $('frequency').setAttribute('aria-label','Global relative audio oscillator center frequency');
+  $('frequency').setAttribute('aria-label','Global audio oscillator frequency offset');
   setRange($('frequency'),c,centerScalePercent,true);
   $('frequency').setAttribute('aria-valuetext',fmt(centerScalePercent)+'% · octave scale');
   $('frequency-value').textContent=fmt(centerScalePercent);
   $('frequency-min').textContent=fmt(c.min)+'%';$('frequency-max').textContent=fmt(c.max)+'%';
   return;
  }
- $('frequency-unit').textContent='Hz';$('frequency').setAttribute('aria-label','Selected source base center frequency');
+ $('frequency-unit').textContent='Hz';$('frequency').setAttribute('aria-label','Selected source frequency offset');
  if(selectedSource===null){
   $('source-label').textContent='Select source';
   $('frequency-value').textContent='—';
@@ -1030,8 +1030,8 @@ function randomPatch(){
  const maxPins=Math.min(cells.size,Math.max(2,config.random.maxPins)),minPins=Math.min(maxPins,Math.max(2,config.random.minPins));
  const count=minPins+Math.floor(Math.random()*(maxPins-minPins+1));
  // Draw only paired input/OUT oscillators within the random pin budget.
- pins.clear();
- for(const {key,gain,pan} of randomPatchRoutes(topology,count,config)){setRouteGain(key,gain);if(pan!==undefined)setPinPan(key,pan);}
+ const bypassed=allActiveEnvelopesDisabled();pins.clear();
+ for(const {key,gain,pan} of randomPatchRoutes(topology,count,config)){setRouteGain(key,gain);if(pan!==undefined)setPinPan(key,pan);if(bypassed)setPinEnvelope(key,{...pinEnvelope(key),enabled:false});}
  randomizeAllEnvelopes();
  frequency=frequencyKeys.map((_,i)=>randomCenterFrequency(config,i));
  matrixAllMode=false;selectedMaster=false;extraSelectedPins.clear();selectedPin=null;selectedSource=null;
@@ -1126,7 +1126,7 @@ function matchingSavedPatch(patch=matrixSaveSnapshot('Current')){
 function updateSaveButton(){
  const active=activeNamedPatch(),saved=matchingSavedPatch(),button=$('save'),newButton=$('save-new');
  button.textContent='Save';button.disabled=false;
- button.title=active?'Overwrite '+active.name+' in all sequences':'Save As creates a new named patch';
+ button.title=active?'Overwrite '+active.name+' in all sequences':'Save and name this patch';
  if(newButton){newButton.disabled=seqPreviewPending;newButton.title='Save a new independent named patch';}
  if(presetPlaceholder)setPickerLabel(presetPlaceholder,active?.name??saved?.name,!!active&&!saved);
 }
@@ -1142,8 +1142,7 @@ function savePreset(forceNew=false){
  stopEnvelopeGestures();
  if(seqPreviewPending)return false;
  const active=activeNamedPatch();
- if(!forceNew&&!active){error('No named patch to overwrite. Use Save As.');return false;}
- if(forceNew){
+ if(forceNew||!active){
   const p=matrixSaveSnapshot(nextPresetName());
   if(seqSelected<0)workingPresetName=p.name;
   selectedPreset=p;presets.unshift(p);renderPresets();persistPresets();persistState();showSavedPatchName(p.name);return true;
@@ -1154,7 +1153,7 @@ function savePreset(forceNew=false){
  let patch=matrixSaveSnapshot(active.name);
  if(reverbUnlocked)patch={...patch,volume:active.volume,wet:active.wet,decay:active.decay};
  // Save is an immediate overwrite of the existing library entry and
- // its sequence references. Save As is the only new-name operation.
+ // its sequence references. An unnamed patch receives a name above.
  presets=presets.map(p=>p===active?patch:p);selectedPreset=patch;
  savedSequences=savedSequences.map(item=>{
   const next=clearNamedPatchDrafts(item.sequence,voice);
@@ -1528,7 +1527,7 @@ function settingsBundle(){
 }
 function setupInstrumentSettings(){
  const dialog=$('instrument-settings');
- $('export-settings').addEventListener('click',()=>downloadData('pin-synth-v126-user-prefs.json',settingsBundle()));
+ $('export-settings').addEventListener('click',()=>downloadData('pin-synth-v127-user-prefs.json',settingsBundle()));
  const counts=[['default-oscillators','audioCount',config.defaultOscillators],['default-lfos','lfoCount',config.defaultLfos]].map(([id,key,range])=>{
   const el=$(id),getValue=()=>Number(el.value);
   const setValue=v=>{el.value=String(v);binding.refresh();};
@@ -3892,7 +3891,7 @@ async function startAudioTest(kind){
    gain.gain.setValueAtTime(.055,t+7.96);gain.gain.linearRampToValueAtTime(0,t+8);
    osc.connect(gain);gain.connect(audio.destination);osc.start(t);osc.stop(t+8.01);
   }else{
-   await audio.audioWorklet.addModule(new URL('./engine-v126.mjs',import.meta.url));
+   await audio.audioWorklet.addModule(new URL('./engine-v127.mjs',import.meta.url));
    if(audioTest!==test)return;
    const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:1,level:1,release:null,endLevel:1,enabled:false};
    const patch={name:'Audio diagnostic',topology:topologyStamp(t),frequency:[440,440,1,1],pins:[{source:0,row:t.output,gain:.5,pan:-1,ampEnv:env},{source:3,row:t.output,gain:.5,pan:1,ampEnv:env}],sourceEnvs:Array(4).fill(env),masterEnv:env,volume:.12,wet:0,decay:.1};
@@ -3916,7 +3915,7 @@ async function startPlayback(mode='matrix',stepVolume=1){
   await resumeAudio(audio);
   if(audio.state!=='running')throw Error('Audio device is not running. Tap Start again.');
   if(!node){
-   await ctx.audioWorklet.addModule(new URL('./engine-v126.mjs',import.meta.url));
+   await ctx.audioWorklet.addModule(new URL('./engine-v127.mjs',import.meta.url));
    activeDSPFactor=dspFactor();
    $('audio-rate').textContent=audio.sampleRate.toLocaleString()+' Hz · DSP '+(audio.sampleRate*activeDSPFactor).toLocaleString()+' Hz';
    const capture=beginDiagnostic(audio,mode);
@@ -3924,7 +3923,7 @@ async function startPlayback(mode='matrix',stepVolume=1){
    const worklet=node;let startupReadyResolve;
    node.onprocessorerror=e=>{if(node===worklet)failSequenceAudio(e?.message??'AudioWorklet processor error','processor-error');};
    node.port.onmessage=({data:m})=>{
-    if(m.type==='scope-frequencies'){if(node===worklet)outputScope?.setFrequencies(m.frequencies);return;}
+    if(m.type==='scope-frequencies'){if(node===worklet)outputScope?.setFrequencies(m.frequencies,m.triggerChannel);return;}
     if(m.type==='startup-ready'){capture?.event({type:m.type,atMs:performance.now(),...m});startupReadyResolve?.(m);return;}
     if(capture&&m.type==='sequence-note')capture.lastRenderedSequenceNote={name:m.voice?.startsWith('saved:')?m.voice.slice(6):m.patch?.name??'Current',voice:m.voice??null,muted:!!m.muted,step:m.index,contextFrame:m.contextFrame,patchId:m.patchId};
     if(acceptDiagnostic(capture,m))return;if(capture&&['source-stopped','tailEnded','render-gap','sequence-note','sequence-complete','sequence-transport','matrix-signal'].includes(m.type))capture.event({type:'worklet-event',atMs:performance.now(),contextSeconds:audio.currentTime,message:m});if(node!==worklet)return;if(m.type==='source-stopped'){if(m.id===sourceId&&tailing){audioGapSummary='Stop acknowledged · wet '+Math.round(m.wet*100)+'% · reverb '+(m.reverbActive?'active':'empty')+' ('+m.reverbFrames.toLocaleString()+' tank samples)';logSync('matrix-stop-ack',m);renderAudioDiagnostics();}return;}if(m.type==='feedback-trace'){receiveFeedbackTrace(m);return;}if(m.type==='matrix-signal'){acceptMatrixSignal(m);return;}if(m.type==='sequence-paused'){if(seqRunning&&m.id===seqId)logSync('paused-confirmed',m);return;}if(m.type==='render-gap'||m.type==='sequence-skipped'){if(seqRunning&&m.id===seqId)logSync(m.type,m);return;}if(m.type==='sequence-transport'){acceptTransport(m);return;}if(m.type==='sequence-complete'){if(seqRunning&&m.id===seqId){logSync('sequence-complete',m);stopAll();}return;}if(m.type==='sequence-note'){queueSequenceNote(m);return;}if(m.type==='sequence-frequency-state'){sequenceFrequencyState(m);return;}if(m.type==='tailEnded'&&!busy)finishTail(worklet,m.id,'rendered');};
@@ -3965,7 +3964,7 @@ async function startPlayback(mode='matrix',stepVolume=1){
 }
 async function boot(){
  try{
-  const response=await fetch(new URL('./config-v126.ini',import.meta.url));if(!response.ok)throw Error('Cannot load configuration');const ini=await response.text();
+  const response=await fetch(new URL('./config-v127.ini',import.meta.url));if(!response.ok)throw Error('Cannot load configuration');const ini=await response.text();
   config=parseIni(ini);readStartingTopology();readDSPPreference();readPerformancePreferences();
   readDiagnosticPreference();renderAudioDiagnostics();
   $('diagnostic-download').addEventListener('click',downloadDiagnostic);
@@ -3973,7 +3972,7 @@ async function boot(){
   $('feedback-trace').addEventListener('click',clickFeedbackTrace);$('test-native').addEventListener('click',()=>startAudioTest('native'));$('test-worklet').addEventListener('click',()=>startAudioTest('worklet'));
   mountEnvelopeEditors($('envelope-grid'));registerSynthListbox();registerEnvelopeGraph(config);
    const scaleButton=$('freq-scale');const sc=config.freqEnvelopeScale;let scale=sc.default;try{const saved=Number(localStorage.getItem('pin-synth-frequency-viewport-scale'));if(saved>=sc.min&&saved<=sc.max)scale=saved;}catch{}const applyScale=v=>{scale=v;scaleButton.textContent=String(v);$('freq-graph').setScale(v);try{localStorage.setItem('pin-synth-frequency-viewport-scale',String(v));}catch{}};const scaleBinding=bindNumberSpinner(scaleButton,{...sc,getValue:()=>scale,setValue:v=>{applyScale(v);scaleBinding.refresh();},pixelsPerTick:12,fling:false});applyScale(scale);scaleBinding.refresh();
-  if(typeof IntersectionObserver==='function'){try{outputScope=new ScopeComparison({modeSelect:$('scope-implementation'),canvas:$('scope-canvas'),freeze:$('scope-freeze'),windowSelect:$('scope-window'),rangeSelect:$('scope-range'),edgeSelect:$('scope-edge'),rangeLabel:$('scope-range-label'),status:$('scope-status'),onAutoActive:enabled=>node?.port.postMessage({type:'scope-active',enabled})});}catch{$('scope-status').textContent='Scope unavailable';}}
+  if(typeof IntersectionObserver==='function'){try{outputScope=new ScopeComparison({modeSelect:$('scope-implementation'),canvas:$('scope-canvas'),freeze:$('scope-freeze'),windowSelect:$('scope-window'),rangeSelect:$('scope-range'),edgeSelect:$('scope-edge'),independent:$('scope-independent'),rangeLabel:$('scope-range-label'),status:$('scope-status'),onAutoActive:enabled=>node?.port.postMessage({type:'scope-active',enabled})});}catch{$('scope-status').textContent='Scope unavailable';}}
   // Load existing browser data before enabling editing or painting the matrix.
   const storageMode=await storage.open([presetKey,stateKey,sequenceKey,savedSequencesKey,envelopeProfileKey]);
   $('update-available').addEventListener('click',async()=>{

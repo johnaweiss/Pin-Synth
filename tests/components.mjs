@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {mountEnvelopeEditors,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../v126/ui-components.mjs';
-import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v126/popup-panel.mjs';
-import {ScopeComparison,drawVanillaScope} from '../v126/scope-comparison.mjs';
-import {scopeWindow,autoScopeMilliseconds} from '../v126/output-scope.mjs';
+import {mountEnvelopeEditors,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../v127/ui-components.mjs';
+import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v127/popup-panel.mjs';
+import {ScopeComparison,drawVanillaScope} from '../v127/scope-comparison.mjs';
+import {scopeWindow,scopeWindows,scopeAmplitudeRange,autoScopeMilliseconds,drawOriginalTrace} from '../v127/output-scope.mjs';
 let checks=0;
 function check(value,label){assert.ok(value,label);checks++;console.log('PASS',label);}
 class El{
@@ -39,7 +39,7 @@ class AnalyserNode extends AudioNode{
  constructor(audio){super(audio);this.fftSize=2048;this.buffers=[];}
  get frequencyBinCount(){return this.fftSize/2;}
  getByteTimeDomainData(a){this.buffers.push(a);for(let i=0;i<a.length;i++)a[i]=i%2===0?64:192;}
- getFloatTimeDomainData(a){a.fill(.2);}
+ getFloatTimeDomainData(a){this.buffers.push(a);for(let i=0;i<a.length;i++)a[i]=i%2?.5:-.5;}
 }
 globalThis.window={AudioNode,AnalyserNode,requestAnimationFrame,cancelAnimationFrame,innerWidth:600,innerHeight:800};
 globalThis.document=Object.assign(new El('document'),{hidden:false,createElement:tag=>new El(tag)});
@@ -67,28 +67,37 @@ const a={sampleRate:48000,createAnalyser(){return new AnalyserNode(this);},creat
 const source=new AudioNode(a),destination=new AudioNode(a);source.connect(destination);
 const canvas=new El(),modeSelect=Object.assign(new El(),{value:'original'}),freeze=new El(),windowSelect=Object.assign(new El(),{value:'auto'});
 const active=[];
-const comparison=new ScopeComparison({modeSelect,canvas,freeze,windowSelect,rangeSelect:Object.assign(new El(),{value:'auto'}),edgeSelect:Object.assign(new El(),{value:'rising'}),rangeLabel:new El(),status:new El(),onAutoActive:enabled=>active.push(enabled)});
+const comparison=new ScopeComparison({modeSelect,canvas,freeze,windowSelect,rangeSelect:Object.assign(new El(),{value:'auto'}),edgeSelect:Object.assign(new El(),{value:'rising'}),independent:new El(),rangeLabel:new El(),status:new El(),onAutoActive:enabled=>active.push(enabled)});
 comparison.observer.callback([{isIntersecting:true}]);
 comparison.setGraph(a,source);
 check(source.connections.size===2&&raf.size===1&&comparison.analysers.length===2,'scope attaches one stereo observation branch');
 check(active.at(-1)===true,'auto time requests existing instantaneous frequency data');
 comparison.setFrequencies([1000,200,750]);
-check(comparison.windowMs()===10,'auto time uses lowest included oscillator parameter');
+check(comparison.windowMs()===35,'auto time uses lowest included oscillator parameter');
 comparison.select('vanilla');
-check(source.connections.size===2&&comparison.buffers.every(b=>b instanceof Uint8Array)&&raf.size===1,'vanilla has two preallocated byte buffers');
+check(source.connections.size===2&&comparison.buffers.every(b=>b instanceof Float32Array)&&raf.size===1,'vanilla has two preallocated Float32 buffers');
 const buffers=comparison.buffers.slice(),analysers=comparison.analysers.slice();
 frame(120);frame(150);
 check(analysers.every((a,i)=>a.buffers.length===2&&a.buffers.every(b=>b===buffers[i])),'vanilla reuses both channel buffers');
 comparison.select('library');
-check(comparison.libraries.length===2&&comparison.libraries.every((l,i)=>l.timeDomain===comparison.buffers[i])&&source.connections.size===2,'Mathiasvr uses native byte buffers for both channels');
+check(comparison.libraries.length===2&&comparison.libraries.every((l,i)=>l.timeDomain===comparison.buffers[i])&&source.connections.size===2,'Mathiasvr uses native float buffers for both channels');
 frame(180);
-check(canvas.ctx.points.length===240,'upstream renderer draws every second sample of selected window');
+check(canvas.ctx.points.length===840,'upstream renderer draws every second sample of selected window');
 const left=Float32Array.from([-1,-1,1,1,1,-1,-1,1,1,1,1,1]);
 const right=Float32Array.from([-1,-1,-1,1,1,1,-1,-1,1,1,1,1]);
 check(scopeWindow(left,1000,3).from===7&&scopeWindow(right,1000,3).from===8,'independent rising channel triggers');
 check(scopeWindow(right,1000,3,0,'falling').from===6,'falling edge trigger');
 check(scopeWindow(Uint8Array.from([120,120,140,140,120,140,140,140]),1000,3,128).from===5,'byte-domain midpoint edge trigger');
-check(autoScopeMilliseconds([1000,200])===10&&autoScopeMilliseconds([0])===5,'parameter-based auto window, no waveform scan');
+check(autoScopeMilliseconds([1000,200])===35&&autoScopeMilliseconds([0])===5&&autoScopeMilliseconds([.1])===500,'parameter-based seven-cycle auto window, bounded by native history');
+const linked=scopeWindows([left,right],1000,3,'rising',false,1);
+check(linked[0]===linked[1]&&linked[0].from===8,'shared trigger uses same sample window based on lowest-frequency reference channel');
+const weak=Float32Array.from([-.0002,.0005,-.0003]),strong=Float32Array.from([-.4,.5,-.7]),w={from:0,count:3};
+check(Math.abs(scopeAmplitudeRange(weak,w)-.0005)<1e-10&&Math.abs(scopeAmplitudeRange(strong,w)-.7)<1e-6&&scopeAmplitudeRange(weak,w,'0.5')===.5,'auto fits each true peak independently; manual range stays shared');
+const narrow=new El();narrow.width=8;const flat=new Float32Array(64).fill(.0001);drawOriginalTrace(narrow.getContext(),flat,{from:0,count:64},.0001);
+check(narrow.ctx.points.length>8&&narrow.ctx.points.every(p=>Number.isFinite(p[1]))&&narrow.ctx.points.at(-1)[0]===7,'dense flat wave connects across all pixel columns');
+comparison.independent.checked=false;comparison.independent.emit('change');comparison.setFrequencies([1000,200],1);frame(195);
+check(comparison.heldWindows[0]===comparison.heldWindows[1]&&comparison.status.textContent.includes('Shared R'),'shared trigger mode locks both channels to right reference');
+comparison.independent.checked=true;comparison.independent.emit('change');frame(200);
 const beforeFreeze=comparison.analysers.slice();
 freeze.emit('click');
 check(freeze.attrs['aria-pressed']==='true'&&source.connections.size===2&&raf.size===0&&active.at(-1)===false,'freeze retains stereo trigger history while pausing animation and telemetry');
@@ -106,7 +115,7 @@ frame(500);const previous=comparison.heldWindows.slice();
 freeze.emit('click');
 for(const a of originals)a.getFloatTimeDomainData=b=>b.fill(.4);
 freeze.emit('click');frame(560);
-check(comparison.heldWindows.every((w,i)=>w===previous[i]&&w.triggered)&&comparison.status.textContent.includes('L locked')&&comparison.edgeSelect.value==='rising','original scope retains individually locked traces through freeze and a missing edge');
+check(comparison.heldWindows.every((w,i)=>w===previous[i]&&w.triggered)&&comparison.status.textContent.includes('L held')&&comparison.edgeSelect.value==='rising','original scope retains individually locked traces through freeze and a missing edge');
 comparison.setGraph(null,null);
 check(source.connections.size===1&&raf.size===0,'audio stop releases all scope resources');
 const repeat=new El();renderRepeatButton(repeat,true);
@@ -119,5 +128,6 @@ check(followScrollTarget(200,1000,400,140)===340,'Follow centers an interior row
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 check((html.match(/class="popup-panel /g)||[]).length===10&&!html.includes('class="popup-grip"'),'all ten popups use shared generated chrome');
 check(html.indexOf('id="matrix-tuners"')<html.indexOf('id="matrix-envelope-drawer"')&&html.indexOf('id="pin-pan-control"')<html.indexOf('id="pin-editor"')&&html.indexOf('id="pin-editor"')<html.indexOf('id="frequency-editor"'),'shared matrix tuner section above envelopes in pan/amplitude/frequency order');
-check((html.match(/src="v126\/logo.svg"/g)||[]).length===3&&html.indexOf('id="output-stop-audio"')>html.indexOf('id="output-screen-header"'),'shared logo on all three screens and stop-audio in Output');
+check((html.match(/src="v127\/logo.svg"/g)||[]).length===3&&html.indexOf('id="output-stop-audio"')>html.indexOf('id="output-screen-header"'),'shared logo on all three screens and stop-audio in Output');
+check(html.includes('id="scope-independent"')&&html.includes('<h2>Frequency Offset</h2>'),'independent trigger control and new frequency heading');
 console.log(checks+' component checks passed');

@@ -1,24 +1,24 @@
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
-import {bindNumberSpinner} from '../v126/ui-components.mjs';
-import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v126/model.mjs';
-import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v126/frequency-envelope.mjs';
-import {clampEnvelopeTimes,envelopeDuration} from '../v126/envelope-time.mjs';
-import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,fitFrequencyViewport} from '../v126/envelope-graph.mjs';
-import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v126/modulation-demos.mjs';
-import {createTopology,topologyStamp} from '../v126/topology-v103.mjs';
-import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v126/envelope-profiles.mjs';
-import {DiagnosticSession} from '../v126/diagnostic-archive.mjs';
+import {bindNumberSpinner} from '../v127/ui-components.mjs';
+import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v127/model.mjs';
+import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v127/frequency-envelope.mjs';
+import {clampEnvelopeTimes,envelopeDuration} from '../v127/envelope-time.mjs';
+import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,fitFrequencyViewport} from '../v127/envelope-graph.mjs';
+import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v127/modulation-demos.mjs';
+import {createTopology,topologyStamp} from '../v127/topology-v103.mjs';
+import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v127/envelope-profiles.mjs';
+import {DiagnosticSession} from '../v127/diagnostic-archive.mjs';
 import {inflateRawSync} from 'node:zlib';
 
-const config=parseIni(readFileSync(new URL('../v126/config-v126.ini',import.meta.url),'utf8'));
+const config=parseIni(readFileSync(new URL('../v127/config-v127.ini',import.meta.url),'utf8'));
 const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:0,level:1,release:1,endLevel:0,enabled:true};
 let checks=0;
 function check(condition,label){assert.ok(condition,label);checks++;console.log('PASS',label);}
 
 // Import the actual editor's functions without booting its browser UI. This adapter
 // is test-only; production has no test hooks or extra call path.
-const appURL=new URL('../v126/app.mjs',import.meta.url);
+const appURL=new URL('../v127/app.mjs',import.meta.url);
 const appText=readFileSync(appURL,'utf8');
 const appAdapter=appText.replace(/from\s+(['"])(\.\/[^'"]+)\1/g,(_m,q,p)=>'from '+q+new URL(p,appURL).href+q).replace(/\bboot\(\);\s*$/,`
 export function setTestState(c,kind,all,capped){
@@ -49,12 +49,21 @@ export function testSaveOverwrite(p,c){
  sequence={steps:[clone(step)],voiceDrafts:{[voice]:clone(p)}};savedSequences=[{name:'Test sequence',sequence:clone(sequence)}];
  try{
   const success=savePreset();const edited=clone(presets);const seq=clone(sequence);const saved=clone(savedSequences);
-  workingPresetName=null;const noName=savePreset();const afterNoName=presets.length;const saveAs=savePreset(true);
-  return {success,edited,seq,saved,notice,message,noName,afterNoName,saveAs,afterNew:presets.length};
+  workingPresetName=null;const noName=savePreset();const afterNoName=presets.length,newName=workingPresetName;const saveAs=savePreset(true);
+  return {success,edited,seq,saved,notice,message,noName,afterNoName,newName,saveAs,afterNew:presets.length};
  }finally{
   [stopEnvelopeGestures,matrixSaveSnapshot,renderPresets,persistPresets,persistState,showSavedPatchName,persistSavedSequences,persistSequence,error]=old;
   sequence=null;presets=[];savedSequences=[];workingPresetName=null;
  }
+}
+export function testRandomEnabled(c){
+ setTestState(c,'amp',true,false);
+ sourceEnvs[0].enabled=false;masterEnv.enabled=false;
+ const k=pinKey(0,topology.output);envelopeSettings.get(k).enabled=false;
+ const second=pinKey(3,topology.output);
+ const old=JSON.stringify([sourceEnvs.map(e=>e.enabled),masterEnv.enabled,pinEnvelope(k).enabled,pinEnvelope(second).enabled]);
+ for(let i=0;i<20;i++)randomizeAllEnvelopes();
+ const now=JSON.stringify([sourceEnvs.map(e=>e.enabled),masterEnv.enabled,pinEnvelope(k).enabled,pinEnvelope(second).enabled]);return old===now;
 }
 export function testRead(kind,field){return envelopeControlValue(kind,field,envelopeReadFields(kind,envelopeTargets(kind)));}
 export function testApply(kind,field,v){applyEnvelopeValues(kind,envelopeTargets(kind),{[field]:v});}
@@ -134,7 +143,7 @@ for(const field of ['delay','sustain','startLevel','endLevel']){
  const result=app.testSaveOverwrite(p,config);
  check(result.success&&result.edited.length===1&&result.edited[0].name===p.name&&result.edited[0].volume===.22,'Save overwrites the active named patch without prompting or creating a new name');
  check(result.seq.steps[0].patch==='saved:'+p.name&&result.seq.steps[0].pitch===5&&result.seq.steps[0].volume===.42&&!result.seq.steps[0].drafts&&Object.keys(result.saved[0].sequence.voiceDrafts).length===0,'Save updates current and saved sequence references and preserves performance data');
- check(!result.noName&&result.afterNoName===1&&result.message.includes('Save As')&&result.saveAs&&result.afterNew===2,'Save cannot create a new name; Save As creates a new patch');
+ check(result.noName&&result.afterNoName===2&&result.newName!==null&&result.newName!==p.name&&result.saveAs&&result.afterNew===3,'Save names unnamed patch; Save As creates another independent patch');
 }
 const missingTopology=structuredClone(demo.patches[0]);delete missingTopology.topology;check(!validPreset(missingTopology),'reject missing topology');
 const oldSeq=structuredClone(sequence.sequences[0]);Object.assign(oldSeq.sequence,oldSeq.sequence.performanceData);delete oldSeq.sequence.performanceData;check(!validSequenceItem(oldSeq),'reject old flat sequence schema');
@@ -166,7 +175,7 @@ globalThis.sampleRate=48000;globalThis.currentFrame=0;
 const processors={};
 globalThis.AudioWorkletProcessor=class{constructor(){this.messages=[];this.port={postMessage:m=>this.messages.push(m),onmessage:null};}};
 globalThis.registerProcessor=(name,cls)=>processors[name]=cls;
-await import('../v126/engine-v126.mjs');
+await import('../v127/engine-v127.mjs');
 const Engine=processors['patch-matrix'],Probe=processors['patch-output-probe'];
 const held={...env,startLevel:1,sustain:0,release:null};
 const freq={...env,startLevel:1,level:1,endLevel:1};
@@ -176,13 +185,18 @@ for(const factor of [1,2,4,8])for(const pan of [-1,0,1]){
  const [l,r]=render(make(factor,pan),50);
  check(Number.isFinite(l+r)&&l+r>0&&(pan===-1?r===0:pan===1?l===0:l===r),'DSP '+factor+'x pan '+pan);
 }
+globalThis.currentFrame=0;
+const stereoScope=new Engine({processorOptions:{oversampling:1,topology:topologyStamp(t),frequencies:[1200,200,.5,1.5],volume:.67,wet:0,decay:1,reverbUnlocked:false,pins:[{source:0,row:t.output,gain:.6,pan:-1,ampEnv:held},{source:3,row:t.output,gain:.6,pan:1,ampEnv:held}],masterEnv:held,sourceEnvs:t.oscillators.map(()=>freq),modulation:config.modulation}});
+stereoScope.port.onmessage({data:{type:'source',on:true,id:1}});stereoScope.port.onmessage({data:{type:'scope-active',enabled:true}});render(stereoScope,42);
+const telemetry=stereoScope.messages.find(m=>m.type==='scope-frequencies');
+check(telemetry?.triggerChannel===1&&Math.abs(Math.min(...telemetry.frequencies)-200)<.01,'scope telemetry selects channel carrying the lowest-frequency oscillator');
 const hold=make(1,0),energy=render(hold,100);globalThis.currentFrame=12800;hold.port.onmessage({data:{type:'source',on:false,id:1}});
 const releasing=render(hold,10,12800);render(hold,40,14080);
 check(energy[0]>0&&releasing[0]>0&&render(hold,30,19200).every(x=>x===0)&&hold.messages.some(m=>m.type==='source-stopped'),'infinite release is stopped by Stop and dry PCM ends');
 
 function unzipLocal(zip){const data=Buffer.from(zip),out=new Map();let offset=0;while(data.readUInt32LE(offset)===0x04034b50){const m=data.readUInt16LE(offset+8),len=data.readUInt32LE(offset+18),nameLen=data.readUInt16LE(offset+26),extra=data.readUInt16LE(offset+28),name=data.subarray(offset+30,offset+30+nameLen).toString(),start=offset+30+nameLen+extra,bytes=data.subarray(start,start+len);out.set(name,(m===8?inflateRawSync(bytes):bytes).toString());offset=start+len;}return out;}
 for(const mode of ['light','heavy']){
- const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:126});
+ const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:127});
  render(e,110,0,probe);session.markStop(110*128/sampleRate);e.port.onmessage({data:{type:'source',on:false,id:1}});
  probe.port.onmessage({data:{type:'diagnostic-postroll',seconds:1}});
  render(e,380,110*128,probe);e.port.onmessage({data:{type:'diagnostic-flush',flushId:'test'}});
@@ -207,9 +221,10 @@ for(let i=0;i<400;i++){const routes=randomPatchRoutes(many,2+Math.floor(routeRng
  good=good&&new Set(routes.map(r=>r.key)).size===routes.length&&[...used].sort((a,b)=>a-b).every((v,j)=>v===j)&&outs.every(o=>inputs.has(o));
 }
 check(good&&pans.size>10,'400 random patches have contiguous used oscillators, eligible outputs and independent pans');
+check(app.testRandomEnabled(config),'actual editor random generation preserves master, source and remembered pin enable flags');
 const root=new URL('../',import.meta.url);
 const sw=readFileSync(new URL('sw.js',root),'utf8');
 check([...sw.matchAll(/"\.\/([^"]*)"/g)].every(m=>!m[1]||existsSync(new URL(m[1],root))),'all service-worker asset paths resolve');
-const dir=new URL('v126/',root);
+const dir=new URL('v127/',root);
 check(readdirSync(dir).filter(x=>x.endsWith('.mjs')).every(f=>[...readFileSync(new URL(f,dir),'utf8').matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)].every(m=>existsSync(new URL(m[1],dir)))),'all static imports resolve');
 console.log(checks+' regression checks passed');

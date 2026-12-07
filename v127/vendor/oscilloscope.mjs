@@ -45,22 +45,24 @@ export default class Oscilloscope {
     this.drawWindow(ctx, x0, y0, width, height, 0, this.timeDomain.length, 1)
   }
 
-  // Pin Synth extension: reuse the original byte trace with an independent
+  // Pin Synth extension: retain the original drawing loop with an optional Float32 buffer,
   // trigger window and display gain. The upstream draw/animate API is retained.
   read () {
-    this.analyser.getByteTimeDomainData(this.timeDomain)
+    if (this.timeDomain instanceof Float32Array) this.analyser.getFloatTimeDomainData(this.timeDomain)
+    else this.analyser.getByteTimeDomainData(this.timeDomain)
   }
 
   drawWindow (ctx, x0, y0, width, height, from, count, range = 1) {
-    const step = width / count
+    const float = this.timeDomain instanceof Float32Array
+    const step = (width - 1) / Math.max(1, count - 1)
 
     ctx.beginPath()
-    // drawing loop (skipping every second record)
-    for (let i = 0; i < count; i += 2) {
-      const percent = .5 + (this.timeDomain[from + i] / 256 - .5) / range
+    // Upstream skips alternate records; use every sample for short float windows.
+    for (let i = 0; i < count; i += float && count <= 2 * width ? 1 : 2) {
+      const percent = float ? .5 - this.timeDomain[from + i] * (.5 - 2 / height) / range : .5 + (this.timeDomain[from + i] / 256 - .5) / range
       const x = x0 + (i * step)
       const y = y0 + (height * percent)
-      ctx.lineTo(x, y)
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
     }
 
     ctx.stroke()

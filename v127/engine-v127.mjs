@@ -1574,16 +1574,19 @@ class PatchEngine extends AudioWorkletProcessor {
    }
 
   }
-  // Existing instantaneous phase increments, sampled only when Auto scope is visible.
+  // Existing instantaneous phase increments, sampled only when the visible scope needs Auto time or a linked trigger reference.
   if(this.scopeActive){
    this.scopeFrames+=out.length;
    if(this.scopeFrames>=sampleRate/10){
-    this.scopeFrames=0;const frequencies=[];
+    this.scopeFrames=0;const frequencies=[];let lowest=Infinity,triggerChannel=0;
     if(this.running)for(const p of this.routes[this.topology.output]){
      const n=this.topology.sources[p.source].osc;
-     if(p.connected&&p.target>0&&n<this.topology.audioCount)frequencies.push(this.step[n]*this.dspRate);
+     if(p.connected&&p.target>0&&n<this.topology.audioCount){
+      const hz=this.step[n]*this.dspRate;frequencies.push(hz);
+      if(hz>0&&hz<lowest){lowest=hz;triggerChannel=p.rightTarget>p.leftTarget?1:0;}
+     }
     }
-    this.port.postMessage({type:'scope-frequencies',frequencies});
+    this.port.postMessage({type:'scope-frequencies',frequencies,triggerChannel});
    }
   }
   // Matrix-only output verification. No telemetry, analysis or extra
@@ -1609,7 +1612,7 @@ class PatchEngine extends AudioWorkletProcessor {
     const renderFrequency=Array.from(this.step,v=>v*this.dspRate),limited=Array.from(this.rateLimited).flatMap((v,i)=>v?[i]:[]);
     const sync=[];for(let n=0;n<this.topology.audioCount;n++)if(this.routes[this.topology.oscillators[n].inputOffset+3].some(p=>p.connected&&p.target>0))sync.push({osc:n,hz:this.syncCounts[n]*sampleRate/this.meterFrames});
     const outputEnvelopes=this.routes[this.topology.output].filter(p=>p.connected).map(p=>({key:p.source+':'+p.row,value:p.ampControl.value}));
-    this.port.postMessage({type:'matrix-signal',id:this.sourceId,engineRevision:126,wet:this.wet,wetTarget:this.wetTarget,reverbActive:this.buses.some(b=>b.reverb.active),reverbFrames:this.buses.reduce((sum,b)=>sum+b.reverbFrames,0),renderGaps:this.renderGaps,renderGapFrames:this.renderGapFrames,dspRate:this.dspRate,channels,pwm,sync,masterEnvelope:this.masterControl.value,outputEnvelopes,frequency:Array.from(this.frequencyTarget),renderFrequency,limited,peak:Math.max(...channels.map(c=>c.peak)),span:Math.max(...channels.map(c=>c.span)),frame:contextStart+out.length});
+    this.port.postMessage({type:'matrix-signal',id:this.sourceId,engineRevision:127,wet:this.wet,wetTarget:this.wetTarget,reverbActive:this.buses.some(b=>b.reverb.active),reverbFrames:this.buses.reduce((sum,b)=>sum+b.reverbFrames,0),renderGaps:this.renderGaps,renderGapFrames:this.renderGapFrames,dspRate:this.dspRate,channels,pwm,sync,masterEnvelope:this.masterControl.value,outputEnvelopes,frequency:Array.from(this.frequencyTarget),renderFrequency,limited,peak:Math.max(...channels.map(c=>c.peak)),span:Math.max(...channels.map(c=>c.span)),frame:contextStart+out.length});
     this.resetMeter();
    }
   }
@@ -1618,7 +1621,7 @@ class PatchEngine extends AudioWorkletProcessor {
    this.startupReadyFrames+=out.length;
    if(this.startupReadyFrames>=sampleRate*.75){
     this.startupReadyPending=false;
-    this.port.postMessage({type:'startup-ready',engineRevision:126,frame:contextStart+out.length,stableFrames:this.startupReadyFrames});
+    this.port.postMessage({type:'startup-ready',engineRevision:127,frame:contextStart+out.length,stableFrames:this.startupReadyFrames});
    }
   }
   this.lastContextEnd=contextStart+out.length;

@@ -64,7 +64,7 @@ export function parseIni(text){
  if(!q||!Number.isInteger(q.steps)||q.steps<1||q.steps>32||result.sequenceTempo.min<=0)throw Error('Invalid sequencer configuration');
  if(!r||!Number.isInteger(r.minPins)||!Number.isInteger(r.maxPins)||r.minPins<2||r.maxPins>total||r.minPins>r.maxPins)throw Error('Invalid random patch size');
  if(![0,1].includes(r.audioFrequencyLog))throw Error('Invalid audio frequency distribution');
- for(const key of ['envelopeExtremeChance','envelopeEnabledChance'])if(!Number.isFinite(r[key])||r[key]<0||r[key]>1)throw Error('Invalid random envelope setting: '+key);
+ for(const key of ['envelopeExtremeChance'])if(!Number.isFinite(r[key])||r[key]<0||r[key]>1)throw Error('Invalid random envelope setting: '+key);
  return result;
 }
 /** @param {any} e @returns {e is Envelope} */
@@ -140,7 +140,7 @@ export function validPreset(p){
   [p.volume,p.wet,p.decay].every(Number.isFinite);
 }
 export const exchangeFormat='patch-matrix-synth';
-export const APPLICATION_VERSION=126;
+export const APPLICATION_VERSION=127;
 export function exportHeader(kind,scope='all'){return {format:exchangeFormat,version:1,applicationVersion:APPLICATION_VERSION,kind,scope};}
 /** @param {any} item @returns {item is SavedSequence} */
 export function validSequenceItem(item){
@@ -192,7 +192,7 @@ export function distributedEnvelopeField(c,rule,field,extreme,rng=Math.random){
  return Number((c.min+(center+(goLeft?-distance:distance))*c.step).toPrecision(12));
 }
 /** @param {Record<string,any>} config @param {EnvelopeKind} kind @param {()=>number} rng @param {Partial<Record<"delay"|"startLevel"|"attack"|"level"|"release"|"endLevel"|"sustain",DistributionField>>} [template] */
-export function generateEnvelope(config,kind,rng=Math.random,template={}){
+export function generateEnvelope(config,kind,rng=Math.random,template={},enabled=true){
  /** @type {any} */
  const result={};
   for(const field of envelopeFields){
@@ -203,7 +203,7 @@ export function generateEnvelope(config,kind,rng=Math.random,template={}){
    result[field]=rule.value===0&&n===oct.min?0:2**n;
   }else result[field]=distributedEnvelopeField(c,template[field],field,config.random.envelopeExtremeChance,rng);
  }
- result.enabled=rng()<config.random.envelopeEnabledChance;
+ result.enabled=enabled!==false;
  if(kind==='master')result.delay=0;
  return clampEnvelopeTimes(kind==='freq'?limitFrequencyEnvelope(result,frequencyEnvelopeLimits(config)):result,config.envelopeTime.max);
 }
