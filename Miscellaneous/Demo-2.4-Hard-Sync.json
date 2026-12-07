@@ -1,0 +1,82 @@
+{
+  "format": "patch-matrix-synth",
+  "version": 1,
+  "kind": "patches",
+  "scope": "current",
+  "patches": [
+    {
+      "name": "Demo 2.4 — 750 Hz OSC Sync",
+      "topology": {
+        "version": 1,
+        "audioCount": 2,
+        "lfoCount": 0
+      },
+      "frequency": [
+        1047,
+        261.63
+      ],
+      "pins": [
+        {
+          "source": 1,
+          "row": 8,
+          "gain": 0.2,
+          "ampEnv": {
+            "delay": 0,
+            "attack": 0,
+            "startLevel": 1,
+            "level": 1,
+            "release": null,
+            "endLevel": 1,
+            "enabled": false
+          }
+        },
+        {
+          "source": 5,
+          "row": 3,
+          "gain": 1,
+          "ampEnv": {
+            "delay": 0,
+            "attack": 0,
+            "startLevel": 1,
+            "level": 1,
+            "release": null,
+            "endLevel": 1,
+            "enabled": false
+          }
+        }
+      ],
+      "sourceEnvs": [
+        {
+          "delay": 0,
+          "attack": 20,
+          "startLevel": 0.25,
+          "level": 2,
+          "release": null,
+          "endLevel": 2,
+          "enabled": true
+        },
+        {
+          "delay": 0,
+          "attack": 0,
+          "startLevel": 1,
+          "level": 1,
+          "release": null,
+          "endLevel": 1,
+          "enabled": false
+        }
+      ],
+      "masterEnv": {
+        "delay": 0,
+        "attack": 19.95,
+        "startLevel": 1,
+        "level": 1,
+        "release": 0.05,
+        "endLevel": 0,
+        "enabled": true
+      },
+      "volume": 1,
+      "wet": 0,
+      "decay": 0.05
+    }
+  ]
+}
