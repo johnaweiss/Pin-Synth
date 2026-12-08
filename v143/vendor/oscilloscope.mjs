@@ -1,4 +1,4 @@
-import { drawDenseScopeTrace } from '../output-scope.mjs'
+import { drawScopeTrace } from '../output-scope.mjs'
 
 export default class Oscilloscope {
   constructor (source, options = {}) {
@@ -14,7 +14,7 @@ export default class Oscilloscope {
     }
 
     if (options.fftSize) { this.analyser.fftSize = options.fftSize }
-    this.timeDomain = new Uint8Array(this.analyser.fftSize)
+    this.timeDomain = options.timeDomain ?? new Uint8Array(this.analyser.fftSize)
     this.drawRequest = 0
   }
 
@@ -56,16 +56,16 @@ export default class Oscilloscope {
 
   drawWindow (ctx, x0, y0, width, height, from, count, range = 1) {
     const float = this.timeDomain instanceof Float32Array
-    if (float && count > 2 * width) {
-      drawDenseScopeTrace(ctx, this.timeDomain, from, count, range, x0, y0, width, height)
+    if (float) {
+      drawScopeTrace(ctx, this.timeDomain, from, count, range, x0, y0, width, height)
       return
     }
     const step = (width - 1) / Math.max(1, count - 1)
 
     ctx.beginPath()
-    // Upstream skips alternate records; use every sample for short float windows.
-    for (let i = 0; i < count; i += float ? 1 : 2) {
-      const percent = float ? .5 - this.timeDomain[from + i] * (.5 - 2 / height) / range : .5 + (this.timeDomain[from + i] / 256 - .5) / range
+    // Upstream byte-domain drawing skips alternate records.
+    for (let i = 0; i < count; i += 2) {
+      const percent = .5 + (this.timeDomain[from + i] / 256 - .5) / range
       const x = x0 + (i * step)
       const y = y0 + (height * percent)
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)

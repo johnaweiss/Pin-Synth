@@ -1,6 +1,60 @@
 # Approved pending work after v138
 
-## v142 — completed source batch; publication pending
+## v143 — oscilloscope batch (tested; publication requested)
+- All three Output scopes remain selectable, use the same selectable 3–24 FPS deadline scheduler (20 default, all integer rates selectable; overdue slots skipped rather than caught up), identical 1.5 CSS-pixel stroke, same actual device-pixel canvas resolution, and one shared Float32 sample-path/dense-extrema renderer. No quantized bytes in comparison mode, step-hold drawing, averaging, invented curve samples, or flattening out-of-range samples. Auto range scales independently to true peak and provides stroke margin; manual range is fixed and does not change the signal or manufacture flat peaks. Round joins for sparse traces, bounded bevel joins for dense traces maintain the actual sample geometry. High-DPI backing follows DPR; hidden/non-frozen scope releases its bitmap and audio observation buffers. Frozen display retained; visibility/stop detach observation without changing speaker path. Mode switch reuses channel splitter, analysers and buffers.
+- Trigger hold copies only the actual displayed samples and retains them on edge miss with explicit held status. Free run has no hold allocations. Exact scope-owned typed-buffer bytes at 48 kHz: 5 ms triggered 32,768 → 18,304; 50 ms triggered 131,072 → 84,736; 500 ms triggered 524,288 → 454,144. Free run 5 ms 32,768 → 16,384. No claim that these savings reduce all native/whole-browser RAM; 2× backing has 4× pixels and higher allocation/raster cost.
+- Final priority comparison uses real Chromium/AudioContext, identical 48 kHz source, independently triggered 500 ms window, auto range, two trials per mode. Previous v142 renderer is temporarily capped to the same interval for baseline; its Mathiasvr stroke differs (2 px). Median measured values:
+
+| Scope | v142 CPU (% of one core), 960×300 | v143 CPU, 960×300 | v143 CPU, 1920×600 | v143 draw FPS 1× / 2× |
+|---|---:|---:|---:|---:|
+| Current | 63.3 | 62.4 | 110.2 | 20.0 / 19.7 |
+| Vanilla Canvas | 66.2 | 58.3 | 105.5 | 20.0 / 19.4 |
+| Mathiasvr | 54.5 | 59.2 | 106.3 | 20.1 / 19.5 |
+
+- All final auto tests reported both channels locked and no additional AudioWorklet callback-frame gaps during measurement (not a physical device underrun test). At 2×, measured native CPU was higher, and main-thread long tasks remain; no claim of a universal CPU speedup. Initial manual-range experiment (different settings) identified the 2px Mathiasvr stroke cost, about 22→60 fps at uncapped display cadence when standardized to 1.5px; final release deliberately caps all modes rather than chasing 60 fps. Actual sine test at 440 Hz/48 kHz/7 ms, 1280×480 physical pixels, all three canvases visually inspected: continuous anti-aliased sine, not quantized stair steps. Real square/stepped signals are preserved. 144 waveform geometry comparisons against baseline true/unclamped reference, maximum coordinate difference 7.62e-12 px at 1×. Component tests 132 checks including exact trigger history, free-run memory, both trigger directions, range fitting and DPR. Full regression, naming, layout and v142→v143 project retention tested. Reproducible harness `tests/scope-benchmark.cjs`, `tests/scope-fidelity.mjs`; raw phase-labeled results `tests/benchmarks/scope-v142-v143.json`.
+- **Refresh rate and resolution matrix:** added actual Output selector 3–24 FPS, shared deadline scheduler and actual backing-resolution/FPS readout. Fixed 500 ms auto-range, independent rising trigger, 48 kHz, stereo 48,000 window samples. 27 matrix runs + six heavy repeats. All bucket extrema retained and no worklet callback-frame gaps during observation. All modes use exact sample RAM 443.5 KiB. At 320×150, 960×300, 1920×600, one RGBA8 canvas payload is 187.5, 1125, 4500 KiB (estimate, browser may allocate more). Unique sample vertices 1,282, 3,840, 7,680; omitted from geometry 97.33%, 92%, 84%, not audio drops. Actual whole-process PSS approximately 183–185, 190–191, 206–208 MiB respectively (whole browser, not attributable to scope). Values below in Current / Vanilla / Mathiasvr order; one 4 s trial at 3 FPS, one 2.2 s at 12/24 FPS. CPU is percent of one logical core; p95 lateness is JS callback arrival relative to latest scheduled draw deadline (not physical pixel presentation).
+
+| Resolution | FPS target | CPU % | p95 lateness ms | Missed slots |
+|---|---:|---:|---:|---:|
+| 320×150 | 3 | 12.2 / 11.5 / 10.2 | 16.9 / 16.8 / 0.9 | 0 / 0 / 0 |
+| 320×150 | 12 | 16.8 / 16.8 / 17.2 | 0.6 / 0.3 / 0.4 | 0 / 0 / 0 |
+| 320×150 | 24 | 25.0 / 24.1 / 24.0 | 8.6 / 8.8 / 8.6 | 0 / 0 / 0 |
+| 960×300 | 3 | 17.7 / 14.2 / 15.2 | 0.8 / 16.7 / 0.4 | 0 / 0 / 0 |
+| 960×300 | 12 | 37.3 / 39.2 / 40.1 | 0.3 / 0.2 / 0.9 | 0 / 0 / 0 |
+| 960×300 | 24 | 69.4 / 68.1 / 68.1 | 8.6 / 8.6 / 8.6 | 0 / 0 / 0 |
+| 1920×600 | 3 | 25.2 / 26.5 / 25.5 | 0.4 / 0.4 / 0.9 | 0 / 0 / 0 |
+| 1920×600 | 12 | 61.1 / 65.2 / 66.1 | 0.4 / 0.5 / 0.3 | 0 / 0 / 0 |
+| 1920×600 | 24 | 112.2 / 112.9 / 112.5 | 43.6 / 44.9 / 41.0 | 5 / 6 / 4 |
+
+- Repeat at 1920×600, 24 FPS: Current actual 17.2–18.5 FPS, Vanilla 19.8–22.0, Mathiasvr 16.6–20.3. Repeated misses confirm high-resolution/high-rate load; 12 FPS recommended for high-resolution dense traces on this environment. The renderer never changes resolution or invents samples to meet rate. Additional scheduler and selector tests passed.
+- No codec/storage format reset or migration. Keep all three modes for user to compare; do not remove without approval.
+
+## v140 JSON vs. v142 MessagePack — completed comparison (December 8, 2026)
+- Actual UI handlers in temporary headless Chromium copies of v140 (`d5c6d71`) and v142 (`d65422e`); three fresh browser trials per version per configuration, alternated version order. Measured action-to-UI-ready and storage flush / download, not just codec microbenchmarks. No production app changes for this test.
+- Original 2 OSC + 1 LFO baseline: 2,000 patches, 60 × 1,000 steps; matched topology because the original mixed-size fixture did not activate in v140. Median durable times in ms (v140 → v142): import 646 → 901; load 767 → 524; save unchanged 437 → 314; export 537 → 18; save modified patch 1,180 → 220. Export file 30.25 → 2.52 MiB.
+- Dense follow-up uses matched 300 patches, 8 × 1,000 steps, 728 step-draft copies. Six routes per audio oscillator (one OUT, one PWM, one amplitude, two frequency, one sync), active distinct amplitude/frequency envelopes. 5+5: 30 pins; 10+10: 60 pins. Verified identical decoded patch and sequence input content. Matched input excludes working state/undo because v140 cannot exchange them; v142 actual exports include workspace. 10+10 topology and connected pins verified during activation in both versions. Input standard/compact JSON and MessagePack sizes: 5+5 = 31.50/12.19/4.95 MiB; 10+10 = 61.50/23.75/9.66 MiB. Confirmed v140 rejects its own >50 MiB standard JSON export; compact JSON was used for both dense timing tests, with app's standard export format unchanged. All 12 timing trials successful.
+
+| Operation, median durable ms | 5+5 v140 | 5+5 v142 | 10+10 v140 | 10+10 v142 |
+|---|---:|---:|---:|---:|
+| Import | 616 | 520 | 1221 | 1009 |
+| Activate project | 744 | 472 | 1441 | 958 |
+| Save unchanged | 685 | 281 | 1235 | 497 |
+| Export | 739 | 27 | 1114 | 45 |
+| Open Sequencer | 58 | 86 | 78 | 98 |
+| Open Synthesizer | 86 | 65 | 140 | 208 |
+| Open patch list | 26 | 26 | 36 | 41 |
+| Select pin | 27 | 24 | 42 | 41 |
+| Edit pin volume | 41 | 27 | 69 | 39 |
+| Save modified patch | 1524 | 245 | 2868 | 494 |
+| Save modified project | 616 | 262 | 1307 | 598 |
+| Switch to Demo | 571 | 40 | 1177 | 61 |
+| Switch back | 750 | 490 | 1508 | 894 |
+
+- Dense 10+10 longest main-thread task (median per operation, ms): load 1300 → 166; unchanged save 1161 → 122; export 1026 → no long task >=50 ms; modified patch save 2825 → 126; changed project save 1214 → 173. Modified patch UI ready at 2859 → 142 ms; complete write 2868 → 494 ms. Actual exports 5+5: 33,035,193 → 5,532,655 bytes; 10+10: 64,483,913 → 10,777,374 bytes, including workspace on v142 side. Size and responsiveness gains reflect both codec and storage/render changes; not an isolated codec comparison. First opening some consoles remains slower due to deferred rendering. No real speaker playback or device-underrun claim from headless tests.
+
+- Separate exploratory playback (one trial/version, same 10+10 patch library at 120 BPM): each sequencer reached step index 29 after 15 seconds at reported 44.1 kHz. Longest UI task was 158 → 150 ms, 15 tasks ≥50 ms in each. Audio render-gap/device diagnostics were unavailable (v140 measuring; v142 empty). No demonstrated playback speed or audio-quality gain from the new storage format; headless execution cannot validate physical speaker output.
+
+## v142 — published source (approved, main commit 9fb644b)
 - Main menu Update Available action above console navigation; minimum height includes it and actual last console.
 - Half-width Output volume, shorter shared native horizontal sliders across consoles. Removed Measuring playback status only; diagnostic measurement retained.
 - Center frequencies in oscillator headers and first LFO source row, with no separate summary row.
