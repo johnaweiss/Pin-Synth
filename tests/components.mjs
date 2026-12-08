@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {mountEnvelopeEditors,bindConsoleDropdown,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../v133/ui-components.mjs';
-import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v133/popup-panel.mjs';
-import {ScopeComparison,drawVanillaScope} from '../v133/scope-comparison.mjs';
-import {scopeWindow,scopeWindows,scopeAmplitudeRange,autoScopeMilliseconds,drawOriginalTrace} from '../v133/output-scope.mjs';
-import {bindLibraryList} from '../v133/listbox.mjs';
-import {createTopology,matrixSourceOrder} from '../v133/topology-v103.mjs';
+import {mountEnvelopeEditors,bindConsoleDropdown,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../v134/ui-components.mjs';
+import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v134/popup-panel.mjs';
+import {ScopeComparison,drawVanillaScope} from '../v134/scope-comparison.mjs';
+import {scopeWindow,scopeWindows,scopeAmplitudeRange,autoScopeMilliseconds,drawOriginalTrace} from '../v134/output-scope.mjs';
+import {bindLibraryList} from '../v134/listbox.mjs';
+import {createTopology,matrixSourceOrder} from '../v134/topology-v103.mjs';
+import {PinScope} from '../v134/pin-scope.mjs';
 let checks=0;
 function check(value,label){assert.ok(value,label);checks++;console.log('PASS',label);}
 class El{
@@ -170,16 +171,28 @@ check(followScrollTarget(0,200,400,100)===0,'Follow does not invent space for a 
 check(followScrollTarget(0,1000,400,-100)===0&&followScrollTarget(500,1000,400,300)===600,'Follow clamps first and last rows to content');
 check(followScrollTarget(200,1000,400,140)===340,'Follow centers an interior row');
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
-check((html.match(/class="popup-panel /g)||[]).length===10&&!html.includes('class="popup-grip"'),'all ten popups use shared generated chrome');
+check((html.match(/class="popup-panel /g)||[]).length===11&&!html.includes('class="popup-grip"'),'all eleven popups use shared generated chrome');
 check(html.indexOf('id="matrix-tuners"')<html.indexOf('id="matrix-envelope-drawer"')&&html.indexOf('id="pin-pan-control"')<html.indexOf('id="pin-editor"')&&html.indexOf('id="pin-editor"')<html.indexOf('id="frequency-editor"'),'shared matrix tuner section above envelopes in pan/amplitude/frequency order');
-check((html.match(/src="v133\/logo.svg"/g)||[]).length===3&&html.indexOf('id="output-stop-audio"')>html.indexOf('id="output-screen-header"'),'shared logo on all three screens and stop-audio in Output');
+check((html.match(/src="v134\/logo.svg"/g)||[]).length===3&&html.indexOf('id="output-stop-audio"')>html.indexOf('id="output-screen-header"'),'shared logo on all three screens and stop-audio in Output');
 check(html.includes('class="scope-trigger-controls"><label>Trigger')&&html.includes('checked> Independent</label></div><label>Window'),'trigger and Independent checkbox share layout group');
 check((html.match(/<header class="palette-screen-header"/g)||[]).length===3&&html.includes('<h2>Output</h2>'),'uniform headers and Output title');
 check(/id="sequence-stop"[^>]*><\/button><button id="sequence-play-mode"[^>]*><\/button><button[^>]*id="sequence-play"/.test(html),'loop/once immediately precedes play/pause, with stop to its left');
 check(html.includes('id="matrix-step-indicator"')&&html.includes('id="matrix-return-step"')&&(html.match(/>Random Pitches<\/button>/g)||[]).length===2,'explicit step-edit indicator, return button and both Random Pitches labels');
 check(html.includes('id="scope-independent"')&&html.includes('<h2>Frequency Offset</h2>'),'independent trigger control and new frequency heading');
-const sharedCSS=readFileSync(new URL('../v133/components.css',import.meta.url),'utf8');
-const screenCSS=readFileSync(new URL('../v133/screens.css',import.meta.url),'utf8');
+const sharedCSS=readFileSync(new URL('../v134/components.css',import.meta.url),'utf8');
+const screenCSS=readFileSync(new URL('../v134/screens.css',import.meta.url),'utf8');
 check(/\.popup-resizable \.step-listbox\s*\{[^}]*flex:1 1 calc\(var\(--list-visible-lines,8\)\*var\(--list-row-height\)\);[^}]*max-height:none/s.test(sharedCSS),'resizable shared list grows beyond preferred line count and can shrink');
 check(!screenCSS.includes('#sequence-more #saved-sequence-list{')&&!screenCSS.includes('.profile-dialog .step-listbox{'),'no panel-specific list height overrides');
+{
+ const canvas=new El(),trigger=Object.assign(new El(),{value:'rising'}),status=new El(),scope=new PinScope(canvas,trigger,status);
+ const wave=Float32Array.from({length:1600},(_,i)=>Math.sin(i*Math.PI/24));
+ scope.accept(wave,48000,1000);
+ check(scope.locked&&status.textContent.includes('1000.00 Hz')&&canvas.ctx.points.length>2,'pin scope draws weighted PCM with shared rising-edge trigger');
+ trigger.value='falling';trigger.emit('change');check(scope.locked,'pin scope falling-edge selection retriggers');
+ for(let i=0;i<22;i++)scope.accept(wave,48000,1000);
+ check(scope.count===32768,'pin scope keeps bounded history');
+ scope.reset();check(!scope.locked&&scope.count===0&&status.textContent==='Waiting for signal','pin scope reset clears prior route history');
+ scope.accept(new Float32Array(1600).fill(.25),48000,0);check(!scope.locked&&status.textContent.includes('Waiting for edge'),'pin scope reports missing trigger edge');
+ trigger.value='free';trigger.emit('change');check(scope.locked&&!status.textContent.includes('Waiting for edge'),'pin scope free run works after missing edge');
+}
 console.log(checks+' component checks passed');

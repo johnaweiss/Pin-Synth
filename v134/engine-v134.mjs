@@ -517,7 +517,7 @@ class PatchEngine extends AudioWorkletProcessor {
   this.feedbackFlags=new Uint8Array(t.audioCount);this.feedbackPositive=new Uint8Array(t.audioCount).fill(1);
   this.feedbackTrace=null;this.feedbackTerms=new Float64Array(2);this.feedbackWaveMask=new Uint8Array(t.audioCount);this.feedbackTrailing=new Float64Array(t.audioCount*3);this.feedbackReconstructionValid=new Uint8Array(t.audioCount);this.feedbackResult={phase:0,positive:true,advance:0,square:1};
   this.syncWrapMask=0;this.nextSyncWrapMask=0;this.hardSyncEvent=false;
-  this.lastSync=new Float64Array(t.audioCount);this.step=new Float64Array(t.audioCount);this.syncCounts=new Uint32Array(t.audioCount);this.rateLimited=new Uint8Array(t.audioCount);
+  this.lastSync=new Float64Array(t.audioCount);this.step=new Float64Array(t.oscillators.length);this.syncCounts=new Uint32Array(t.audioCount);this.rateLimited=new Uint8Array(t.audioCount);
   this.pwmDepth=config.modulation.pwmDepth;this.pwmMinDuty=config.modulation.pwmMinDuty??0;this.pwmSquareSlew=1/(this.dspRate*(config.modulation.pwmSquareSlewSeconds??.0005));this.frequency=new Float64Array(config.frequencies);
   this.frequencyTarget=new Float64Array(config.frequencies);
   // A global performance multiplier, independent of patch storage and note transpose.
@@ -532,6 +532,11 @@ class PatchEngine extends AudioWorkletProcessor {
   this.buses=Array.from({length:2},()=>({routes:[],reverb:new Reverb(config.decay,sampleRate),reverbFrames:0,lastDry:0,lastWetInput:0,lastWetReturn:0,lastWetRaw:0,mixSum:0,rawMixSum:0,internalDry:0,internalWet:0,lastUngatedDry:0,lastUngatedWet:0,declickDry:0,declickWet:0,meterLow:Infinity,meterHigh:-Infinity}));
   this.muteFadeLength=Math.max(2,Math.round(sampleRate*MUTE_FADE_SECONDS));
   this.muteGateFrames=this.muteFadeLength;
+  // Monitor state is not part of a patch or sequence. No sample storage
+  // is allocated until the user opens the pin scope.
+  this.pinSoloKey=null;this.pinScopeRoute=null;this.pinSoloAudio=null;this.pinSoloMix=0;this.pinSoloTarget=0;
+  this.pinScopeActive=false;this.pinScopeBuffer=null;this.pinScopeUsed=0;
+  this.pinMeterActive=false;this.pinMeterFrames=0;
   this.declickRemaining=0;this.declickLength=Math.max(2,Math.round(sampleRate*DECLICK_SECONDS));this.declickPending=false;
   this.wet=this.wetTarget=this.wetRampTarget=config.wet;this.wetRampStart=config.wet;this.wetRampRemaining=0;
   this.volume=this.volumeTarget=config.volume;this.stepVolume=this.stepVolumeTarget=1;this.stepSoftClip=true;
@@ -578,6 +583,11 @@ class PatchEngine extends AudioWorkletProcessor {
      if(this.diagnosticEnabled)this.port.postMessage({type:'diagnostic-flushed',flushId:m.flushId??null,frame:typeof currentFrame==='number'?currentFrame:this.renderedFrames,renderedFrames:this.renderedFrames});
      break;
     case 'scope-active':this.scopeActive=!!m.enabled;this.scopeFrames=0;break;
+    case 'pin-solo':this.selectPinSolo(m.source,m.row);break;
+    case 'pin-scope-active':this.pinScopeActive=!!m.enabled;this.pinScopeUsed=0;this.pinScopeBuffer=this.pinScopeActive?new Float32Array(Math.max(128,Math.round(sampleRate/30))):null;break;
+    case 'pin-meter-active':
+     this.pinMeterActive=!!m.enabled;this.pinMeterFrames=0;
+     for(const p of this.routes[this.topology.output])p.meterPeak=0;break;
     case 'feedback-trace-start':this.startFeedbackTrace();break;
     case 'feedback-trace-stop':this.finishFeedbackTrace();break;
     case 'source':
@@ -1165,9 +1175,35 @@ class PatchEngine extends AudioWorkletProcessor {
   this.nextBeatSample=frameAtBeat(segment,nextBeat);
   this.postSequenceNote(step.playMode==='mute'?'mute':step.patch,this.sequenceMuted?null:this.sequenceHeldPatch,contextFrame,frame,seekToken);
  }
+ selectPinSolo(source,row){
+  const route=this.routePool[row]?.[source],valid=route?.connected&&this.topology.allowed(source,row);
+  const next=valid?source+':'+row:null;
+  if(!valid&&Number.isInteger(source)&&Number.isInteger(row)&&this.running)this.port.postMessage({type:'pin-solo-ended'});
+  if(next===this.pinSoloKey)return;
+  const wasAudible=this.pinSoloMix>0||this.pinSoloTarget>0;
+  this.pinSoloKey=next;this.pinScopeRoute=valid?route:null;this.pinScopeUsed=0;
+  if(valid&&this.topology.sources[source].audio){
+   this.pinSoloAudio=route;this.pinSoloTarget=1;this.declickPending=true;
+  }else{this.pinSoloTarget=0;if(wasAudible)this.declickPending=true;}
+ }
+ inspectPinSample(){
+  if(!this.pinScopeActive||!this.pinScopeBuffer||this.pinSoloKey===null)return;
+  const p=this.pinScopeRoute;
+  this.pinScopeBuffer[this.pinScopeUsed++]=p?.connected&&this.level>0?p.gain*p.signal:0;
+  if(this.pinScopeUsed===this.pinScopeBuffer.length){
+   const samples=this.pinScopeBuffer,n=this.topology.sources[p.source].osc;
+   this.port.postMessage({type:'pin-scope',key:this.pinSoloKey,rate:sampleRate,frequency:this.step[n]*this.dspRate,samples},[samples.buffer]);
+   this.pinScopeBuffer=new Float32Array(samples.length||Math.max(128,Math.round(sampleRate/30)));this.pinScopeUsed=0;
+  }
+ }
  updateRoutes(){
   for(const list of this.outgoing)list.length=0;
   const t=this.topology,sourceOsc=s=>t.sources[s].osc;
+  if(this.pinScopeRoute){
+   const {source,row}=this.pinScopeRoute,p=this.routePool[row]?.[source];
+   if(!p?.connected){this.selectPinSolo(null,null);this.port.postMessage({type:'pin-solo-ended'});}
+   else{this.pinScopeRoute=p;if(this.pinSoloTarget)this.pinSoloAudio=p;}
+  }
   this.feedbackFlags.fill(0);this.feedbackWaveMask.fill(0);
   for(const row of this.routes)for(const p of row){
    const src=t.sources[p.source],dst=t.ports[p.row];
@@ -1382,15 +1418,22 @@ class PatchEngine extends AudioWorkletProcessor {
  // controls are computed once, but every signal/history remains local.
  mixBus(bus,masterGain,reverbIndependent,channel){
   let dry=0,wetInput=0;
-  if(this.level===0||!bus.routes.length){bus.internalDry=bus.internalWet=bus.mixSum=bus.rawMixSum=0;return;}
+  if(this.level===0||!bus.routes.length&&!this.pinSoloMix){bus.internalDry=bus.internalWet=bus.mixSum=bus.rawMixSum=0;return;}
   {
    let mix=0,raw=0;
    const routes=bus.routes;
    for(let i=0;i<routes.length;i++){const p=routes[i];
     if(channel===0){p.gain+=(p.target-p.gain)*this.dspSmooth;p.left+=(p.leftTarget-p.left)*this.dspSmooth;p.right+=(p.rightTarget-p.right)*this.dspSmooth;}
     const weight=channel===0?p.left:p.right,gain=p.gain*weight;
-    const contribution=gain*p.signal;mix+=contribution;if(this.diagnosticTapsActive&&channel===0)p.diagnosticValue=p.gain*p.signal;
+    const contribution=gain*p.signal;mix+=contribution;
+    if(channel===0){if(this.diagnosticTapsActive)p.diagnosticValue=p.gain*p.signal;if(this.pinMeterActive&&p.connected)p.meterPeak=Math.max(p.meterPeak??0,Math.abs(p.gain*p.signal));}
     if(reverbIndependent)raw+=gain*this.wave[p.source];
+   }
+   if(this.pinSoloMix&&this.pinSoloAudio){
+    const p=this.pinSoloAudio,weight=p.row===this.topology.output?(channel===0?p.left:p.right):Math.SQRT1_2;
+    const solo=weight*p.gain*p.signal;
+    mix+=(solo-mix)*this.pinSoloMix;
+    if(reverbIndependent)raw+=(weight*p.gain*this.wave[p.source]-raw)*this.pinSoloMix;
    }
    if(this.diagnosticTapsActive){bus.mixSum=mix;bus.rawMixSum=reverbIndependent?raw:NaN;}
    dry=Math.tanh(mix)*this.level*masterGain;
@@ -1522,11 +1565,15 @@ class PatchEngine extends AudioWorkletProcessor {
       const lfo=this.topology.oscillators[n];
       this.wave[lfo.sourceOffset]=triangle(p);
       this.wave[lfo.squareSourceOffset]=p<.5?1:-1;
-      this.renderOutgoing(n);if(p+step>=1)this.nextSyncWrapMask|=1<<n;this.phase[n]=wrap(p+step);
+      this.renderOutgoing(n);this.step[n]=step;if(p+step>=1)this.nextSyncWrapMask|=1<<n;this.phase[n]=wrap(p+step);
      }
      const order=this.order;for(let n=0;n<order.length;n++)this.oscillator(order[n]);
      masterGain=slew(this.masterControl,this.amplitudeEnvelopesEnabled?envelopeValue(this.masterEnv,this.masterAge):1,this.envelopeSlew);
      if(this.running){this.masterAge++;for(let n=0;n<this.frequency.length;n++)this.sourceAges[n]++;}
+    }
+    if(this.pinSoloMix!==this.pinSoloTarget){
+     const d=1/Math.max(1,this.dspRate*.005);this.pinSoloMix=this.pinSoloTarget?Math.min(1,this.pinSoloMix+d):Math.max(0,this.pinSoloMix-d);
+     if(!this.pinSoloMix&&!this.pinSoloTarget)this.pinSoloAudio=null;
     }
     const l=this.buses[0],r=this.buses[1];
     this.mixBus(l,masterGain,independent,0);this.mixBus(r,masterGain,independent,1);
@@ -1559,6 +1606,7 @@ class PatchEngine extends AudioWorkletProcessor {
     const t=(this.declickLength-this.declickRemaining)/(this.declickLength-1);
     weight=1-t*t*(3-2*t);this.declickRemaining--;
    }
+   if(this.pinScopeActive)this.inspectPinSample();
    // Pre-fade the actual outgoing signals before a known Mute. The gate
    // is upstream of both independent reverb tanks. Open holds the voice.
    const fadingToMute=(this.sequenceRunning&&this.sequenceMuted)||(upcomingMute&&this.nextBeatSample-frame<=this.muteFadeLength);
@@ -1581,16 +1629,24 @@ class PatchEngine extends AudioWorkletProcessor {
    }
 
   }
+  if(this.pinMeterActive){
+   this.pinMeterFrames+=out.length;
+   if(this.pinMeterFrames>=sampleRate/10){
+    this.pinMeterFrames-=sampleRate/10;const levels=[];
+    for(const p of this.routes[this.topology.output])if(p.connected){levels.push({key:p.source+':'+p.row,peak:p.meterPeak??0});p.meterPeak=0;}
+    this.port.postMessage({type:'pin-meter',levels});
+   }
+  }
   // Existing instantaneous phase increments, sampled only when the visible scope needs Auto time or a linked trigger reference.
   if(this.scopeActive){
    this.scopeFrames+=out.length;
    if(this.scopeFrames>=sampleRate/10){
     this.scopeFrames=0;const frequencies=[];let lowest=Infinity,triggerChannel=0;
-    if(this.running)for(const p of this.routes[this.topology.output]){
+    if(this.running)for(const p of this.pinSoloTarget&&this.pinSoloAudio?[this.pinSoloAudio]:this.routes[this.topology.output]){
      const n=this.topology.sources[p.source].osc;
      if(p.connected&&p.target>0&&n<this.topology.audioCount){
       const hz=this.step[n]*this.dspRate;frequencies.push(hz);
-      if(hz>0&&hz<lowest){lowest=hz;triggerChannel=p.rightTarget>p.leftTarget?1:0;}
+      if(hz>0&&hz<lowest){lowest=hz;triggerChannel=p.row===this.topology.output&&p.rightTarget>p.leftTarget?1:0;}
      }
     }
     this.port.postMessage({type:'scope-frequencies',frequencies,triggerChannel});
@@ -1619,7 +1675,7 @@ class PatchEngine extends AudioWorkletProcessor {
     const renderFrequency=Array.from(this.step,v=>v*this.dspRate),limited=Array.from(this.rateLimited).flatMap((v,i)=>v?[i]:[]);
     const sync=[];for(let n=0;n<this.topology.audioCount;n++)if(this.routes[this.topology.oscillators[n].inputOffset+3].some(p=>p.connected&&p.target>0))sync.push({osc:n,hz:this.syncCounts[n]*sampleRate/this.meterFrames});
     const outputEnvelopes=this.routes[this.topology.output].filter(p=>p.connected).map(p=>({key:p.source+':'+p.row,value:p.ampControl.value}));
-    this.port.postMessage({type:'matrix-signal',id:this.sourceId,engineRevision:133,wet:this.wet,wetTarget:this.wetTarget,reverbActive:this.buses.some(b=>b.reverb.active),reverbFrames:this.buses.reduce((sum,b)=>sum+b.reverbFrames,0),renderGaps:this.renderGaps,renderGapFrames:this.renderGapFrames,dspRate:this.dspRate,channels,pwm,sync,masterEnvelope:this.masterControl.value,outputEnvelopes,frequency:Array.from(this.frequencyTarget),renderFrequency,limited,peak:Math.max(...channels.map(c=>c.peak)),span:Math.max(...channels.map(c=>c.span)),frame:contextStart+out.length});
+    this.port.postMessage({type:'matrix-signal',id:this.sourceId,engineRevision:134,wet:this.wet,wetTarget:this.wetTarget,reverbActive:this.buses.some(b=>b.reverb.active),reverbFrames:this.buses.reduce((sum,b)=>sum+b.reverbFrames,0),renderGaps:this.renderGaps,renderGapFrames:this.renderGapFrames,dspRate:this.dspRate,channels,pwm,sync,masterEnvelope:this.masterControl.value,outputEnvelopes,frequency:Array.from(this.frequencyTarget),renderFrequency,limited,peak:Math.max(...channels.map(c=>c.peak)),span:Math.max(...channels.map(c=>c.span)),frame:contextStart+out.length});
     this.resetMeter();
    }
   }
@@ -1628,7 +1684,7 @@ class PatchEngine extends AudioWorkletProcessor {
    this.startupReadyFrames+=out.length;
    if(this.startupReadyFrames>=sampleRate*.75){
     this.startupReadyPending=false;
-    this.port.postMessage({type:'startup-ready',engineRevision:133,frame:contextStart+out.length,stableFrames:this.startupReadyFrames});
+    this.port.postMessage({type:'startup-ready',engineRevision:134,frame:contextStart+out.length,stableFrames:this.startupReadyFrames});
    }
   }
   this.lastContextEnd=contextStart+out.length;

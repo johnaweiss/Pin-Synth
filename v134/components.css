@@ -181,3 +181,25 @@ dialog.popup-panel.modeless{position:fixed;inset:8px 8px auto auto;margin:0;z-in
 .spinner-entry-input{box-sizing:border-box;width:100%;min-width:0;height:100%;padding:2px 3px;border:1px solid var(--accent);border-radius:var(--control-radius);background:var(--well);color:var(--text);font:inherit;font-variant-numeric:tabular-nums;text-align:center;outline:none;user-select:text;touch-action:auto}
 .spinner-entry-slot>.spinner-entry-input{position:absolute;inset:0}
 .spinner-svg-entry .spinner-entry-input{font:700 13px ui-monospace,monospace}
+
+/* Pin menu and monitor use the existing console and popup design tokens. */
+.pin-context-menu{position:fixed;left:var(--pin-menu-x,0px);top:var(--pin-menu-y,0px);z-index:105;display:grid;gap:4px;padding:6px;max-width:calc(100vw - 12px);border:1px solid var(--line);border-radius:var(--control-radius);background:var(--panel);box-shadow:0 4px 14px #0004}
+.pin-context-menu[hidden]{display:none}
+.pin-context-menu strong{font-size:.76rem;padding:4px;color:var(--muted)}
+.pin-context-menu button{text-align:left}
+dialog.pin-scope-dialog{width:min(36rem,calc(100vw - 16px));max-width:calc(100vw - 16px);padding:10px}
+.pin-scope-dialog canvas{display:block;width:100%;height:auto;background:var(--well);border:1px solid var(--line);border-radius:var(--control-radius)}
+.pin-scope-dialog p{margin:4px 0}
+.matrix-cell button.pin-solo .socket{outline:2px solid var(--accent);outline-offset:2px}
+.matrix-cell button.connected[data-pin-level] .socket{position:relative}
+.matrix-cell button.connected[data-pin-level] .socket::after{content:"";position:absolute;inset:-1px;border-radius:50%;background:#92ffc1;box-shadow:0 0 9px #7bffb8;opacity:var(--pin-glow,0);pointer-events:none}
+.matrix-cell button[data-pin-level="1"]{--pin-glow:0.1}
+.matrix-cell button[data-pin-level="2"]{--pin-glow:0.2}
+.matrix-cell button[data-pin-level="3"]{--pin-glow:0.3}
+.matrix-cell button[data-pin-level="4"]{--pin-glow:0.4}
+.matrix-cell button[data-pin-level="5"]{--pin-glow:0.5}
+.matrix-cell button[data-pin-level="6"]{--pin-glow:0.6}
+.matrix-cell button[data-pin-level="7"]{--pin-glow:0.7}
+.matrix-cell button[data-pin-level="8"]{--pin-glow:0.8}
+.matrix-cell button[data-pin-level="9"]{--pin-glow:0.9}
+.matrix-cell button[data-pin-level="10"]{--pin-glow:1}

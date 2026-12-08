@@ -1,24 +1,24 @@
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
-import {bindNumberSpinner} from '../v133/ui-components.mjs';
-import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v133/model.mjs';
-import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v133/frequency-envelope.mjs';
-import {clampEnvelopeTimes,envelopeDuration} from '../v133/envelope-time.mjs';
-import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,fitFrequencyViewport} from '../v133/envelope-graph.mjs';
-import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v133/modulation-demos.mjs';
-import {createTopology,topologyStamp} from '../v133/topology-v103.mjs';
-import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v133/envelope-profiles.mjs';
-import {DiagnosticSession} from '../v133/diagnostic-archive.mjs';
+import {bindNumberSpinner} from '../v134/ui-components.mjs';
+import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v134/model.mjs';
+import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v134/frequency-envelope.mjs';
+import {clampEnvelopeTimes,envelopeDuration} from '../v134/envelope-time.mjs';
+import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,fitFrequencyViewport} from '../v134/envelope-graph.mjs';
+import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v134/modulation-demos.mjs';
+import {createTopology,topologyStamp} from '../v134/topology-v103.mjs';
+import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v134/envelope-profiles.mjs';
+import {DiagnosticSession} from '../v134/diagnostic-archive.mjs';
 import {inflateRawSync} from 'node:zlib';
 
-const config=parseIni(readFileSync(new URL('../v133/config-v133.ini',import.meta.url),'utf8'));
+const config=parseIni(readFileSync(new URL('../v134/config-v134.ini',import.meta.url),'utf8'));
 const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:0,level:1,release:1,endLevel:0,enabled:true};
 let checks=0;
 function check(condition,label){assert.ok(condition,label);checks++;console.log('PASS',label);}
 
 // Import the actual editor's functions without booting its browser UI. This adapter
 // is test-only; production has no test hooks or extra call path.
-const appURL=new URL('../v133/app.mjs',import.meta.url);
+const appURL=new URL('../v134/app.mjs',import.meta.url);
 const appText=readFileSync(appURL,'utf8');
 const appAdapter=appText.replace(/from\s+(['"])(\.\/[^'"]+)\1/g,(_m,q,p)=>'from '+q+new URL(p,appURL).href+q).replace(/\bboot\(\);\s*$/,`
 export function testSequenceSpinners(c,tempoEl,pitchEl){
@@ -64,6 +64,25 @@ export function testPalettePersistence(){
   el('saved-patch-pane').hidden=true;toggleSavedPatchList();
   return {preserved,menu,seqMore,stepPaneIndex,closeCalls};
  }finally{[globalThis.document,activePalette,seqMore,seqExplicitEdit,stepPaneIndex,seqSelected,stopEnvelopeGestures,finishSequenceChange,setAddMenu,clearPinDrag,cancelPointerDrag,stopDragScroll,clearStepPreview,syncMatrixControls,renderEnvelopeUI,renderAudioDiagnostics,renderSequenceView,syncSequenceRowSize,scheduleSequenceFollow,renderStepPane,renderSavedPatchList,closeSavedPatchList,closeSequenceMenu,closeStepPane]=old;}
+}
+export function testPinEnvelopeActions(c){
+ const before=[config,sourceEnvs,seqSelected,seqRunning,seqPreviewPending,newRandomMode,selectedPin,selectedSource,selectedMaster,matrixAllMode,globalThis.confirm,stopEnvelopeGestures,beginPatchChange,commitPatchChange,updatePins,updateFrequencyUI,sendPatch,pinEnvelopeClipboard];
+ config=c;seqSelected=-1;seqRunning=false;seqPreviewPending=false;newRandomMode=false;
+ const a=pinKey(0,1),b=pinKey(3,topology.output),e={delay:2,attack:1,sustain:2,release:3,startLevel:.1,level:.5,endLevel:.2,enabled:true},f={...e,startLevel:.5,level:1,endLevel:2};
+ sourceEnvs=topology.oscillators.map(()=>({...f,level:.75}));sourceEnvs[0]=normalizeEnvelope(f,'freq');
+ cells.set(a,{});cells.set(b,{});pins.clear();pinMemory.clear();envelopeSettings.clear();
+ setRouteGain(a,.8);setRouteGain(b,.2);setPinPan(b,.7);setPinEnvelope(a,e);setPinEnvelope(b,{...e,delay:0,level:.9});
+ setPinSelection([a,b]);const grouped=pinContextTargets(b),originalGain=pins.get(b),originalPan=pinPan(b),originalFrequency=[...frequency];
+ const oldEnvelope=clone(pinEnvelope(b));let transformed;
+ globalThis.confirm=()=>false;
+ stopEnvelopeGestures=beginPatchChange=commitPatchChange=updatePins=updateFrequencyUI=()=>{};
+ sendPatch=(retrigger,transform)=>{const base={pins:pinArray(),sourceEnvs:clone(sourceEnvs),envelopes:[]};transformed=transform(base);};
+ try{
+  const copied=copyPinEnvelopes(a),rejected=pastePinEnvelopes([b]);
+  const unchanged=JSON.stringify(oldEnvelope)===JSON.stringify(pinEnvelope(b));
+  globalThis.confirm=()=>true;const pasted=pastePinEnvelopes([b]);
+  return {copied,rejected,unchanged,pasted,grouped,amp:pinEnvelope(b),freq:sourceEnvs[1],sourceFreq:sourceEnvs[0],gain:pins.get(b),pan:pinPan(b),originalGain,originalPan,frequency,originalFrequency,transformed};
+ }finally{cells.delete(a);cells.delete(b);pins.clear();pinMemory.clear();envelopeSettings.clear();extraSelectedPins.clear();[config,sourceEnvs,seqSelected,seqRunning,seqPreviewPending,newRandomMode,selectedPin,selectedSource,selectedMaster,matrixAllMode,globalThis.confirm,stopEnvelopeGestures,beginPatchChange,commitPatchChange,updatePins,updateFrequencyUI,sendPatch,pinEnvelopeClipboard]=before;}
 }
 export function setTestState(c,kind,all,capped){
  config=c;matrixAllMode=all;selectedMaster=!all&&kind==='amp';selectedSource=!all&&kind==='freq'?0:null;selectedPin=null;newRandomMode=false;
@@ -166,6 +185,12 @@ const app=await import('data:text/javascript;base64,'+Buffer.from(appAdapter).to
  check(result.overwritten===result.first&&result.afterOverwrite.length===1&&result.afterOverwrite[0].sequence.performanceData.tempo===125&&result.afterOverwrite[0].createdAt===result.initial[0].createdAt,'named sequence Save overwrites exact active name instead of creating another');
  check(result.noChange===result.first&&result.unchangedUndo===2&&result.overwriteUndo.saved[0].sequence.performanceData.tempo===120,'identical Save adds no Undo; overwritten snapshot retained in Undo');
  check(result.newName!==result.first&&result.afterSaveAs.length===2&&result.selected===result.newName&&result.asUndo.selectedSequence===result.first&&JSON.stringify(result.afterSaveAs[0].sequence)===JSON.stringify(result.afterSaveAs[1].sequence),'Save As creates independent named entry even for identical sequence, preserves original and selection in Undo');
+}
+{
+ const result=app.testPinEnvelopeActions(config);
+ check(result.copied&&result.rejected===false&&result.unchanged&&result.grouped.length===2,'right-click pin actions preserve multiselection and rejected paste changes nothing');
+ check(result.pasted&&result.amp.delay===0&&result.amp.level===.5&&JSON.stringify(result.freq)===JSON.stringify(result.sourceFreq),'envelope-only paste copies amplitude and shared source envelope, respecting OUT delay constraint');
+ check(result.gain===result.originalGain&&result.pan===result.originalPan&&JSON.stringify(result.frequency)===JSON.stringify(result.originalFrequency)&&result.transformed.pins.find(p=>p.source===3).gain===result.originalGain,'envelope paste preserves gain, pan, center frequency and transformed sequence patch');
 }
 // Deterministic pointer events and animation clock; the browser integration is
 // exercised separately using real mouse drags.
@@ -358,7 +383,7 @@ globalThis.sampleRate=48000;globalThis.currentFrame=0;
 const processors={};
 globalThis.AudioWorkletProcessor=class{constructor(){this.messages=[];this.port={postMessage:m=>this.messages.push(m),onmessage:null};}};
 globalThis.registerProcessor=(name,cls)=>processors[name]=cls;
-await import('../v133/engine-v133.mjs');
+await import('../v134/engine-v134.mjs');
 const Engine=processors['patch-matrix'],Probe=processors['patch-output-probe'];
 const held={...env,startLevel:1,sustain:0,release:null};
 const freq={...env,startLevel:1,level:1,endLevel:1};
@@ -402,13 +427,35 @@ const stereoScope=new Engine({processorOptions:{oversampling:1,topology:topology
 stereoScope.port.onmessage({data:{type:'source',on:true,id:1}});stereoScope.port.onmessage({data:{type:'scope-active',enabled:true}});render(stereoScope,42);
 const telemetry=stereoScope.messages.find(m=>m.type==='scope-frequencies');
 check(telemetry?.triggerChannel===1&&Math.abs(Math.min(...telemetry.frequencies)-200)<.01,'scope telemetry selects channel carrying the lowest-frequency oscillator');
+{
+ const routes=[{source:0,row:t.output,gain:.6,pan:-1,ampEnv:held},{source:3,row:t.output,gain:.3,pan:1,ampEnv:held},{source:3,row:2,gain:.1,ampEnv:held},{source:6,row:4,gain:.4,ampEnv:held}];
+ const newMonitor=()=>{globalThis.currentFrame=0;const instance=new Engine({processorOptions:{oversampling:1,topology:topologyStamp(t),frequencies:[250,530,.5,1.5],volume:.67,wet:0,decay:1,reverbUnlocked:false,pins:routes,masterEnv:held,sourceEnvs:t.oscillators.map(()=>freq),modulation:config.modulation}});instance.port.onmessage({data:{type:'source',on:true,id:1}});return instance;};
+ const e=newMonitor(),post=m=>e.port.onmessage({data:m});let frame=0;
+ const next=n=>{const energy=render(e,n,frame);frame+=n*128;return energy;};
+ const normal=next(40);check(normal[0]>0&&normal[1]>0&&!e.pinScopeBuffer,'normal matrix output intact, no pin scope allocated before opening');
+ post({type:'pin-meter-active',enabled:true});post({type:'pin-solo',source:0,row:t.output});post({type:'pin-scope-active',enabled:true});next(10);
+ const solo=next(80);
+ const samples=e.messages.filter(m=>m.type==='pin-scope');
+ check(solo[0]>0&&solo[1]===0&&e.pinSoloKey==='0:'+t.output&&samples.length>0&&samples.some(m=>m.samples.some(v=>Math.abs(v)>.1)),'audio OUT solo isolates panned signal in output and captures actual weighted waveform');
+ const meters=e.messages.filter(m=>m.type==='pin-meter');
+ check(meters.length>=2&&meters.every(m=>m.levels.length===2)&&meters.at(-1).levels.find(p=>p.key==='0:'+t.output).peak>.5,'output pin peaks sampled every 100ms, including non-solo routes');
+ post({type:'pin-scope-active',enabled:false});const count=samples.length;const closed=next(40);
+ check(closed[0]>0&&closed[1]===0&&e.pinSoloMix===1&&!e.pinScopeBuffer&&e.messages.filter(m=>m.type==='pin-scope').length===count,'closing scope stops samples but preserves audible solo');
+ post({type:'pin-solo',source:3,row:2});next(10);const modSolo=next(40);
+ check(modSolo[0]>0&&modSolo[0]===modSolo[1]&&e.routePool[2][3].connected,'audio modulation pin solo is centered, leaves modulation route intact');
+ post({type:'pin-solo',source:null,row:null});next(10);const restored=next(40);check(restored[0]>0&&restored[1]>0&&e.pinSoloMix===0,'end solo restores full output without mutating routes');
+ post({type:'pin-solo',source:6,row:4});post({type:'pin-scope-active',enabled:true});const lfo=next(40);
+ check(lfo[0]>0&&lfo[1]>0&&e.pinSoloTarget===0&&e.messages.some(m=>m.type==='pin-scope'&&m.key==='6:4'&&Math.abs(m.frequency-.5)<.001),'LFO solo is scope-only and uses its instantaneous frequency');
+ post({type:'patch',pins:routes.filter(p=>p.source!==6),frequency:[250,530,.5,1.5],sourceEnvs:t.oscillators.map(()=>freq),masterEnv:held});next(1);
+ check(e.pinSoloKey===null&&e.messages.some(m=>m.type==='pin-solo-ended'),'deleting monitored route ends solo automatically');
+}
 const hold=make(1,0),energy=render(hold,100);globalThis.currentFrame=12800;hold.port.onmessage({data:{type:'source',on:false,id:1}});
 const releasing=render(hold,10,12800);render(hold,40,14080);
 check(energy[0]>0&&releasing[0]>0&&render(hold,30,19200).every(x=>x===0)&&hold.messages.some(m=>m.type==='source-stopped'),'infinite release is stopped by Stop and dry PCM ends');
 
 function unzipLocal(zip){const data=Buffer.from(zip),out=new Map();let offset=0;while(data.readUInt32LE(offset)===0x04034b50){const m=data.readUInt16LE(offset+8),len=data.readUInt32LE(offset+18),nameLen=data.readUInt16LE(offset+26),extra=data.readUInt16LE(offset+28),name=data.subarray(offset+30,offset+30+nameLen).toString(),start=offset+30+nameLen+extra,bytes=data.subarray(start,start+len);out.set(name,(m===8?inflateRawSync(bytes):bytes).toString());offset=start+len;}return out;}
 for(const mode of ['light','heavy']){
- const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:133});
+ const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:134});
  render(e,110,0,probe);session.markStop(110*128/sampleRate);e.port.onmessage({data:{type:'source',on:false,id:1}});
  probe.port.onmessage({data:{type:'diagnostic-postroll',seconds:1}});
  render(e,380,110*128,probe);e.port.onmessage({data:{type:'diagnostic-flush',flushId:'test'}});
@@ -437,6 +484,6 @@ check(app.testRandomEnabled(config),'actual editor random generation preserves m
 const root=new URL('../',import.meta.url);
 const sw=readFileSync(new URL('sw.js',root),'utf8');
 check([...sw.matchAll(/"\.\/([^"]*)"/g)].every(m=>!m[1]||existsSync(new URL(m[1],root))),'all service-worker asset paths resolve');
-const dir=new URL('v133/',root);
+const dir=new URL('v134/',root);
 check(readdirSync(dir).filter(x=>x.endsWith('.mjs')).every(f=>[...readFileSync(new URL(f,dir),'utf8').matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)].every(m=>existsSync(new URL(m[1],dir)))),'all static imports resolve');
 console.log(checks+' regression checks passed');

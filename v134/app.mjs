@@ -12,6 +12,7 @@ import { clampEnvelopeTimes } from './envelope-time.mjs';
 import { registerEnvelopeGraph, shiftEnvelopeLevels, shiftFrequencyEnvelope } from './envelope-graph.mjs';
 import {builtinProfiles,builtinNames,isBuiltinProfile,profileBundle,decodeProfileBundle} from './envelope-profiles.mjs';
 import { ScopeComparison } from './scope-comparison.mjs';
+import {PinScope} from './pin-scope.mjs';
 import { bindNumberSpinner, mountEnvelopeEditors, mountConsoleToolbar, bindConsoleDropdown, renderRepeatButton, setTransportIcon, followScrollTarget } from './ui-components.mjs';
 import { createPersistentStore } from './storage.mjs';
 const $=id=>document.getElementById(id);
@@ -23,6 +24,8 @@ let config,masterEnv,sourceEnvs=[],selectedMaster=false,pins=new Map(),selectedP
 const cells=new Map(),sourceButtons=[],inputButtons=[];
 const extraSelectedPins=new Set();
 let pinClipboard=null,pinDrag=null,pinDragSuppressed=false;
+let pinEnvelopeClipboard=null,pinContextKey=null,soloPinKey=null,pinScopeView=null,pinMonitorState=null;
+const glowingPinKeys=new Set();
 function pinSelectionKeys(){return selectedPin===null?[]:[selectedPin,...extraSelectedPins].filter(key=>cells.has(key));}
 function selectedPinSources(){return [...new Set(pinSelectionKeys().map(key=>sources[Number(key.split(':')[0])].osc))];}
 function setPinSelection(keys){
@@ -301,7 +304,7 @@ function renderFeedbackTrace(){
 function clickFeedbackTrace(){
  if(feedbackTraceState==='ready'){
   const url=URL.createObjectURL(new Blob([JSON.stringify(feedbackTraceReport)+'\n'],{type:'text/plain'}));
-  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v133.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v134.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
   feedbackTraceState='idle';feedbackTraceReport=null;
  }else if(feedbackTraceState==='recording'&&node){feedbackTraceState='waiting';node.port.postMessage({type:'feedback-trace-stop'});}
  else if(feedbackTraceState==='idle'&&node&&running&&!seqRunning&&!busy){feedbackTraceState='recording';feedbackTraceReport={version:APPLICATION_VERSION,engineRevision:APPLICATION_VERSION,patch:currentPreset('Current'),sampleRate:ctx?.sampleRate,dspFactor:activeDSPFactor};node.port.postMessage({type:'feedback-trace-start'});}
@@ -365,6 +368,7 @@ function renderMatrix(){
    const pin=document.createElement('button');pin.type='button';pin.innerHTML='<span class="socket"></span>';
    const key=pinKey(s,r);pin.setAttribute('data-pin-key',key);
    pin.addEventListener('click',e=>{if(pinDragSuppressed&&e?.detail!==0){pinDragSuppressed=false;return;}selectPin(s,r,!!(e?.ctrlKey||e?.metaKey));});
+   pin.addEventListener('contextmenu',e=>openPinContext(e,key));
    bindPinDrag(pin,key);cells.set(key,pin);td.append(pin);tr.append(td);
   });tbody.append(tr);
  });table.append(tbody);
@@ -641,7 +645,7 @@ function deleteProfiles(kind,keys){
  persistProfiles();refreshEnvelopeProfiles(kind);return true;
 }
 function exportProfiles(keys=null){
- downloadData(keys?'pin-synth-v133-selected-profiles.json':'pin-synth-v133-envelope-profiles.json',profileBundle(envelopeProfiles,keys?profileKind:null,keys));
+ downloadData(keys?'pin-synth-v134-selected-profiles.json':'pin-synth-v134-envelope-profiles.json',profileBundle(envelopeProfiles,keys?profileKind:null,keys));
 }
 async function importProfiles(raw){
  const incoming=decodeProfileBundle(raw),staged=clone(envelopeProfiles),conflicts=[];
@@ -861,6 +865,106 @@ function pastePinSettings(settings=pinClipboard,targets=pinSelectionKeys()){
  for(const key of keys){setRouteGain(key,settings.gain);if(Number(key.split(':')[1])===topology.output&&Number.isFinite(settings.pan))setPinPan(key,settings.pan);setPinEnvelope(key,clone(settings.ampEnv));}
  setPinSelection(keys);updatePins();updateFrequencyUI();sendPatch(false,transform);commitPatchChange(before);renderDrawerClipboard();return true;
 }
+function pinConnected(key){return liveInspection()?!!livePin(key):pins.has(key);}
+function pinContextTargets(key){const selected=pinSelectionKeys();return (selected.includes(key)?selected:[key]).filter(pinConnected);}
+function copyPinEnvelopes(key){
+ const settings=takePinSettings(key);if(!settings)return false;
+ const n=sources[Number(key.split(':')[0])].osc;
+ pinEnvelopeClipboard={label:settings.label,ampEnv:clone(settings.ampEnv),freqEnv:clone(liveInspection()?liveEnvelope('freq',n):sourceEnvs[n])};
+ return true;
+}
+function pastePinEnvelopes(keys){
+ const settings=pinEnvelopeClipboard;
+ keys=[...new Set(keys)].filter(pinConnected);if(!settings||!keys.length||seqPreviewPending||newRandomMode)return false;
+ if(!approve('Copy amplitude and source frequency envelopes from '+settings.label+' to '+keys.length+' connected pin'+(keys.length===1?'':'s')+'?\n\nThe source frequency envelope is shared by all its pins. Gain, pan and center frequency will not change.'))return false;
+ stopEnvelopeGestures();if(seqRunning&&seqSelected<0&&!ensureEditingStep())return false;
+ const before=beginPatchChange('Paste envelopes'),chosen=new Set(keys),oscillators=new Set(keys.map(k=>sources[Number(k.split(':')[0])].osc));
+ const transform=base=>{
+  const memory=new Map((base.envelopes??[]).map(e=>[e.key,e.ampEnv]));
+  const next=base.pins.map(p=>{const key=pinKey(p.source,p.row);if(!chosen.has(key))return p;const ampEnv=normalizeEnvelope(settings.ampEnv,'amp',outputDelayForbidden(key));memory.set(key,ampEnv);return {...p,ampEnv};});
+  return {...base,pins:next,envelopes:[...memory].map(([key,ampEnv])=>({key,ampEnv})),sourceEnvs:base.sourceEnvs.map((e,n)=>oscillators.has(n)?normalizeEnvelope(settings.freqEnv,'freq'):e)};
+ };
+ for(const key of keys)if(pins.has(key))setPinEnvelope(key,settings.ampEnv);
+ for(const n of oscillators)sourceEnvs[n]=normalizeEnvelope(settings.freqEnv,'freq');
+ setPinSelection(keys);updatePins();updateFrequencyUI();sendPatch(false,transform);commitPatchChange(before);return true;
+}
+function closePinContext(){const menu=$('pin-context-menu');if(menu)menu.hidden=true;pinContextKey=null;}
+function openPinContext(e,key){
+ if(seqPreviewPending||newRandomMode||!pinConnected(key))return;
+ e.preventDefault();closePinContext();pinContextKey=key;
+ const menu=$('pin-context-menu'),targets=pinContextTargets(key);
+ $('pin-context-label').textContent=pinRouteLabel(key);
+ $('pin-menu-delete').textContent=targets.length>1?'Delete '+targets.length+' pins':'Delete';
+ $('pin-menu-paste-env').disabled=!pinEnvelopeClipboard;
+ $('pin-menu-solo').textContent=soloPinKey===key?'Show solo scope':'Solo';
+ menu.hidden=false;
+ const rect=menu.getBoundingClientRect(),pin=cells.get(key)?.getBoundingClientRect();
+ const x=e.clientX||pin?.left||0,y=e.clientY||pin?.bottom||0;
+ menu.style.setProperty('--pin-menu-x',Math.max(4,Math.min(x,window.innerWidth-rect.width-4))+'px');
+ menu.style.setProperty('--pin-menu-y',Math.max(4,Math.min(y,window.innerHeight-rect.height-4))+'px');
+}
+function clearPinMeter(){
+ for(const key of glowingPinKeys)cells.get(key)?.removeAttribute('data-pin-level');glowingPinKeys.clear();
+}
+function acceptPinMeter(levels){
+ if(activePalette!=='matrix-palette'||!running)return;
+ const shown=new Set();
+ for(const {key,peak} of levels){
+  const el=cells.get(key);if(!el||!pins.has(key))continue;
+  const level=String(Math.min(10,Math.max(0,Math.round(peak*10))));shown.add(key);
+  if(el.getAttribute('data-pin-level')!==level)el.setAttribute('data-pin-level',level);
+ }
+ for(const key of glowingPinKeys)if(!shown.has(key))cells.get(key)?.removeAttribute('data-pin-level');
+ glowingPinKeys.clear();for(const key of shown)glowingPinKeys.add(key);
+}
+function syncPinInspection(){
+ if(!pinScopeView)return;
+ const key=running?soloPinKey:null,meter=!!node&&running&&activePalette==='matrix-palette',scope=!!key&&$('pin-scope-dialog').open;
+ const old=pinMonitorState;
+ if(node){
+  if(old?.node!==node||old.key!==key){const [source,row]=key?key.split(':').map(Number):[null,null];send('pin-solo',{source,row});}
+  if(old?.node!==node||old.meter!==meter)send('pin-meter-active',{enabled:meter});
+  if(old?.node!==node||old.scope!==scope)send('pin-scope-active',{enabled:scope});
+ }
+ if(!meter&&old?.meter)clearPinMeter();
+ pinMonitorState={node,key,meter,scope};
+}
+function renderPinSolo(){
+ if(!pinScopeView)return;
+ const active=!!soloPinKey;
+ for(const id of ['pin-solo-reopen','pin-solo-stop','global-end-pin-solo'])$(id).hidden=!active;
+ for(const [key,el] of cells)el.classList.toggle('pin-solo',key===soloPinKey);
+ if(active){
+  const source=sources[Number(soloPinKey.split(':')[0])];
+  $('pin-solo-reopen').title=pinRouteLabel(soloPinKey)+' · reopen scope';
+  $('pin-scope-route').textContent=pinRouteLabel(soloPinKey)+(source?.audio?' · output monitor':' · scope only');
+ }
+ syncPinInspection();
+}
+function openSoloScope(key=soloPinKey){
+ if(!key||!pinConnected(key))return;
+ if(key!==soloPinKey){soloPinKey=key;pinScopeView.reset();}
+ const dialog=$('pin-scope-dialog');if(!dialog.open){pinScopeView.reset();dialog.show();}
+ renderPinSolo();
+}
+function endPinSolo(){
+ if(!soloPinKey)return;
+ soloPinKey=null;$('pin-scope-dialog').close();pinScopeView.reset();renderPinSolo();
+}
+function setupPinTools(){
+ const dialog=$('pin-scope-dialog');
+ pinScopeView=new PinScope($('pin-scope-canvas'),$('pin-scope-trigger'),$('pin-scope-status'));
+ $('pin-scope-close').addEventListener('click',()=>dialog.close());
+ dialog.addEventListener('close',()=>syncPinInspection());
+ for(const id of ['pin-scope-end','pin-solo-stop','global-end-pin-solo'])$(id).addEventListener('click',endPinSolo);
+ $('pin-solo-reopen').addEventListener('click',()=>openSoloScope());
+ $('pin-menu-solo').addEventListener('click',()=>{const key=pinContextKey;closePinContext();openSoloScope(key);});
+ $('pin-menu-delete').addEventListener('click',()=>{const key=pinContextKey,targets=pinContextTargets(key);closePinContext();if(targets.length){setPinSelection(targets);removeSelectedPin();}});
+ $('pin-menu-copy-env').addEventListener('click',()=>{const key=pinContextKey;closePinContext();if(key)copyPinEnvelopes(key);});
+ $('pin-menu-paste-env').addEventListener('click',()=>{const keys=pinContextTargets(pinContextKey);closePinContext();pastePinEnvelopes(keys);});
+ document.addEventListener('pointerdown',e=>{if(pinContextKey&&!$('pin-context-menu').contains(e.target))closePinContext();});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&pinContextKey){closePinContext();e.preventDefault();e.stopImmediatePropagation();}},true);
+}
 function clearPinDrag(){
  if(!pinDrag)return;
  cells.get(pinDrag.key)?.classList.remove('pin-drag-source');
@@ -903,12 +1007,14 @@ function renderPinLabels(){
  for(const [key,el] of cells){
   const has=pins.has(key),selected=key===selectedPin||selectedPin!==null&&extraSelectedPins.has(key),[s,r]=key.split(':').map(Number);
   el.classList.toggle('connected',has);el.classList.toggle('selected',selected);
+  if(pinScopeView){el.classList.toggle('pin-solo',key===soloPinKey);if(!has)el.removeAttribute('data-pin-level');}
   el.setAttribute('aria-pressed',String(selected));
   const label=sources[s].name+' '+sources[s].wave+' to '+dests[r]+(newRandomMode&&selected?', selected New Random template':has?', '+pct(pins.get(key))+(selected?(extraSelectedPins.size?', selected':', selected, tap to remove'):''):', empty'+(selected?', selected for paste':''));
   el.setAttribute('aria-label',label);if(!hoverQuiet)el.title=label;else el.removeAttribute('title');
  }
 }
 function updatePins(){
+ if(soloPinKey&&!pinConnected(soloPinKey))endPinSolo();
  renderPinLabels();
  $('master-select').setAttribute('aria-pressed',String(selectedMaster));
  const count=pins.size;$('pin-count').textContent=count+' connection'+(count===1?'':'s');
@@ -1618,7 +1724,7 @@ function settingsBundle(){
 }
 function setupInstrumentSettings(){
  const dialog=$('instrument-settings');
- $('export-settings').addEventListener('click',()=>downloadData('pin-synth-v133-user-prefs.json',settingsBundle()));
+ $('export-settings').addEventListener('click',()=>downloadData('pin-synth-v134-user-prefs.json',settingsBundle()));
  const counts=[['default-oscillators','audioCount',config.defaultOscillators],['default-lfos','lfoCount',config.defaultLfos]].map(([id,key,range])=>{
   const el=$(id),getValue=()=>Number(el.value);
   const setValue=v=>{el.value=String(v);binding.refresh();};
@@ -2112,11 +2218,11 @@ function setupPopups(){
   ['saved-patch-pane',closeSavedPatchList,()=>[$('saved-patches')]],
   ['sequence-more',closeSequenceMenu,()=>[$('sequence-more-toggle'),$('import-conflict-dialog')]],
   ['step-pane',closeStepPane,()=>seqPickers],
-  ...['instrument-settings','shortcut-dialog','envelope-profile-dialog','duplicate-dialog','import-conflict-dialog'].map(id=>[id,() => $(id).close?.('cancel'),()=>[],['duplicate-dialog','import-conflict-dialog'].includes(id),true])
+  ...['instrument-settings','shortcut-dialog','envelope-profile-dialog','duplicate-dialog','import-conflict-dialog','pin-scope-dialog'].map(id=>[id,() => $(id).close?.('cancel'),()=>[],['duplicate-dialog','import-conflict-dialog'].includes(id),true])
  ];
  for(const [id,close,triggers,modal,dialog] of options){
   const resize=['step-pane','saved-patch-pane','sequence-more','envelope-profile-dialog'].includes(id);
-  bindPopupPanel($(id),{close,triggers,modal,dialog,dismissOutside:modal||!['step-pane','saved-patch-pane','sequence-more','instrument-settings','shortcut-dialog','envelope-profile-dialog'].includes(id),resizable:resize,minHeight:id==='step-pane'?360:210});
+  bindPopupPanel($(id),{close,triggers,modal,dialog,dismissOutside:modal||!['step-pane','saved-patch-pane','sequence-more','instrument-settings','shortcut-dialog','envelope-profile-dialog','pin-scope-dialog'].includes(id),resizable:resize,minHeight:id==='step-pane'?360:210});
  }
 }
 function setupStepPane(){
@@ -2611,7 +2717,7 @@ function switchPalette(id){
  if(returningNamed&&!finishNamedStepEdit())return false;
  if(activePalette!==id){
   stopEnvelopeGestures();stopSequenceNumberControls();finishSequenceChange();
-  setAddMenu(false);sequenceSaveDropdown?.close();
+  setAddMenu(false);sequenceSaveDropdown?.close();if(pinScopeView)closePinContext();
   clearPinDrag();cancelPointerDrag();stopDragScroll();stepDrag=null;clearStepPreview();
   // The screen's modeless dialogs stay mounted, including their open state,
   // query, selection, scroll position and drag/resize geometry. Only the
@@ -2627,6 +2733,7 @@ function switchPalette(id){
  try{localStorage.setItem(activePaletteKey,id);}catch{}
  if(id==='matrix-palette'){syncMatrixControls();renderEnvelopeUI();}
  if(id==='output-palette')renderAudioDiagnostics();
+ syncPinInspection();
  renderSequenceView();
  if(id==='sequencer-panel'){if(seqExplicitEdit&&stepPaneIndex===seqSelected&&stepPaneIndex>=0)renderStepPane();if(returningNamed){seqExplicitEdit=false;showMatrixContext();}syncSequenceRowSize();scheduleSequenceFollow(true);}
  return true;
@@ -2663,7 +2770,7 @@ function setupSequenceView(){
   try{localStorage.setItem(sequenceViewKey,seqFollow?'follow':'manual')}catch{}
   renderSequenceView();
  });
- setupGlobalMenu();setupStepKeyboard();setupPaletteScreens();setupPopups();
+ setupGlobalMenu();setupStepKeyboard();setupPaletteScreens();setupPopups();setupPinTools();
  $('sequence-more-toggle').addEventListener('click',()=>{if(seqMore){closeSequenceMenu();return;}closeStepPane();seqMore=true;renderSequenceMenu();});
  document.addEventListener?.('keydown',e=>{
   if(e.key==='Escape'&&activePalette==='sequencer-panel'&&seqMore&&!$('import-conflict-dialog').open){closeSequenceMenu();$('sequence-more-toggle').focus?.();}
@@ -3755,6 +3862,7 @@ function renderNoteStatus(){
  $('sequence-status').textContent=('Step '+(index+1))+' · '+(seqLastNote.muted?'':pitchText(pitch+masterPitch)+' · ')+name+(seqLastNote.requested&&sequence.steps[index]?.patch!==seqLastNote.requested?' · edit queued':'');
 }
 function transport(){
+ syncPinInspection();
  const quiet=running||tailing||busy||seqRunning||!!audioTest;
  if(hoverQuiet!==quiet){
   hoverQuiet=quiet;$('instrument').classList.toggle('audio-active',quiet);
@@ -4027,7 +4135,7 @@ async function startAudioTest(kind){
    gain.gain.setValueAtTime(.055,t+7.96);gain.gain.linearRampToValueAtTime(0,t+8);
    osc.connect(gain);gain.connect(audio.destination);osc.start(t);osc.stop(t+8.01);
   }else{
-   await audio.audioWorklet.addModule(new URL('./engine-v133.mjs',import.meta.url));
+   await audio.audioWorklet.addModule(new URL('./engine-v134.mjs',import.meta.url));
    if(audioTest!==test)return;
    const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:1,level:1,release:null,endLevel:1,enabled:false};
    const patch={name:'Audio diagnostic',topology:topologyStamp(t),frequency:[440,440,1,1],pins:[{source:0,row:t.output,gain:.5,pan:-1,ampEnv:env},{source:3,row:t.output,gain:.5,pan:1,ampEnv:env}],sourceEnvs:Array(4).fill(env),masterEnv:env,volume:.12,wet:0,decay:.1};
@@ -4051,7 +4159,7 @@ async function startPlayback(mode='matrix',stepVolume=1){
   await resumeAudio(audio);
   if(audio.state!=='running')throw Error('Audio device is not running. Tap Start again.');
   if(!node){
-   await ctx.audioWorklet.addModule(new URL('./engine-v133.mjs',import.meta.url));
+   await ctx.audioWorklet.addModule(new URL('./engine-v134.mjs',import.meta.url));
    activeDSPFactor=dspFactor();
    $('audio-rate').textContent=audio.sampleRate.toLocaleString()+' Hz · DSP '+(audio.sampleRate*activeDSPFactor).toLocaleString()+' Hz';
    const capture=beginDiagnostic(audio,mode);
@@ -4060,6 +4168,9 @@ async function startPlayback(mode='matrix',stepVolume=1){
    node.onprocessorerror=e=>{if(node===worklet)failSequenceAudio(e?.message??'AudioWorklet processor error','processor-error');};
    node.port.onmessage=({data:m})=>{
     if(m.type==='scope-frequencies'){if(node===worklet)outputScope?.setFrequencies(m.frequencies,m.triggerChannel);return;}
+    if(m.type==='pin-scope'){if(node===worklet&&m.key===soloPinKey&&$('pin-scope-dialog').open)pinScopeView?.accept(m.samples,m.rate,m.frequency);return;}
+    if(m.type==='pin-meter'){if(node===worklet)acceptPinMeter(m.levels);return;}
+    if(m.type==='pin-solo-ended'){if(node===worklet&&soloPinKey){endPinSolo();error('Solo pin is not in the sounding patch.');}return;}
     if(m.type==='startup-ready'){capture?.event({type:m.type,atMs:performance.now(),...m});startupReadyResolve?.(m);return;}
     if(capture&&m.type==='sequence-note')capture.lastRenderedSequenceNote={name:m.voice?.startsWith('saved:')?m.voice.slice(6):m.patch?.name??'Current',voice:m.voice??null,muted:!!m.muted,step:m.index,contextFrame:m.contextFrame,patchId:m.patchId};
     if(acceptDiagnostic(capture,m))return;if(capture&&['source-stopped','tailEnded','render-gap','sequence-note','sequence-complete','sequence-transport','matrix-signal'].includes(m.type))capture.event({type:'worklet-event',atMs:performance.now(),contextSeconds:audio.currentTime,message:m});if(node!==worklet)return;if(m.type==='source-stopped'){if(m.id===sourceId&&tailing){audioGapSummary='Stop acknowledged · wet '+Math.round(m.wet*100)+'% · reverb '+(m.reverbActive?'active':'empty')+' ('+m.reverbFrames.toLocaleString()+' tank samples)';logSync('matrix-stop-ack',m);renderAudioDiagnostics();}return;}if(m.type==='feedback-trace'){receiveFeedbackTrace(m);return;}if(m.type==='matrix-signal'){acceptMatrixSignal(m);return;}if(m.type==='sequence-paused'){if(seqRunning&&m.id===seqId)logSync('paused-confirmed',m);return;}if(m.type==='render-gap'||m.type==='sequence-skipped'){if(seqRunning&&m.id===seqId)logSync(m.type,m);return;}if(m.type==='sequence-transport'){acceptTransport(m);return;}if(m.type==='sequence-complete'){if(seqRunning&&m.id===seqId){logSync('sequence-complete',m);stopAll();}return;}if(m.type==='sequence-note'){queueSequenceNote(m);return;}if(m.type==='sequence-frequency-state'){sequenceFrequencyState(m);return;}if(m.type==='tailEnded'&&!busy)finishTail(worklet,m.id,'rendered');};
@@ -4100,7 +4211,7 @@ async function startPlayback(mode='matrix',stepVolume=1){
 }
 async function boot(){
  try{
-  const response=await fetch(new URL('./config-v133.ini',import.meta.url));if(!response.ok)throw Error('Cannot load configuration');const ini=await response.text();
+  const response=await fetch(new URL('./config-v134.ini',import.meta.url));if(!response.ok)throw Error('Cannot load configuration');const ini=await response.text();
   config=parseIni(ini);readStartingTopology();readDSPPreference();readPerformancePreferences();
   readDiagnosticPreference();renderAudioDiagnostics();
   $('diagnostic-download').addEventListener('click',downloadDiagnostic);
