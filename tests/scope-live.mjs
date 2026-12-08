@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {CurrentScope,scopeWindow,scopeAmplitudeRange} from '../v152/output-scope.mjs';
-import {VanillaScope,vanillaWindow,vanillaRange} from '../v152/vanilla-scope.mjs';
-import {MathiasScope,mathiasWindow,mathiasRange} from '../v152/vendor/oscilloscope.mjs';
-import {ScopeComparison} from '../v152/scope-comparison.mjs';
+import {CurrentScope,scopeWindow,scopeAmplitudeRange} from '../v153/output-scope.mjs';
+import {VanillaScope,vanillaWindow,vanillaRange} from '../v153/vanilla-scope.mjs';
+import {MathiasScope,mathiasWindow,mathiasRange} from '../v153/vendor/oscilloscope.mjs';
+import {ScopeComparison,scopeTraceColors} from '../v153/scope-comparison.mjs';
 const {createCanvas}=createRequire(import.meta.url)('@napi-rs/canvas');
 class Node{connect(){}disconnect(){}}
 let signals=[],channel=0;
@@ -32,11 +32,31 @@ for(const [C,find,range] of [[CurrentScope,scopeWindow,scopeAmplitudeRange],[Van
   const dx=959/(w.span??(w.count-1));
   for(const [x,y] of pts){const i=Math.round(x/dx+(w.offset??0));assert.ok(i>=0&&i<w.count);assert.ok(Math.abs(x-(i-(w.offset??0))*dx)<1e-7);assert.ok(Math.abs(y-(150-raw[w.from+i]*148/r))<1e-7);}
   const reference=pts.slice();assert.equal(ctx.lineWidth,1.5);
-  for(const multiplier of [.5,.75,1,1.25,1.5,2,2.5]){
+  for(const multiplier of [.5,.75,1,1.25,1.5,2,2.5,3,3.5,4,4.5,5]){
    pts.length=0;scope.drawTrace(ctx,raw,w,r,multiplier);
-   assert.equal(ctx.lineWidth,1.5*multiplier);assert.deepEqual(pts,reference);checks++;
+   assert.equal(ctx.lineWidth,1.5*multiplier);
+   if(multiplier<=2.5)assert.deepEqual(pts,reference);
+   else {
+    // Only stroke padding may alter the vertical affine scale; every
+    // x position and sample value must match the baseline.
+    assert.equal(pts.length,reference.length);
+    const gain=(150-Math.max(2,ctx.lineWidth/2))/r;
+    for(let j=0;j<pts.length;j++){
+     const [x,y]=pts[j],i=Math.round(x/dx+(w.offset??0));
+     assert.equal(x,reference[j][0]);
+     assert.ok(Math.abs(y-(150-raw[w.from+i]*gain))<1e-7);
+     assert.ok(y>=ctx.lineWidth/2-1e-7&&y<=300-ctx.lineWidth/2+1e-7);
+    }
+   }checks++;
   }
   checks++;
+ }
+ // Full-scale endpoints at maximum width: the entire vertical stroke fits
+ // in the canvas and the original range and time coordinates are unchanged.
+ {
+  const pts=[],ctx={canvas:{width:960,height:300},beginPath(){},moveTo(x,y){pts.push([x,y]);},lineTo(x,y){pts.push([x,y]);},stroke(){}},raw=Float32Array.of(1,0,-1);
+  scope.drawTrace(ctx,raw,{from:0,count:3},1,5);
+  assert.equal(ctx.lineWidth,7.5);assert.deepEqual(pts,[[0,3.75],[479.5,150],[959,296.25]]);checks++;
  }
  // Exact silence and a real DC signal must replace a previous sound,
  // even when older data in the current analyser history still has edges.
@@ -54,16 +74,31 @@ for(const [C,find,range] of [[CurrentScope,scopeWindow,scopeAmplitudeRange],[Van
   signals=[tone,dc];render(mode);assert.deepEqual(pixels(g),target, C.name+' '+mode+' must completely replace old pixels');
   checks++;
  }
- // Real native raster confirms each multiplier changes visible width only,
+ // Real native raster confirms the stroke-width and required padding changes,
  // with identical signal result and completed images across presentation methods.
  signals=[tone,dc];const baseline=render('direct'),defaultPixels=pixels(g);
- for(const multiplier of [.5,.75,1,1.25,1.5,2,2.5]){
+ for(const multiplier of [.5,.75,1,1.25,1.5,2,2.5,3,3.5,4,4.5,5]){
   const options={...settings,lineWidthMultiplier:multiplier};
   assert.deepEqual(render('direct',options),baseline);
   const ref=pixels(g);
   if(multiplier===1)assert.deepEqual(ref,defaultPixels);else assert.notDeepEqual(ref,defaultPixels);
   for(const method of ['buffer','clear','opaque']){
    assert.deepEqual(render(method,options),baseline);assert.deepEqual(pixels(g),ref);checks++;
+  }
+ }
+ // Brightness alters actual raster values without changing signal data or
+ // the completed image between presentation methods, including the overlay.
+ signals=[tone,dc];const colorBaseline=render('direct'),normal=pixels(g);
+ let previous=-1;
+ for(const value of [0,50,100,150,200]){
+  const options={...settings,colors:scopeTraceColors(value)};
+  assert.deepEqual(render('direct',options),colorBaseline);
+  const reference=pixels(g),total=reference.reduce((sum,v,i)=>sum+(i%4===3?0:v),0);
+  assert.ok(total>previous);previous=total;
+  if(value===100)assert.deepEqual(reference,normal);
+  for(const method of ['buffer','clear','opaque','overlay']){
+   assert.deepEqual(render(method,options),colorBaseline);
+   assert.deepEqual(pixels(g),reference);checks++;
   }
  }
  present.releaseBackBuffer();scope.dispose();assert.equal(scope.buffers.length,0);

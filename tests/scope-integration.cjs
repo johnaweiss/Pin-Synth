@@ -51,6 +51,27 @@ const server=createServer(async(req,res)=>{
   const dims=()=>page.locator('#scope-canvas').evaluate(c=>({w:c.width,h:c.height,cw:c.clientWidth,ch:c.clientHeight,dpr:devicePixelRatio}));
   const native=await dims(),rate=await page.evaluate(()=>scopeTestNode.context.sampleRate);
   const denseSamples=Math.min(Math.round(rate*.5),32768-Math.min(8192,Math.max(1,Math.round(rate*.03)))),shortMs=Number((Math.round(rate*.005)*1000/rate).toPrecision(3));
+  // Real browser must present the separate overlay without altering the canvas or page position.
+  await page.locator('#scope-refresh-rate').selectOption('12');
+  await page.locator('#scope-presentation').selectOption('overlay');
+  await page.locator('#scope-black-duration').evaluate(el=>{el.value='50';el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));});
+  await page.waitForFunction(()=>document.querySelector('#scope-black-overlay').getAnimations().length===1);
+  const overlay=page.locator('#scope-black-overlay');
+  const overlayTest=await overlay.evaluate(async el=>{
+   const a=el.getAnimations()[0],period=a.effect.getTiming().duration;
+   const rect=el.getBoundingClientRect(),canvas=document.querySelector('#scope-canvas').getBoundingClientRect();
+   const phases=[];const start=performance.now();
+   while(performance.now()-start<750){await new Promise(requestAnimationFrame);phases.push(Number(getComputedStyle(el).opacity));}
+   return {period,phases,same:el.getAnimations()[0]===a,rect:[rect.x,rect.y,rect.width,rect.height],canvas:[canvas.x,canvas.y,canvas.width,canvas.height]};
+  });
+  assert.ok(Math.abs(overlayTest.period-1000/12)<1e-6);assert.ok(overlayTest.same);assert.deepEqual(overlayTest.rect,overlayTest.canvas);
+  assert.ok(overlayTest.phases.every(x=>x===0||x===1));assert.ok(overlayTest.phases.includes(0)&&overlayTest.phases.includes(1));
+  await page.locator('#scope-black-duration').evaluate(el=>{el.value='100';el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));});
+  await page.waitForFunction(()=>{const el=document.querySelector('#scope-black-overlay');return getComputedStyle(el).opacity==='1'&&el.getAnimations().length===0;});
+  await page.locator('#scope-presentation').selectOption('direct');
+  await page.waitForFunction(()=>document.querySelector('#scope-black-overlay').hidden);
+  await page.locator('#scope-refresh-rate').selectOption('240');
+  await page.waitForFunction(()=>document.querySelector('#scope-status').textContent.includes('/ 240 target'));
   await page.locator('#scope-refresh-rate').selectOption('3');
   await page.locator('#scope-window').selectOption('500');
   await page.locator('#scope-edge').selectOption('rising');
@@ -70,11 +91,15 @@ const server=createServer(async(req,res)=>{
    for(const entry of positions.samples)assert.deepEqual(entry,positions.before,mode+' switching must not shift canvas or diagnostic footer');
    await page.waitForFunction(()=>{const c=document.querySelector('#scope-canvas');return c.width===960&&c.height===300&&document.querySelector('#scope-status').textContent.includes('960×300 px')});
    assert.equal(await page.locator('#scope-resolution').count(),0);
-   for(const width of ['0.5','1','2.5']){
+   for(const width of ['0.5','1','2.5','5']){
     await page.locator('#scope-line-width').selectOption(width);
     await page.waitForFunction(width=>document.querySelector('#scope-canvas').getContext('2d').lineWidth===1.5*Number(width),width);
    }
    await page.locator('#scope-line-width').selectOption('1');
+   for(const [value,color] of [['200','#cfe1ff'],['100','#76a8ff']]){
+    await page.locator('#scope-trace-brightness').evaluate((el,v)=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));},value);
+    await page.waitForFunction(({value,color})=>document.querySelector('#scope-trace-brightness-value').textContent===value+'%'&&document.querySelector('#scope-canvas').getContext('2d').strokeStyle===color,{value,color});
+   }
    const actual=await dims();assert.equal(actual.cw,native.cw);assert.equal(actual.ch,native.ch);
    await page.waitForFunction(()=>{const n=scopeTraceVertices.at(-1);return n>=2&&n<=960;});
    assert.ok((await page.evaluate(()=>scopeTraceVertices.at(-1)))<=960);console.log('  fixed 960x300 path count verified');
@@ -92,7 +117,28 @@ const server=createServer(async(req,res)=>{
    await page.locator('#scope-freeze').click();
    await page.waitForFunction(()=>document.querySelector('#scope-status').textContent==='Frozen');
    await page.locator('#scope-freeze').click();
-   await page.locator('#scope-refresh-rate').selectOption('3');
+   // Real browser must present the separate overlay without altering the canvas or page position.
+  await page.locator('#scope-refresh-rate').selectOption('12');
+  await page.locator('#scope-presentation').selectOption('overlay');
+  await page.locator('#scope-black-duration').evaluate(el=>{el.value='50';el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));});
+  await page.waitForFunction(()=>document.querySelector('#scope-black-overlay').getAnimations().length===1);
+  const overlay=page.locator('#scope-black-overlay');
+  const overlayTest=await overlay.evaluate(async el=>{
+   const a=el.getAnimations()[0],period=a.effect.getTiming().duration;
+   const rect=el.getBoundingClientRect(),canvas=document.querySelector('#scope-canvas').getBoundingClientRect();
+   const phases=[];const start=performance.now();
+   while(performance.now()-start<750){await new Promise(requestAnimationFrame);phases.push(Number(getComputedStyle(el).opacity));}
+   return {period,phases,same:el.getAnimations()[0]===a,rect:[rect.x,rect.y,rect.width,rect.height],canvas:[canvas.x,canvas.y,canvas.width,canvas.height]};
+  });
+  assert.ok(Math.abs(overlayTest.period-1000/12)<1e-6);assert.ok(overlayTest.same);assert.deepEqual(overlayTest.rect,overlayTest.canvas);
+  assert.ok(overlayTest.phases.every(x=>x===0||x===1));assert.ok(overlayTest.phases.includes(0)&&overlayTest.phases.includes(1));
+  await page.locator('#scope-black-duration').evaluate(el=>{el.value='100';el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));});
+  await page.waitForFunction(()=>{const el=document.querySelector('#scope-black-overlay');return getComputedStyle(el).opacity==='1'&&el.getAnimations().length===0;});
+  await page.locator('#scope-presentation').selectOption('direct');
+  await page.waitForFunction(()=>document.querySelector('#scope-black-overlay').hidden);
+  await page.locator('#scope-refresh-rate').selectOption('240');
+  await page.waitForFunction(()=>document.querySelector('#scope-status').textContent.includes('/ 240 target'));
+  await page.locator('#scope-refresh-rate').selectOption('3');
    await page.locator('#scope-window').selectOption('500');
    await page.locator('#scope-edge').selectOption('rising');
    await page.locator('#scope-independent').check();

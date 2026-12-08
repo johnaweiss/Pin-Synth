@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {ScopeComparison} from '../v152/scope-comparison.mjs';
-import {autoScopeMilliseconds,CurrentScope} from '../v152/output-scope.mjs';
-import {VanillaScope} from '../v152/vanilla-scope.mjs';
-import {MathiasScope} from '../v152/vendor/oscilloscope.mjs';
+import {ScopeComparison,ScopeBlackOverlay,scopeRefreshRates} from '../v153/scope-comparison.mjs';
+import {autoScopeMilliseconds,CurrentScope} from '../v153/output-scope.mjs';
+import {VanillaScope} from '../v153/vanilla-scope.mjs';
+import {MathiasScope} from '../v153/vendor/oscilloscope.mjs';
 const {createCanvas}=createRequire(import.meta.url)('@napi-rs/canvas');
 class Node{connect(){}disconnect(){}}
 let channel=0;
@@ -27,7 +27,7 @@ for(const Mode of [CurrentScope,VanillaScope,MathiasScope]){
  c.blackVisible=false;assert.deepEqual(c.renderFrame(settings),r);assert.deepEqual(image(g),reference);
  c.blackDuration.value='100';c.paintBlack(20);assert.deepEqual(c.renderFrame(settings),r);assert.deepEqual(c.renderFrame(settings),r);black(g);assert.deepEqual(image(c.backContext),reference);
  c.blackDuration.value='0';c.blackVisible=false;c.releaseBackBuffer();assert.deepEqual(c.renderFrame(settings),r);assert.deepEqual(image(g),reference);
- for(const multiplier of [.5,.75,1,1.25,1.5,2,2.5]){
+ for(const multiplier of [.5,.75,1,1.25,1.5,2,2.5,3,3.5,4,4.5,5]){
   const options={...settings,lineWidthMultiplier:multiplier};
   c.presentation='direct';const expected=c.renderFrame(options),trace=image(g);
   assert.equal(g.lineWidth,1.5*multiplier);
@@ -36,18 +36,38 @@ for(const Mode of [CurrentScope,VanillaScope,MathiasScope]){
   c.blackDuration.value='100';c.paintBlack(40);
   assert.deepEqual(c.renderFrame(options),expected);black(g);assert.deepEqual(image(c.backContext),trace);
   c.blackDuration.value='0';c.blackVisible=false;c.releaseBackBuffer();
+  c.presentation='overlay';assert.deepEqual(c.renderFrame(options),expected);assert.deepEqual(image(g),trace);
  }
  c.implementation.dispose();
  console.log('PASS',Mode.name,'true opaque blank, identical next waveform; full black renders matching waveform offscreen at every trace width');
 }
+function fakeOverlay(){
+ const calls=[],element={hidden:true,style:{},animate(keyframes,options){
+  const a={keyframes,options,startTime:null,canceled:false,cancel(){this.canceled=true;}};
+  calls.push(a);return a;
+ }};
+ return {element,calls,controller:new ScopeBlackOverlay(element)};
+}
+{
+ const {element,calls,controller}=fakeOverlay();
+ assert.ok(controller.show(100,40,500));assert.equal(calls.length,1);
+ const a=calls[0];assert.equal(a.startTime,500);assert.equal(a.options.duration,100);assert.equal(a.options.iterations,Infinity);
+ assert.deepEqual(a.keyframes,[{opacity:0,offset:0,easing:'steps(1,end)'},{opacity:1,offset:.6},{opacity:1,offset:1}]);
+ assert.ok(controller.show(100,40,500));assert.equal(calls.length,1,'unchanged plan never restarts');
+ assert.ok(controller.show(100,60,500));assert.ok(a.canceled);assert.equal(calls[1].startTime,500);
+ assert.ok(controller.show(100,100,500));assert.ok(calls[1].canceled);assert.equal(element.style.opacity,'1');assert.equal(element.hidden,false);
+ controller.hide();assert.equal(element.hidden,true);assert.equal(element.style.opacity,'0');
+ const unavailable=new ScopeBlackOverlay({hidden:true,style:{}});assert.equal(unavailable.show(100,40,0),false);
+ console.log('PASS native animation specification: fixed period, binary opacity, anchored phase, no needless restarting, full black and cancellation');
+}
 function run(rate,hz,percent,presentation,{gap=false,jitter=false}={}){
- const drawn=[],blanks=[],events=[];
- const c=harness({presentation,refreshRate:rate,implementation:{},blackDuration:{value:String(percent)},drawWaveform(t){drawn.push(t);this.lastResult={};events.push(['wave',t]);if(this.fullBlack()&&!this.blackVisible)this.paintBlack(t);},paintBlack(t){this.blackVisible=true;this.blackStarted=t;blanks.push(t);events.push(['black',t]);}});
+ const drawn=[],blanks=[],events=[],fake=fakeOverlay();
+ const c=harness({overlay:fake.controller,presentation,refreshRate:rate,implementation:{},blackDuration:{value:String(percent)},drawWaveform(t){drawn.push(t);this.lastResult={};events.push(['wave',t]);if(this.fullBlack()&&!this.blackVisible)this.paintBlack(t);},paintBlack(t){this.blackVisible=true;this.blackStarted=t;blanks.push(t);events.push(['black',t]);}});
  for(let i=0;i<=hz*10;i++){
   if(gap&&i>hz*3&&i<hz*3+hz*.3)continue;
   c.tick(i*1000/hz+(jitter&&i>0?Math.sin(i*1.71)*.6:0));
  }
- return {drawn,blanks,events,c};
+ return {drawn,blanks,events,c,fake};
 }
 let comparisons=0;
 for(const rate of [3,11,24])for(const hz of [30,60,75,90,120,144])for(const percent of [0,25,50,99,100])for(const scenario of [{},{gap:true},{jitter:true}]){
@@ -70,5 +90,28 @@ for(const rate of [3,11,24]){
  c.windowSelect.value='50';c.updateSettingsControls();assert.equal(c.cyclesSelect.disabled,true);assert.equal(c.windowMs(),50);
  c.presentation='direct';c.updateSettingsControls();assert.equal(c.blackDuration.disabled,true);
 }
+let overlayComparisons=0;
+for(const rate of scopeRefreshRates)for(const hz of [30,60,120,144,240])for(const percent of [0,50,100])for(const scenario of [{},{gap:true},{jitter:true}]){
+ const direct=run(rate,hz,percent,'direct',scenario),o=run(rate,hz,percent,'overlay',scenario);
+ assert.deepEqual(o.drawn,direct.drawn,'overlay must never change actual waveform deadlines');
+ assert.equal(o.c.skippedDraws,direct.c.skippedDraws);assert.equal(o.blanks.length,0,'overlay never erases the canvas');assert.ok(o.fake.controller.active);
+ const period=1000/rate,black=o.c.blackMilliseconds();
+ if(black>=period){
+  assert.equal(o.fake.element.style.opacity,'1');assert.equal(o.fake.calls.length,0,'no visible time: continuous overlay');
+ }else{
+  assert.equal(o.fake.calls.length,1,'jitter must not restart the independent animation');
+  const a=o.fake.calls[0];assert.equal(a.startTime,0);assert.equal(a.options.duration,period);
+  assert.ok(Math.abs(a.keyframes[1].offset*period-(period-black))<1e-9);
+ }
+ overlayComparisons++;
+}
+console.log('PASS',overlayComparisons,'overlay/Direct cadence comparisons at all selectable rates, 30–240 Hz callbacks, jitter and stalls');
+let highBlackComparisons=0;
+for(const rate of scopeRefreshRates.filter(x=>x>24))for(const hz of [30,60,144,240])for(const percent of [0,50,100]){
+ const direct=run(rate,hz,percent,'direct'),b=run(rate,hz,percent,'black');
+ assert.deepEqual(b.drawn,direct.drawn);assert.equal(b.c.skippedDraws,direct.c.skippedDraws);
+ highBlackComparisons++;
+}
+console.log('PASS',highBlackComparisons,'high-rate canvas black/Direct deadline comparisons');
 assert.equal(autoScopeMilliseconds([.1],48000,32),500);
 console.log('PASS',comparisons,'simulated cadence comparisons (3/11/24 FPS; 30–144 Hz; stable, jitter, gaps), controls and endpoints');
