@@ -1,25 +1,25 @@
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
-import {bindNumberSpinner} from '../v138/ui-components.mjs';
-import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v138/model.mjs';
-import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v138/frequency-envelope.mjs';
-import {clampEnvelopeTimes,envelopeDuration} from '../v138/envelope-time.mjs';
-import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,fitFrequencyViewport} from '../v138/envelope-graph.mjs';
-import {projectRecord,uniqueProjectName,factoryDemoProject,projectExport,decodeProjects} from '../v138/projects.mjs';
-import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v138/modulation-demos.mjs';
-import {createTopology,topologyStamp} from '../v138/topology-v103.mjs';
-import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v138/envelope-profiles.mjs';
-import {DiagnosticSession} from '../v138/diagnostic-archive.mjs';
+import {bindNumberSpinner} from '../v139/ui-components.mjs';
+import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v139/model.mjs';
+import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v139/frequency-envelope.mjs';
+import {clampEnvelopeTimes,envelopeDuration} from '../v139/envelope-time.mjs';
+import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,fitFrequencyViewport} from '../v139/envelope-graph.mjs';
+import {projectRecord,uniqueProjectName,factoryDemoProject,projectExport,decodeProjects} from '../v139/projects.mjs';
+import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v139/modulation-demos.mjs';
+import {createTopology,topologyStamp} from '../v139/topology-v103.mjs';
+import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v139/envelope-profiles.mjs';
+import {DiagnosticSession} from '../v139/diagnostic-archive.mjs';
 import {inflateRawSync} from 'node:zlib';
 
-const config=parseIni(readFileSync(new URL('../v138/config-v138.ini',import.meta.url),'utf8'));
+const config=parseIni(readFileSync(new URL('../v139/config-v139.ini',import.meta.url),'utf8'));
 const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:0,level:1,release:1,endLevel:0,enabled:true};
 let checks=0;
 function check(condition,label){assert.ok(condition,label);checks++;console.log('PASS',label);}
 
 // Import the actual editor's functions without booting its browser UI. This adapter
 // is test-only; production has no test hooks or extra call path.
-const appURL=new URL('../v138/app.mjs',import.meta.url);
+const appURL=new URL('../v139/app.mjs',import.meta.url);
 const appText=readFileSync(appURL,'utf8');
 const appAdapter=appText.replace(/from\s+(['"])(\.\/[^'"]+)\1/g,(_m,q,p)=>'from '+q+new URL(p,appURL).href+q).replace(/\bboot\(\);\s*$/,`
 export function testSequenceSpinners(c,tempoEl,pitchEl){
@@ -58,24 +58,39 @@ export function testReverbCaption(){
  }finally{[globalThis.document,reverbUnlocked]=old;}
 }
 export function testMainMenu(){
- const old=[globalThis.document,switchPalette,renderDrawerClipboard,undoLatest,redoLatest,activePalette];
- const elements=new Map(),actions=[];
- const el=id=>{if(!elements.has(id))elements.set(id,{hidden:true,attrs:{},listeners:{},setAttribute(k,v){this.attrs[k]=v;},addEventListener(k,f){this.listeners[k]=f;},click(){this.listeners.click?.();},show(){this.open=true;}});return elements.get(id);};
- globalThis.document={getElementById:el,documentElement:el('root'),addEventListener(){}};
+ const old=[globalThis.document,switchPalette,renderDrawerClipboard,undoLatest,redoLatest,activePalette,paletteScreens];
+ const elements=new Map(),actions=[],buttons=[];
+ const el=id=>{if(!elements.has(id))elements.set(id,{id,hidden:true,attrs:{},dataset:{},listeners:{},getAttribute(k){return this.attrs[k];},setAttribute(k,v){this.attrs[k]=v;},addEventListener(k,f){this.listeners[k]=f;},click(){this.listeners.click?.();},show(){this.open=true;}});return elements.get(id);};
+ const screens=[['projects-palette','Projects'],['matrix-palette','Patch matrix'],['sequencer-panel','Sequencer'],['output-palette','Output'],['future-palette','Future screen']].map(([id,label])=>{const screen=el(id);screen.setAttribute('aria-label',label);return screen;});
+ el('instrument').querySelectorAll=()=>screens;el('global-screens-heading').after=(...items)=>buttons.push(...items);
+ let n=0;globalThis.document={getElementById:el,documentElement:el('root'),createElement:()=>el('generated-'+n++),addEventListener(){}};
  switchPalette=id=>{actions.push(id);activePalette=id;};renderDrawerClipboard=()=>actions.push('refresh');undoLatest=()=>actions.push('undo');redoLatest=()=>actions.push('redo');
  try{
   setupGlobalMenu();const menu=el('global-menu'),toggle=el('global-menu-toggle');
-  toggle.click();el('global-projects').click();el('global-output').click();el('global-undo').click();el('global-redo').click();el('global-shortcuts').click();
-  const persistent=!menu.hidden&&el('shortcut-dialog').open&&actions.includes('projects-palette')&&actions.includes('output-palette')&&actions.includes('undo')&&actions.includes('redo');
+  const generated=buttons.map(b=>b.dataset.screen).join(',')===screens.map(s=>s.id).join(',')&&buttons.at(-1).textContent==='Future screen';
+  toggle.click();buttons[0].click();buttons[3].click();advancePalette(1);el('global-undo').click();el('global-redo').click();el('global-shortcuts').click();
+  const persistent=!menu.hidden&&el('shortcut-dialog').open&&actions.includes('projects-palette')&&actions.includes('output-palette')&&actions.includes('future-palette')&&actions.includes('undo')&&actions.includes('redo');
   el('global-menu-close').click();const closed=menu.hidden&&toggle.attrs['aria-expanded']==='false';
-  return {persistent,closed};
- }finally{[globalThis.document,switchPalette,renderDrawerClipboard,undoLatest,redoLatest,activePalette]=old;}
+  return {persistent,closed,generated};
+ }finally{[globalThis.document,switchPalette,renderDrawerClipboard,undoLatest,redoLatest,activePalette,paletteScreens]=old;}
+}
+export async function testAddPanelRetention(){
+ const old=[addQueue,setAddMenu,shutdownForEdit,clearStepSelection,stopEnvelopeGestures,beginPatchChange,resizeWorkingTopology,restorePreset,commitPatchChange,error];
+ let closes=0,commits=0,failures=[],sizes=[];
+ addQueue=Promise.resolve();setAddMenu=open=>{if(!open)closes++;};shutdownForEdit=async()=>{};clearStepSelection=stopEnvelopeGestures=()=>{};
+ beginPatchChange=()=>({editor:{}});resizeWorkingTopology=(a,l)=>sizes.push([a,l]);restorePreset=()=>{};commitPatchChange=()=>commits++;error=message=>failures.push(message);
+ try{
+  const baseline=[topology.audioCount,topology.lfoCount];
+  addInstrument(true);addInstrument(false);await addQueue;
+  return closes===0&&commits===2&&failures.length===0&&sizes[0][0]===baseline[0]+1&&sizes[1][1]===baseline[1]+1;
+ }finally{[addQueue,setAddMenu,shutdownForEdit,clearStepSelection,stopEnvelopeGestures,beginPatchChange,resizeWorkingTopology,restorePreset,commitPatchChange,error]=old;}
 }
 export function testPalettePersistence(){
  const elements=new Map();
- const el=id=>{if(!elements.has(id))elements.set(id,{hidden:false,query:'search',scrollTop:123,attrs:{},setAttribute(k,v){this.attrs[k]=v;}});return elements.get(id);};
- const old=[globalThis.document,activePalette,seqMore,seqExplicitEdit,stepPaneIndex,seqSelected,stopEnvelopeGestures,finishSequenceChange,setAddMenu,clearPinDrag,cancelPointerDrag,stopDragScroll,clearStepPreview,syncMatrixControls,renderEnvelopeUI,renderAudioDiagnostics,renderSequenceView,syncSequenceRowSize,scheduleSequenceFollow,renderStepPane,renderSavedPatchList,closeSavedPatchList,closeSequenceMenu,closeStepPane];
+ const el=id=>{if(!elements.has(id))elements.set(id,{id,hidden:false,query:'search',scrollTop:123,attrs:{},setAttribute(k,v){this.attrs[k]=v;}});return elements.get(id);};
+ const old=[globalThis.document,activePalette,paletteScreens,seqMore,seqExplicitEdit,stepPaneIndex,seqSelected,stopEnvelopeGestures,finishSequenceChange,setAddMenu,clearPinDrag,cancelPointerDrag,stopDragScroll,clearStepPreview,syncMatrixControls,renderEnvelopeUI,renderAudioDiagnostics,renderSequenceView,syncSequenceRowSize,scheduleSequenceFollow,renderStepPane,renderSavedPatchList,closeSavedPatchList,closeSequenceMenu,closeStepPane];
  globalThis.document={getElementById:el};el('global-menu').hidden=true;
+ paletteScreens=['projects-palette','matrix-palette','sequencer-panel','output-palette'].map(id=>({screen:el(id),button:el('menu-'+id)}));
  activePalette='matrix-palette';seqMore=true;seqExplicitEdit=false;stepPaneIndex=2;seqSelected=2;
  [stopEnvelopeGestures,finishSequenceChange,setAddMenu,clearPinDrag,cancelPointerDrag,stopDragScroll,clearStepPreview,syncMatrixControls,renderEnvelopeUI,renderAudioDiagnostics,renderSequenceView,syncSequenceRowSize,scheduleSequenceFollow,renderStepPane,renderSavedPatchList]=Array(15).fill(()=>{});
  const closeCalls=[];
@@ -85,10 +100,10 @@ export function testPalettePersistence(){
  try{
   switchPalette('sequencer-panel');switchPalette('output-palette');switchPalette('matrix-palette');
   const preserved=['saved-patch-pane','sequence-more','step-pane'].every(id=>!el(id).hidden&&el(id).query==='search'&&el(id).scrollTop===123);
-  const menu=el('global-matrix').attrs['aria-current']==='page'&&el('global-output').attrs['aria-current']==='false';
+  const menu=el('menu-matrix-palette').attrs['aria-current']==='page'&&el('menu-output-palette').attrs['aria-current']==='false';
   el('saved-patch-pane').hidden=true;toggleSavedPatchList();
   return {preserved,menu,seqMore,stepPaneIndex,closeCalls};
- }finally{[globalThis.document,activePalette,seqMore,seqExplicitEdit,stepPaneIndex,seqSelected,stopEnvelopeGestures,finishSequenceChange,setAddMenu,clearPinDrag,cancelPointerDrag,stopDragScroll,clearStepPreview,syncMatrixControls,renderEnvelopeUI,renderAudioDiagnostics,renderSequenceView,syncSequenceRowSize,scheduleSequenceFollow,renderStepPane,renderSavedPatchList,closeSavedPatchList,closeSequenceMenu,closeStepPane]=old;}
+ }finally{[globalThis.document,activePalette,paletteScreens,seqMore,seqExplicitEdit,stepPaneIndex,seqSelected,stopEnvelopeGestures,finishSequenceChange,setAddMenu,clearPinDrag,cancelPointerDrag,stopDragScroll,clearStepPreview,syncMatrixControls,renderEnvelopeUI,renderAudioDiagnostics,renderSequenceView,syncSequenceRowSize,scheduleSequenceFollow,renderStepPane,renderSavedPatchList,closeSavedPatchList,closeSequenceMenu,closeStepPane]=old;}
 }
 export function testPinMeterGate(){
  const old=[globalThis.document,activePalette,running,seqRunning,seqStarting,node,pinScopeView,pinMonitorState,soloPinKey],messages=[],attrs={};
@@ -311,7 +326,8 @@ const app=await import('data:text/javascript;base64,'+Buffer.from(appAdapter).to
  const caption=app.testReverbCaption();
  check(caption.locked&&caption.unlocked&&!appText.includes('Wet send follows output amplitude envelopes and recalled patches.'),'remove locked reverb caption while preserving independent-mode explanation');
  const menu=app.testMainMenu();
- check(menu.persistent&&menu.closed,'actual main menu wiring preserves navigation, history actions and shortcuts until explicit close');
+ check(menu.persistent&&menu.closed&&menu.generated,'actual main menu wiring preserves navigation, history actions and shortcuts until explicit close');
+ check(await app.testAddPanelRetention(),'actual Add actions queue oscillator and LFO without dismissing the panel');
  const result=app.testPalettePersistence();
  check(result.preserved&&result.menu&&result.seqMore&&result.stepPaneIndex===2&&result.closeCalls.length===0,'screen switches and opening another screen picker preserve hidden dialog state');
 }
@@ -525,7 +541,7 @@ globalThis.sampleRate=48000;globalThis.currentFrame=0;
 const processors={};
 globalThis.AudioWorkletProcessor=class{constructor(){this.messages=[];this.port={postMessage:m=>this.messages.push(m),onmessage:null};}};
 globalThis.registerProcessor=(name,cls)=>processors[name]=cls;
-await import('../v138/engine-v138.mjs');
+await import('../v139/engine-v139.mjs');
 const Engine=processors['patch-matrix'],Probe=processors['patch-output-probe'];
 const held={...env,startLevel:1,sustain:0,release:null};
 const freq={...env,startLevel:1,level:1,endLevel:1};
@@ -629,7 +645,7 @@ check(energy[0]>0&&releasing[0]>0&&render(hold,30,19200).every(x=>x===0)&&hold.m
 
 function unzipLocal(zip){const data=Buffer.from(zip),out=new Map();let offset=0;while(data.readUInt32LE(offset)===0x04034b50){const m=data.readUInt16LE(offset+8),len=data.readUInt32LE(offset+18),nameLen=data.readUInt16LE(offset+26),extra=data.readUInt16LE(offset+28),name=data.subarray(offset+30,offset+30+nameLen).toString(),start=offset+30+nameLen+extra,bytes=data.subarray(start,start+len);out.set(name,(m===8?inflateRawSync(bytes):bytes).toString());offset=start+len;}return out;}
 for(const mode of ['light','heavy']){
- const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:138});
+ const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:139});
  render(e,110,0,probe);session.markStop(110*128/sampleRate);e.port.onmessage({data:{type:'source',on:false,id:1}});
  probe.port.onmessage({data:{type:'diagnostic-postroll',seconds:1}});
  render(e,380,110*128,probe);e.port.onmessage({data:{type:'diagnostic-flush',flushId:'test'}});
@@ -688,6 +704,6 @@ check(app.testRandomEnabled(config),'actual editor random generation preserves m
 const root=new URL('../',import.meta.url);
 const sw=readFileSync(new URL('sw.js',root),'utf8');
 check([...sw.matchAll(/"\.\/([^"]*)"/g)].every(m=>!m[1]||existsSync(new URL(m[1],root))),'all service-worker asset paths resolve');
-const dir=new URL('v138/',root);
+const dir=new URL('v139/',root);
 check(readdirSync(dir).filter(x=>x.endsWith('.mjs')).every(f=>[...readFileSync(new URL(f,dir),'utf8').matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)].every(m=>existsSync(new URL(m[1],dir)))),'all static imports resolve');
 console.log(checks+' regression checks passed');

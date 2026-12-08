@@ -326,7 +326,7 @@ function renderFeedbackTrace(){
 function clickFeedbackTrace(){
  if(feedbackTraceState==='ready'){
   const url=URL.createObjectURL(new Blob([JSON.stringify(feedbackTraceReport)+'\n'],{type:'text/plain'}));
-  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v138.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v139.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
   feedbackTraceState='idle';feedbackTraceReport=null;
  }else if(feedbackTraceState==='recording'&&node){feedbackTraceState='waiting';node.port.postMessage({type:'feedback-trace-stop'});}
  else if(feedbackTraceState==='idle'&&node&&running&&!seqRunning&&!busy){feedbackTraceState='recording';feedbackTraceReport={version:APPLICATION_VERSION,engineRevision:APPLICATION_VERSION,patch:currentPreset('Current'),sampleRate:ctx?.sampleRate,dspFactor:activeDSPFactor};node.port.postMessage({type:'feedback-trace-start'});}
@@ -667,7 +667,7 @@ function deleteProfiles(kind,keys){
  persistProfiles();refreshEnvelopeProfiles(kind);return true;
 }
 function exportProfiles(keys=null){
- downloadData(keys?'pin-synth-v138-selected-profiles.json':'pin-synth-v138-envelope-profiles.json',profileBundle(envelopeProfiles,keys?profileKind:null,keys));
+ downloadData(keys?'pin-synth-v139-selected-profiles.json':'pin-synth-v139-envelope-profiles.json',profileBundle(envelopeProfiles,keys?profileKind:null,keys));
 }
 async function importProfiles(raw){
  const incoming=decodeProfileBundle(raw),staged=clone(envelopeProfiles),conflicts=[];
@@ -1716,7 +1716,6 @@ function renderInstrumentCommands(){
 function setAddMenu(open){$('matrix-add-menu').hidden=!open;$('matrix-add-toggle').setAttribute('aria-expanded',String(open));if(open){closeSavedPatchList();renderInstrumentCommands();}}
 let addQueue=Promise.resolve();
 function addInstrument(audio){
- setAddMenu(false);
  addQueue=addQueue.then(async()=>{
   await shutdownForEdit();clearStepSelection(true);
   const a=topology.audioCount+Number(audio),l=topology.lfoCount+Number(!audio);
@@ -1749,7 +1748,7 @@ function settingsBundle(){
 }
 function setupInstrumentSettings(){
  const dialog=$('instrument-settings');
- $('export-settings').addEventListener('click',()=>downloadData('pin-synth-v138-user-prefs.json',settingsBundle()));
+ $('export-settings').addEventListener('click',()=>downloadData('pin-synth-v139-user-prefs.json',settingsBundle()));
  const counts=[['default-oscillators','audioCount',config.defaultOscillators],['default-lfos','lfoCount',config.defaultLfos]].map(([id,key,range])=>{
   const el=$(id),getValue=()=>Number(el.value);
   const setValue=v=>{el.value=String(v);binding.refresh();};
@@ -1765,9 +1764,8 @@ function setupInstrumentSettings(){
   catch(e){error(e.message);}
  });
  $('matrix-remove-instrument').addEventListener('click',removeInstrument);
- $('matrix-add-toggle').addEventListener('click',()=>setAddMenu($('matrix-add-menu').hidden));
+ $('matrix-add-toggle').addEventListener('click',()=>{if($('matrix-add-menu').hidden)setAddMenu(true);});
  $('matrix-add-osc').addEventListener('click',()=>addInstrument(true));$('matrix-add-lfo').addEventListener('click',()=>addInstrument(false));
- document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('matrix-add-menu').hidden){setAddMenu(false);e.preventDefault();}});
  renderInstrumentCommands();
 }
 function restorePreset(p,track=true,sendAudio=true,persist=true,restoreReverb=!reverbUnlocked,preserveSelection=false,preserveVolume=false){
@@ -2271,7 +2269,10 @@ function setupPopups(){
  ];
  for(const [id,close,triggers,modal,dialog] of options){
   const resize=['global-menu','step-pane','saved-patch-pane','sequence-more','envelope-profile-dialog'].includes(id);
-  bindPopupPanel($(id),{close,triggers,modal,dialog,dismissOutside:modal||!['global-menu','step-pane','saved-patch-pane','sequence-more','instrument-settings','shortcut-dialog','envelope-profile-dialog','pin-scope-dialog'].includes(id),resizable:resize,minHeight:id==='step-pane'?360:210});
+  const panel=$(id),mainMenu=id==='global-menu';
+  bindPopupPanel(panel,{close,triggers,modal,dialog,dismissOutside:modal||!['global-menu','step-pane','saved-patch-pane','sequence-more','instrument-settings','shortcut-dialog','envelope-profile-dialog','pin-scope-dialog'].includes(id),resizable:resize,minHeight:id==='step-pane'?360:210,
+   ...(mainMenu?{resizeFromTop:false,resizeContent:panel.querySelector('.global-menu-content'),resizeMinimum:()=>paletteScreens.at(-1)?.button}:{}),
+   ...(id==='matrix-add-menu'?{closeButton:$('matrix-add-close')}:{})});
  }
 }
 function setupStepPane(){
@@ -2633,9 +2634,15 @@ function setupGlobalMenu(){
  let light=false;try{light=localStorage.getItem(themeKey)==='light';}catch{}setTheme(light);
  bindConsoleDropdown(button,menu,{dismissOutside:false,closeButton:$('global-menu-close'),onOpen:()=>{renderDrawerClipboard();void updateChecker?.check();}});
  dark.addEventListener('click',()=>{light=!light;setTheme(light);});
- for(const [id,target] of paletteScreens){
-  $(id).addEventListener('click',()=>switchPalette(target));
- }
+ // Discover once at startup from the actual screens, not a separate menu registry.
+ paletteScreens=[...$('instrument').querySelectorAll(':scope > .palette[id]')].map(screen=>{
+  const button=document.createElement('button');button.type='button';
+  button.dataset.screen=screen.id;
+  button.textContent=screen.getAttribute('aria-label')||screen.querySelector('.palette-screen-header h2')?.textContent?.trim()||screen.id;
+  button.addEventListener('click',()=>switchPalette(screen.id));
+  return {screen,button};
+ });
+ $('global-screens-heading').after(...paletteScreens.map(({button})=>button));
  for(const [id,action] of [['global-cut',()=>copySteps(true)],['global-copy',()=>activePalette==='matrix-palette'?copyPinSettings():copySteps()],['global-paste',()=>activePalette==='matrix-palette'?!matrixAllMode&&pastePinSettings():pasteSteps()],['global-insert',()=>pasteSteps(true)],['global-undo',undoLatest],['global-redo',redoLatest]]){
   $(id).addEventListener('click',()=>{action();renderDrawerClipboard();});
  }
@@ -2733,8 +2740,7 @@ function closeSequenceMenu(){
  if(!seqMore)return;
  seqMore=false;managedLists.get('saved-sequence-list')?.clear();renderSequenceMenu();
 }
-const paletteScreens=[['global-projects','projects-palette'],['global-matrix','matrix-palette'],['global-sequencer','sequencer-panel'],['global-output','output-palette']];
-const paletteIds=paletteScreens.map(([,id])=>id);
+let paletteScreens=[];
 const activePaletteKey='pin-synth-active-palette';
 function syncMatrixControls(){
 
@@ -2764,22 +2770,22 @@ function deselectMatrix(){
  extraSelectedPins.clear();selectedPin=null;selectedSource=null;selectedMaster=false;updatePins();updateFrequencyUI();
 }
 function switchPalette(id){
- if(!paletteIds.includes(id)||projectSwitchBusy&&id!==activePalette)return false;
+ if(!paletteScreens.some(({screen})=>screen.id===id)||projectSwitchBusy&&id!==activePalette)return false;
  const returningNamed=id==='sequencer-panel'&&activePalette!==id&&!!namedStepEdit;
  if(returningNamed&&!finishNamedStepEdit())return false;
  if(activePalette!==id){
   stopEnvelopeGestures();stopSequenceNumberControls();finishSequenceChange();
-  setAddMenu(false);for(const save of consoleSaves.values())save.close();if(pinScopeView)closePinContext();
+  for(const save of consoleSaves.values())save.close();if(pinScopeView)closePinContext();
   clearPinDrag();cancelPointerDrag();stopDragScroll();stepDrag=null;clearStepPreview();
   // The screen's modeless dialogs stay mounted, including their open state,
   // query, selection, scroll position and drag/resize geometry. Only the
   // parent screen's visibility changes.
   activePalette=id;
  }
- for(let i=0;i<paletteIds.length;i++){
-  const current=paletteIds[i]===id;
-  $(paletteIds[i]).hidden=!current;
-  $(paletteScreens[i][0]).setAttribute('aria-current',current?'page':'false');
+ for(const {screen,button} of paletteScreens){
+  const current=screen.id===id;
+  screen.hidden=!current;
+  button.setAttribute('aria-current',current?'page':'false');
  }
  $('instrument').setAttribute('data-palette',id);
  try{localStorage.setItem(activePaletteKey,id);}catch{}
@@ -2792,8 +2798,9 @@ function switchPalette(id){
  refreshOpenDrawer();return true;
 }
 function advancePalette(direction){
- const index=paletteIds.indexOf(activePalette);
- switchPalette(paletteIds[Math.max(0,Math.min(paletteIds.length-1,index+direction))]);
+ const index=paletteScreens.findIndex(({screen})=>screen.id===activePalette);
+ const target=paletteScreens[Math.max(0,Math.min(paletteScreens.length-1,index+direction))];
+ if(target)switchPalette(target.screen.id);
 }
 function setupPaletteScreens(){
  $('matrix-deselect').addEventListener('click',toggleMatrixAll);
@@ -2814,7 +2821,7 @@ function setupPaletteScreens(){
  });
  closeSavedPatchList();mountConsoleToolbar(document);
  let restored=activePalette;try{restored=localStorage.getItem(activePaletteKey)||activePalette;}catch{}
- switchPalette(paletteIds.includes(restored)?restored:activePalette);
+ switchPalette(paletteScreens.some(({screen})=>screen.id===restored)?restored:paletteScreens.find(({screen})=>screen.id===activePalette)?.screen.id??paletteScreens[0]?.screen.id);
 }
 function setupSequenceView(){
  try{seqFollow=localStorage.getItem(sequenceViewKey)==='follow';}catch{}
@@ -4376,7 +4383,7 @@ async function startAudioTest(kind){
    gain.gain.setValueAtTime(.055,t+7.96);gain.gain.linearRampToValueAtTime(0,t+8);
    osc.connect(gain);gain.connect(audio.destination);osc.start(t);osc.stop(t+8.01);
   }else{
-   await audio.audioWorklet.addModule(new URL('./engine-v138.mjs',import.meta.url));
+   await audio.audioWorklet.addModule(new URL('./engine-v139.mjs',import.meta.url));
    if(audioTest!==test)return;
    const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:1,level:1,release:null,endLevel:1,enabled:false};
    const patch={name:'Audio diagnostic',topology:topologyStamp(t),frequency:[440,440,1,1],pins:[{source:0,row:t.output,gain:.5,pan:-1,ampEnv:env},{source:3,row:t.output,gain:.5,pan:1,ampEnv:env}],sourceEnvs:Array(4).fill(env),masterEnv:env,volume:.12,wet:0,decay:.1};
@@ -4401,7 +4408,7 @@ async function startPlayback(mode='matrix',stepVolume=1){
   await resumeAudio(audio);
   if(audio.state!=='running')throw Error('Audio device is not running. Tap Start again.');
   if(!node){
-   await ctx.audioWorklet.addModule(new URL('./engine-v138.mjs',import.meta.url));
+   await ctx.audioWorklet.addModule(new URL('./engine-v139.mjs',import.meta.url));
    activeDSPFactor=dspFactor();
    $('audio-rate').textContent=audio.sampleRate.toLocaleString()+' Hz · DSP '+(audio.sampleRate*activeDSPFactor).toLocaleString()+' Hz';
    const capture=beginDiagnostic(audio,mode);
@@ -4461,7 +4468,7 @@ async function boot(){
   if(await updateChecker.check(true))return;
   const actions={patch:as=>{if(seqPreviewPending){error('Patch is loading; retry when it is ready.');return;}savePreset(as);},sequence:saveSequence,project:saveProject};
   for(const host of document.querySelectorAll('[data-save-kind]')){const kind=host.dataset.saveKind;consoleSaves.set(kind,mountSaveControl(host,kind,actions[kind]));}
-  const response=await fetch(new URL('./config-v138.ini',import.meta.url));if(!response.ok)throw Error('Cannot load configuration');const ini=await response.text();
+  const response=await fetch(new URL('./config-v139.ini',import.meta.url));if(!response.ok)throw Error('Cannot load configuration');const ini=await response.text();
   config=parseIni(ini);readStartingTopology();readDSPPreference();readPerformancePreferences();
   readDiagnosticPreference();renderAudioDiagnostics();
   $('diagnostic-download').addEventListener('click',downloadDiagnostic);

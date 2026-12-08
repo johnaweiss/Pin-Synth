@@ -53,10 +53,11 @@ dialog.popup-panel::backdrop{background:var(--popup-backdrop)}
  display:grid;place-items:center;cursor:ns-resize;touch-action:none;color:var(--muted);font-weight:bold;font-size:1rem
 }
 .popup-resize-bottom{
- display:flex;align-items:center;justify-content:center;flex:0 0 16px;
+ position:relative;display:flex;align-items:center;justify-content:center;flex:0 0 16px;
  min-height:16px;cursor:ns-resize;touch-action:none;user-select:none
 }
-.popup-resize-bottom span{width:34px;height:3px;border-radius:3px;background:var(--muted);pointer-events:none}
+.popup-resize-bottom>span{width:34px;height:3px;border-radius:3px;background:var(--muted);pointer-events:none}
+.popup-resize-icon{position:absolute;right:0;width:40px;display:grid;place-items:center;color:var(--muted);font-weight:bold;font-size:1rem;pointer-events:none}
 .popup-resizable.popup-resized{
  height:var(--popup-height)!important;min-height:0!important;max-height:calc(100dvh - 2 * var(--popup-viewport-margin))!important
 }
@@ -83,7 +84,7 @@ synth-envelope circle:focus-visible{box-shadow:none;stroke:var(--focus-color);st
  flex:1 1 calc(var(--list-visible-lines,8)*var(--list-row-height));
  min-height:0;max-height:none;
 }
-.popup-resizable>:not(.step-listbox,.step-pane-lists){flex-shrink:0}
+.popup-resizable>:not(.step-listbox,.step-pane-lists,.popup-scroll-content){flex-shrink:0}
 .popup-resizable .step-list-column>:not(.step-listbox){flex-shrink:0}
 .console-brand{font-size:clamp(1rem,2vw,1.55rem);letter-spacing:-.035em;white-space:nowrap;margin:0;color:var(--text);font-weight:800}
 .console-brand img{display:block;width:auto;height:clamp(1.7rem,3vw,2.55rem);border-radius:3px}

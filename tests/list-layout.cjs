@@ -20,6 +20,41 @@ async function run(){
   const page=await browser.newPage({viewport:{width:1280,height:880},serviceWorkers:'block'});
   await page.goto('http://127.0.0.1:'+server.address().port);
   await page.waitForSelector('.popup-resizable',{state:'attached'});
+  // Real gestures against the generated main menu.
+  await page.locator('#global-menu-toggle').click();
+  const menu=page.locator('#global-menu'),bottom=menu.locator('.popup-resize-bottom'),top=menu.locator('.popup-grip');
+  assert.equal(await top.locator('.popup-resize-top').count(),0);
+  assert.equal(await bottom.locator('.popup-resize-icon').innerText(),'↕');
+  const menuGeometry=()=>page.evaluate(()=>{
+   const m=document.querySelector('#global-menu'),c=m.querySelector('.global-menu-content'),r=m.getBoundingClientRect(),b=m.querySelector('.popup-resize-bottom').getBoundingClientRect(),cr=c.getBoundingClientRect();
+   const screens=[...m.querySelectorAll('[data-screen]')],items=[...c.children].filter(x=>x.getBoundingClientRect().height>0);
+   return {height:r.height,top:r.top,bottomGap:r.bottom-b.bottom,inset:parseFloat(getComputedStyle(m).paddingBottom)+parseFloat(getComputedStyle(m).borderBottomWidth),contentBottom:cr.bottom,lastScreen:screens.at(-1).getBoundingClientRect().bottom,lastItem:items.at(-1).getBoundingClientRect().bottom,
+    screens:screens.map(x=>x.dataset.screen),actual:[...document.querySelectorAll('#instrument > .palette[id]')].map(x=>x.id),scroll:c.scrollHeight,client:c.clientHeight};
+  });
+  const drag=async(locator,x,y)=>{const b=await locator.boundingBox();await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();await page.mouse.move(x??b.x+b.width/2,y,{steps:6});await page.mouse.up();await page.waitForTimeout(50);};
+  const initial=await menuGeometry();assert.deepEqual(initial.screens,initial.actual);
+  await drag(bottom,null,5);const small=await menuGeometry();
+  assert.ok(Math.abs(small.contentBottom-small.lastScreen)<=2,'minimum must include exactly the last screen: '+JSON.stringify(small));
+  assert.ok(Math.abs(small.bottomGap-small.inset)<2,'bottom grip must remain exposed at minimum');
+  await drag(bottom,null,875);const large=await menuGeometry();
+  assert.ok(Math.abs(large.contentBottom-large.lastItem)<=2,'maximum cannot exceed menu items: '+JSON.stringify(large));
+  assert.ok(Math.abs(large.bottomGap-large.inset)<2,'bottom grip at maximum');
+  const topBox=await top.boundingBox();await drag(top,topBox.x+topBox.width/2-35,topBox.y+topBox.height/2+20);const moved=await menuGeometry();
+  assert.ok(Math.abs(moved.height-large.height)<2&&Math.abs(moved.top-large.top)>5,'top grip moves but cannot resize');
+  console.log('PASS actual main menu navigation, constrained resize and move-only top grip');
+  await menu.locator('[data-screen="matrix-palette"]').click();
+  await menu.locator('#global-menu-close').click();
+  const add=page.locator('#matrix-add-menu');
+  await page.locator('#matrix-add-toggle').click();assert.ok(await add.isVisible());
+  let rows=await page.locator('#matrix tr').count();
+  await add.locator('#matrix-add-osc').click();await page.waitForFunction(n=>document.querySelectorAll('#matrix tr').length>n,rows);
+  assert.ok(await add.isVisible(),'Add remains open after oscillator');
+  rows=await page.locator('#matrix tr').count();
+  await add.locator('#matrix-add-lfo').click();await page.waitForFunction(n=>document.querySelectorAll('#matrix tr').length>n,rows);
+  assert.ok(await add.isVisible(),'Add remains open after LFO');
+  await add.locator('#matrix-add-close').click();assert.ok(!(await add.isVisible()),'shared X closes Add');
+  await page.locator('#matrix-add-toggle').click();await page.locator('#matrix-control-title').click();assert.ok(!(await add.isVisible()),'outside click closes Add');
+  console.log('PASS repeated instrument adds, shared close and outside dismissal');
   const measure=async(id,height)=>page.evaluate(({id,height})=>{
    const panel=document.getElementById(id);
    for(const other of document.querySelectorAll('.popup-resizable')){
@@ -39,7 +74,7 @@ async function run(){
    if(id==='sequence-more'){
     await page.evaluate(()=>{const d=document.querySelector('#envelope-profile-dialog');if(d.open)d.close();});
     await page.locator('#global-menu-toggle').click();
-    await page.locator('#global-sequencer').click();
+    await page.locator('[data-screen="sequencer-panel"]').click();
    }
    for(const height of [500,700,550]){
     const result=await measure(id,height);
