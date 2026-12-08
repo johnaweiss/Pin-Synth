@@ -1,4 +1,4 @@
-// Real app/browser regression: physical resolution selection and dry scope branch.
+// Real app/browser regression: fixed physical resolution and dry scope branch.
 const assert=require('node:assert/strict');
 const {createServer}=require('node:http');
 const {readFile}=require('node:fs/promises');
@@ -56,15 +56,12 @@ const server=createServer(async(req,res)=>{
   await page.locator('#scope-edge').selectOption('rising');
   for(const mode of ['original','vanilla','library']){
    console.log('Testing '+mode);await page.locator('#scope-implementation').selectOption(mode);
-   for(const [resolution,w,h] of [['320x150',320,150],['960x300',960,300],['1920x600',1920,600]]){
-    await page.locator('#scope-resolution').selectOption(resolution);
-    await page.waitForFunction(([w,h])=>{const c=document.querySelector('#scope-canvas');return c.width===w&&c.height===h&&document.querySelector('#scope-status').textContent.includes(w+'×'+h+' px')},[w,h]);
-    const actual=await dims();assert.equal(actual.cw,native.cw);assert.equal(actual.ch,native.ch);
-    const expect=n=>n>=2&&n<=Math.min(w,denseSamples);
-    await page.waitForFunction(({w,denseSamples})=>{const n=scopeTraceVertices.at(-1);return n>=2&&n<=Math.min(w,denseSamples);},{w,denseSamples});
-    assert.ok(expect(await page.evaluate(()=>scopeTraceVertices.at(-1))));console.log('  '+resolution+' path count verified');
-
-   }
+   await page.waitForFunction(()=>{const c=document.querySelector('#scope-canvas');return c.width===960&&c.height===300&&document.querySelector('#scope-status').textContent.includes('960×300 px')});
+   assert.equal(await page.locator('#scope-resolution').count(),0);
+   const actual=await dims();assert.equal(actual.cw,native.cw);assert.equal(actual.ch,native.ch);
+   await page.waitForFunction(()=>{const n=scopeTraceVertices.at(-1);return n>=2&&n<=960;});
+   assert.ok((await page.evaluate(()=>scopeTraceVertices.at(-1)))<=960);console.log('  fixed 960x300 path count verified');
+   await page.waitForFunction(()=>document.querySelector('#scope-diag-channels').textContent.includes('end lag'));
    await page.locator('#scope-window').selectOption('5');
    await page.locator('#scope-refresh-rate').selectOption('12');
    await page.waitForFunction(()=>document.querySelector('#scope-status').textContent.includes('/ 12 target'));
@@ -84,8 +81,6 @@ const server=createServer(async(req,res)=>{
    await page.locator('#scope-independent').check();
    await page.locator('#scope-range').selectOption('auto');
   }
-  await page.locator('#scope-resolution').selectOption('native');
-  await page.waitForFunction(()=>{const c=document.querySelector('#scope-canvas');return c.width===Math.round(c.clientWidth*devicePixelRatio)&&c.height===Math.round(c.clientHeight*devicePixelRatio)});
   assert.deepEqual(await dims(),native);
   const graph=await page.evaluate(()=>({connections:scopeTestGraph,outputs:scopeTestNode.numberOfOutputs}));
   assert.equal(graph.outputs,2);assert.ok(graph.connections.some(r=>r[0]==='connect'&&r[2]==='GainNode'&&r[3]===0));assert.ok(graph.connections.some(r=>r[0]==='connect'&&r[2]==='ChannelSplitterNode'&&r[3]===1));
@@ -93,6 +88,6 @@ const server=createServer(async(req,res)=>{
   await page.waitForFunction(()=>document.querySelector('#scope-canvas').width===1&&document.querySelector('#scope-canvas').height===1);
   assert.ok(await page.evaluate(()=>scopeTestGraph.some(r=>r[0]==='disconnect'&&r[2]==='ChannelSplitterNode'&&r[3]===1)));
   assert.deepEqual(errors,[]);
-  console.log('PASS actual app: distinct waveform paths and all options in every mode, isolated pre-effects branch, native DPR, hidden release');
+  console.log('PASS actual app: distinct waveform paths and all options in every mode, isolated pre-effects branch, fixed backing independent of DPR, hidden release');
  }finally{await browser?.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

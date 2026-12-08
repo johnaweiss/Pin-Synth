@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
-import {createUpdateChecker,claimStartupUpdate} from '../v148/update-checker.mjs';
+import {createUpdateChecker,claimStartupUpdate} from '../v149/update-checker.mjs';
 import {readFileSync} from 'node:fs';
-import {mountEnvelopeEditors,octaveSemitoneText,bindConsoleDropdown,mountSaveControl,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../v148/ui-components.mjs';
-import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v148/popup-panel.mjs';
-import {ScopeComparison} from '../v148/scope-comparison.mjs';
-import {VanillaScope,vanillaWindow,vanillaRange,drawVanillaScope} from '../v148/vanilla-scope.mjs';
-import Oscilloscope,{MathiasScope,mathiasWindow,mathiasRange} from '../v148/vendor/oscilloscope.mjs';
-import {CurrentScope,scopeWindow,scopeWindows,scopeAmplitudeRange,autoScopeMilliseconds,drawOriginalTrace,resizeScopeCanvas,scopePixelRatio} from '../v148/output-scope.mjs';
-import {bindPowerList} from '../v148/plist.mjs';
-import {createTopology,matrixSourceOrder} from '../v148/topology-v103.mjs';
-import {PinScope} from '../v148/pin-scope.mjs';
+import {mountEnvelopeEditors,octaveSemitoneText,bindConsoleDropdown,mountSaveControl,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../v149/ui-components.mjs';
+import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v149/popup-panel.mjs';
+import {ScopeComparison} from '../v149/scope-comparison.mjs';
+import {VanillaScope,vanillaWindow,vanillaRange,drawVanillaScope} from '../v149/vanilla-scope.mjs';
+import Oscilloscope,{MathiasScope,mathiasWindow,mathiasRange} from '../v149/vendor/oscilloscope.mjs';
+import {CurrentScope,scopeWindow,scopeWindows,scopeAmplitudeRange,autoScopeMilliseconds,drawOriginalTrace,resizeScopeCanvas,scopePixelRatio} from '../v149/output-scope.mjs';
+import {bindPowerList} from '../v149/plist.mjs';
+import {createTopology,matrixSourceOrder} from '../v149/topology-v103.mjs';
+import {PinScope} from '../v149/pin-scope.mjs';
 let checks=0;
 function check(value,label){assert.ok(value,label);checks++;console.log('PASS',label);}
 class El{
@@ -192,14 +192,16 @@ check(perfContext.points.length===3&&perfContext.points.at(-1)[0]===319,'Mathias
 const t=createTopology(3,3),order=matrixSourceOrder(t);
 check(order.length===t.sources.length&&new Set(order).size===order.length&&order.map(i=>t.sources[i].id).slice(9).join(',')==='lfo1:triangle,lfo1:square,lfo2:triangle,lfo2:square,lfo3:triangle,lfo3:square','LFO rows interleaved by instrument without changing pin indices');
 check(t.sources[9].id==='lfo1:triangle'&&t.sources[12].id==='lfo1:square'&&t.allowed(12,3),'stable LFO wire IDs and sync eligibility preserved');
-const left=Float32Array.from([-1,-1,1,1,1,-1,-1,1,1,1,1,1]);
-const right=Float32Array.from([-1,-1,-1,1,1,1,-1,-1,1,1,1,1]);
-check(scopeWindow(left,1000,3).from===7&&scopeWindow(right,1000,3).from===8,'independent rising channel triggers');
-check(scopeWindow(right,1000,3,'falling').from===6,'falling edge trigger');
-check(scopeWindow(Uint8Array.from([120,120,140,140,120,140,140,140]),1000,3).from===5,'byte-domain midpoint edge trigger');
+const left=Float32Array.from([-1,-1,1,1,1,-1,-1,1,1,1,-1,-1]);
+const right=Float32Array.from([-1,-1,-1,1,1,1,-1,-1,1,1,-1,-1]);
+const tl=scopeWindow(left,1000,3),tr=scopeWindow(right,1000,3),tf=scopeWindow(right,1000,3,'falling');
+check(tl.from+tl.offset===6.5&&tr.from+tr.offset===7.5,'independent rising channel triggers estimate sub-sample edge time');
+check(tf.from+tf.offset===5.5,'falling edge trigger');
+const bytes=scopeWindow(Uint8Array.from([120,120,140,140,120,140,140,120]),1000,3);
+check(bytes.from+bytes.offset===4.5,'byte-domain midpoint edge trigger');
 for(const dc of [-12,.9,8]){
- const offset=Float32Array.from(left,v=>v+dc);
- check(scopeWindow(offset,1000,3).from===7&&scopeWindow(offset,1000,3,'falling').from===5,'adaptive triggers detect actual edges with DC offset '+dc);
+ const shifted=Float32Array.from(left,v=>v+dc),rise=scopeWindow(shifted,1000,3),fall=scopeWindow(shifted,1000,3,'falling');
+ check(Math.abs(rise.from+rise.offset-6.5)<1e-6&&Math.abs(fall.from+fall.offset-4.5)<1e-6,'adaptive triggers detect actual edges with DC offset '+dc);
 }
 const offsetSine=Float32Array.from({length:32768},(_,i)=>1.5+.1*Math.sin(i*Math.PI/80));
 check(scopeWindow(offsetSine,48000,500).triggered&&scopeWindow(offsetSine,48000,500,'falling').triggered,'500 ms trigger locks both edge directions on a wholly positive periodic waveform');
@@ -211,7 +213,7 @@ check(scopeWindow(risingOnly,48000,5).triggered&&!scopeWindow(risingOnly,48000,5
 check(!scopeWindow(new Float32Array(32768).fill(1.4),48000,500).triggered&&!scopeWindow(new Float32Array(32768).fill(-1.4),48000,500,'falling').triggered,'constant nonzero signal has no edge in either direction');
 check(autoScopeMilliseconds([1000,200])===35&&autoScopeMilliseconds([0])===5&&autoScopeMilliseconds([.1])===500,'parameter-based seven-cycle auto window, bounded by native history');
 const linked=scopeWindows([left,right],1000,3,'rising',false,1);
-check(linked[0]===linked[1]&&linked[0].from===8,'shared trigger uses same sample window based on lowest-frequency reference channel');
+check(linked[0]===linked[1]&&linked[0].from+linked[0].offset===7.5,'shared trigger uses same sample window based on lowest-frequency reference channel');
 const weak=Float32Array.from([-.0002,.0005,-.0003]),strong=Float32Array.from([-.4,.5,-.7]),w={from:0,count:3};
 check(Math.abs(scopeAmplitudeRange(weak,w)-.0005)<1e-10&&Math.abs(scopeAmplitudeRange(strong,w)-.7)<1e-6&&scopeAmplitudeRange(weak,w,'0.5')===.5,'auto fits each true peak independently; manual range stays shared');
 for(const finder of [vanillaWindow,mathiasWindow])for(const edge of ['rising','falling','free'])for(const data of [left,right,offsetSine,risingOnly,smallRise,new Float32Array(64).fill(.4)]){
@@ -234,31 +236,26 @@ for(const [mode,Constructor] of [['original',CurrentScope],['vanilla',VanillaSco
  for(const meter of analysers)meter.getFloatTimeDomainData=b=>{meter.buffers.push(b);for(let i=0;i<b.length;i++)b[i]=i%16<8?.4:.7;};
  draw();draw();
  check(comparison.buffers.every((b,i)=>b===buffers[i])&&analysers.every((m,i)=>m.buffers.length===2&&m.buffers.every(b=>b===buffers[i])),mode+' reads and reuses its own Float32 analyser buffers');
- check(comparison.lastResult.fresh.every(Boolean)&&comparison.status.textContent.includes('Shared R')&&comparison.heldWindows.every(w=>w.count===240&&w.from===0),mode+' links actual positive-only rising trigger using exact packed 5ms window');
- for(let c=0;c<2;c++){const raw=buffers[c],w=scopeWindow(buffers[1],48000,5,'rising');assert.deepEqual(comparison.heldBuffers[c],raw.slice(w.from,w.from+w.count));}
- const held=comparison.heldBuffers.slice();
+ check(comparison.lastResult.fresh.every(Boolean)&&comparison.status.textContent.includes('Shared R')&&comparison.lastResult.windows.every(w=>w.count===241&&w.span===239),mode+' links actual positive-only rising trigger using actual 5ms window with boundary samples');
+ check(comparison.lastResult.windows.every(w=>w===comparison.lastResult.windows[0]),mode+' shared trigger uses same actual sample coordinates');
  for(const meter of analysers)meter.getFloatTimeDomainData=b=>b.fill(.5);
  draw();
- check(comparison.heldBuffers.every((b,i)=>b===held[i]&&b.includes(Math.fround(.4)))&&comparison.status.textContent.includes('L held')&&!comparison.lastResult.fresh.some(Boolean),mode+' preserves exact trace on genuine flat edge miss');
+ check(comparison.lastResult.windows.every((w,c)=>w.from===buffers[c].length-w.count&&w.method==='flat')&&comparison.status.textContent.includes('L flat')&&!comparison.lastResult.fresh.some(Boolean)&&comparison.lastResult.ranges.every(v=>v===.5),mode+' flat edge miss displays fresh measured DC, not the old capture');
  freeze.emit('click');const frozenDraws=canvas.ctx.draws;draw();
  check(freeze.attrs['aria-pressed']==='true'&&raf.size===0&&active.at(-1)===false&&canvas.ctx.draws===frozenDraws,mode+' Freeze stops rendering and auto telemetry');
  freeze.emit('click');draw();
- check(comparison.analysers.every((x,i)=>x===analysers[i])&&comparison.status.textContent.includes('held'),mode+' unfreeze resumes original captured state');
+ check(comparison.analysers.every((x,i)=>x===analysers[i])&&comparison.status.textContent.includes('flat'),mode+' unfreeze resumes current measured data');
  comparison.edgeSelect.value='free';comparison.edgeSelect.emit('change');draw();
- check(comparison.heldBuffers.length===0&&comparison.heldWindows.length===0&&comparison.status.textContent.includes('Free run'),mode+' free run releases held memory and displays current data');
+ check(comparison.lastResult.windows.every(w=>w.method==='free')&&comparison.status.textContent.includes('Free run'),mode+' free run displays current data');
  comparison.edgeSelect.value='falling';comparison.edgeSelect.emit('change');comparison.independent.checked=true;comparison.independent.emit('change');
  for(const meter of analysers)meter.getFloatTimeDomainData=b=>{for(let i=0;i<b.length;i++)b[i]=i%16<8?-.4:-.7;};
  draw();
- check(comparison.lastResult.fresh.every(Boolean)&&comparison.heldWindows.every(w=>w.triggered),mode+' independent falling edge works on entirely negative samples');
+ check(comparison.lastResult.fresh.every(Boolean)&&comparison.lastResult.windows.every(w=>w.triggered),mode+' independent falling edge works on entirely negative samples');
  comparison.rangeSelect.value='0.2';comparison.rangeSelect.emit('change');draw();
  check(comparison.lastResult.ranges.every(x=>x===.2)&&comparison.rangeLabel.textContent.includes('5 ms'),mode+' manual range applied without altering the time window');
  comparison.rangeSelect.value='auto';comparison.rangeSelect.emit('change');draw();
  check(comparison.lastResult.ranges.every(x=>Math.abs(x-.7)<1e-6),mode+' automatic amplitude range fits the real peak');
- // Resolution never changes analyser identity, sample history or CSS size.
- for(const [res,w,h] of [['320x150',320,150],['960x300',960,300],['1920x600',1920,600],['native',320,150]]){
-  resolutionSelect.value=res;resolutionSelect.emit('change');draw();
-  check(canvas.width===w&&canvas.height===h&&canvas.clientWidth===320&&canvas.clientHeight===150&&comparison.status.textContent.includes(w+'×'+h+' px')&&comparison.analysers.every((a,i)=>a===analysers[i]),mode+' '+res+' exact resolution and unchanged observation graph');
- }
+ check(canvas.width===960&&canvas.height===300&&canvas.clientWidth===320&&canvas.clientHeight===150&&comparison.status.textContent.includes('960×300 px')&&comparison.analysers.every((a,i)=>a===analysers[i]),mode+' fixed 960×300 and unchanged observation graph');
  for(let fps=3;fps<=24;fps++){
   refreshSelect.value=String(fps);refreshSelect.emit('change');comparison.resetFrameMeter();
   let rendered=0;for(let i=0;i<120;i++){const before=comparison.last;frame(time+i*1000/60);if(comparison.last!==before)rendered++;}
@@ -269,14 +266,13 @@ for(const [mode,Constructor] of [['original',CurrentScope],['vanilla',VanillaSco
  frame(time+410);check(canvas.ctx.draws>d&&comparison.skippedDraws===missed,mode+' draws late frame when next deadline has not passed');
  const before=comparison.skippedDraws;frame(time+=1900);
  check(comparison.skippedDraws>before,mode+' skips obsolete slots after a long stall');
- freeze.emit('click');resolutionSelect.value='960x300';resolutionSelect.emit('change');
- check(canvas.width===320&&canvas.height===150,mode+' preserves frozen bitmap until unfreeze');
- freeze.emit('click');draw();check(canvas.width===960&&canvas.height===300,mode+' unfreeze applies selected resolution');
- resolutionSelect.value='native';resolutionSelect.emit('change');draw();
+ freeze.emit('click');
+ check(canvas.width===960&&canvas.height===300,mode+' preserves frozen bitmap');
+ freeze.emit('click');draw();check(canvas.width===960&&canvas.height===300,mode+' unfreeze keeps fixed backing resolution');
  comparison.observer.callback([{isIntersecting:false}]);
  check(source.connections.size===1&&source.connections.has(destination)&&source.lastDisconnectedOutput===1&&raf.size===0&&canvas.width===1&&canvas.height===1&&impl.buffers.length===0,mode+' hidden releases only scope graph, buffers and canvas');
  comparison.observer.callback([{isIntersecting:true}]);previousMode=comparison.implementation;
- check(previousMode instanceof Constructor&&source.connections.size===2&&canvas.width===320,mode+' reopens same selected implementation at native resolution');
+ check(previousMode instanceof Constructor&&source.connections.size===2&&canvas.width===960,mode+' reopens same selected implementation at fixed resolution');
 }
 comparison.setGraph(null,null);check(source.connections.size===1&&raf.size===0&&comparison.buffers.length===0,'stop releases all scope resources');
 const hiDpi=new El();resizeScopeCanvas(hiDpi,2);check(hiDpi.width===640&&hiDpi.height===300&&scopePixelRatio(hiDpi.getContext())===2,'scope backing resolution follows display pixel ratio');
@@ -301,14 +297,14 @@ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const rateMarkup=html.match(/<select id="scope-refresh-rate"[^>]*>(.*?)<\/select>/s)?.[1]??'';check([...rateMarkup.matchAll(/<option value="(\d+)"/g)].map(x=>Number(x[1])).join(',')===Array.from({length:22},(_,i)=>i+3).join(',')&&rateMarkup.includes('value="20" selected'),'scope refresh selector includes all integers 3–24 FPS with default 20');
 check((html.match(/class="popup-panel /g)||[]).length===11&&!html.includes('class="popup-grip"'),'all eleven popups use shared generated chrome');
 check(html.indexOf('id="matrix-tuners"')<html.indexOf('id="matrix-envelope-drawer"')&&html.indexOf('id="pin-pan-control"')<html.indexOf('id="pin-editor"')&&html.indexOf('id="pin-editor"')<html.indexOf('id="frequency-editor"'),'shared matrix tuner section above envelopes in pan/amplitude/frequency order');
-check((html.match(/src="v148\/logo.svg"/g)||[]).length===4&&html.indexOf('id="output-stop-audio"')>html.indexOf('id="output-screen-header"'),'shared logo on all four screens and stop-audio in Output');
+check((html.match(/src="v149\/logo.svg"/g)||[]).length===4&&html.indexOf('id="output-stop-audio"')>html.indexOf('id="output-screen-header"'),'shared logo on all four screens and stop-audio in Output');
 check(html.includes('class="scope-trigger-controls"><label>Trigger')&&html.includes('checked> Independent</label></div><label>Window'),'trigger and Independent checkbox share layout group');
 check((html.match(/<header class="palette-screen-header"/g)||[]).length===4&&html.includes('<h2>Output</h2>'),'uniform headers and Output title');
 check(/id="sequence-stop"[^>]*><\/button><button id="sequence-play-mode"[^>]*><\/button><button[^>]*id="sequence-play"/.test(html),'loop/once immediately precedes play/pause, with stop to its left');
 check(html.includes('id="matrix-step-indicator"')&&html.includes('id="matrix-return-step"')&&(html.match(/>Random Pitches<\/button>/g)||[]).length===2,'explicit step-edit indicator, return button and both Random Pitches labels');
 check(html.includes('id="scope-independent"')&&html.includes('<h2>Frequency Offset</h2>'),'independent trigger control and new frequency heading');
-const sharedCSS=readFileSync(new URL('../v148/components.css',import.meta.url),'utf8');
-const screenCSS=readFileSync(new URL('../v148/screens.css',import.meta.url),'utf8');
+const sharedCSS=readFileSync(new URL('../v149/components.css',import.meta.url),'utf8');
+const screenCSS=readFileSync(new URL('../v149/screens.css',import.meta.url),'utf8');
 check(/\.popup-resizable \.step-listbox\s*\{[^}]*flex:1 1 calc\(var\(--list-visible-lines,8\)\*var\(--list-row-height\)\);[^}]*max-height:none/s.test(sharedCSS),'resizable shared list grows beyond preferred line count and can shrink');
 check(html.includes('data-popup-close-id="global-menu-close"')&&html.includes('data-popup-close-label="Close main menu"')&&!html.includes('<h2>Menu</h2>')&&!html.includes('class="popup-close"'),'main menu has shared close button');
 check((html.match(/<canvas class="scope-canvas"/g)||[]).length===2&&/\.scope-canvas\{[^}]*border:1px solid #000/.test(sharedCSS),'both pin and all output scope renderers share the one-pixel black frame');
@@ -318,13 +314,13 @@ check(!screenCSS.includes('#sequence-more #saved-sequence-list{')&&!screenCSS.in
  const canvas=new El(),trigger=Object.assign(new El(),{value:'rising'}),status=new El(),scope=new PinScope(canvas,trigger,status);
  const wave=Float32Array.from({length:1600},(_,i)=>Math.sin(i*Math.PI/24));
  scope.accept(wave,48000,1000);
- check(scope.locked&&status.textContent.includes('1000.00 Hz')&&canvas.ctx.points.length>2,'pin scope draws weighted PCM with shared rising-edge trigger');
- trigger.value='falling';trigger.emit('change');check(scope.locked,'pin scope falling-edge selection retriggers');
+ check(!status.textContent.includes('Waiting for edge')&&status.textContent.includes('1000.00 Hz')&&canvas.ctx.points.length>2,'pin scope draws weighted PCM with shared rising-edge trigger');
+ trigger.value='falling';trigger.emit('change');check(!status.textContent.includes('Waiting for edge'),'pin scope falling-edge selection retriggers');
  for(let i=0;i<22;i++)scope.accept(wave,48000,1000);
  check(scope.count===32768,'pin scope keeps bounded history');
- scope.reset();check(!scope.locked&&scope.count===0&&status.textContent==='Waiting for signal','pin scope reset clears prior route history');
- scope.accept(new Float32Array(1600).fill(.25),48000,0);check(!scope.locked&&status.textContent.includes('Waiting for edge'),'pin scope reports missing trigger edge');
- trigger.value='free';trigger.emit('change');check(scope.locked&&!status.textContent.includes('Waiting for edge'),'pin scope free run works after missing edge');
+ scope.reset();check(scope.count===0&&status.textContent==='Waiting for signal','pin scope reset clears prior route history');
+ scope.accept(new Float32Array(1600).fill(.25),48000,0);check(status.textContent.includes('Waiting for edge'),'pin scope reports missing trigger edge');
+ trigger.value='free';trigger.emit('change');check(!status.textContent.includes('Waiting for edge'),'pin scope free run works after missing edge');
 }
 check(octaveSemitoneText(27)==='2 oct 3 semi'&&octaveSemitoneText(-27)==='-2 oct -3 semi'&&octaveSemitoneText(-7)==='0 oct -7 semi','octave/semitone readout preserves signed offset');
 check(octaveSemitoneText(11.999)==='1 oct 0 semi'&&octaveSemitoneText(0)==='0 oct 0 semi'&&octaveSemitoneText(Infinity)==='','octave/semitone readout handles carry, zero and undefined frequency');
