@@ -5,11 +5,12 @@ const {readFile}=require('node:fs/promises');
 const {resolve,extname,sep}=require('node:path');
 const {chromium}=require('playwright');
 const root=resolve(__dirname,'..');
+let servedRoot=process.env.PREVIOUS_APP_ROOT?resolve(process.env.PREVIOUS_APP_ROOT):root;
 const types={'.html':'text/html','.css':'text/css','.mjs':'text/javascript','.js':'text/javascript','.json':'application/json','.svg':'image/svg+xml','.ini':'text/plain','.png':'image/png'};
 const server=createServer(async(req,res)=>{
  const pathname=new URL(req.url,'http://localhost').pathname;
  if(pathname==='/seed'){res.writeHead(200,{'Content-Type':'text/html'}).end('<!doctype html><title>Storage seed</title>');return;}
- const file=resolve(root,'.'+pathname.replace(/^\/$/,'/index.html'));if(!file.startsWith(root+sep)){res.writeHead(403).end();return;}
+ const file=resolve(servedRoot,'.'+pathname.replace(/^\/$/,'/index.html'));if(!file.startsWith(servedRoot+sep)){res.writeHead(403).end();return;}
  try{res.writeHead(200,{'Content-Type':types[extname(file)]??'application/octet-stream','Cache-Control':'no-store'}).end(await readFile(file));}catch{if(!res.headersSent)res.writeHead(404);res.end();}
 });
 async function run(){
@@ -38,8 +39,8 @@ async function run(){
   const status=()=>page.locator('#project-status').innerText();
   await page.locator('[data-screen="projects-palette"]').click();await page.locator('#global-menu-close').click();await waitReady();
   assert.match(await status(),/^Unsaved/);assert.equal(await page.locator('#project-list [role=option][value="Old Project"]').count(),0);
-  const snapshot=()=>page.evaluate(async()=>{
-   const {decodeArchive}=await import('/v141/archive-codec.mjs');
+  const snapshot=()=>page.evaluate(async version=>{
+   const {decodeArchive}=await import('/'+version+'/archive-codec.mjs');
    const db=await new Promise((r,j)=>{const open=indexedDB.open('pin-synth-storage-v2',1);open.onsuccess=()=>r(open.result);open.onerror=()=>j(open.error);});
    const records=await new Promise((r,j)=>{const q=db.transaction('records','readonly').objectStore('records').getAll();q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error);});db.close();
    const raw=Object.fromEntries(records.map(x=>[x.key,decodeArchive(x.value)]));
@@ -47,7 +48,7 @@ async function run(){
    const dir=await (await navigator.storage.getDirectory()).getDirectoryHandle('pin-synth-projects-v2');
    const files={};for await(const [name,handle] of dir.entries()){const blob=await handle.getFile();files[name]={size:blob.size};}
    return {manifest,records:raw,files,binary:records.every(x=>x.value instanceof Uint8Array)};
-  });
+  },servedRoot===root?'v142':'v141');
   const first=await snapshot();assert.ok(first.binary);assert.deepEqual(first.manifest.projects.map(p=>p.name),['Demo']);assert.equal(Object.keys(first.files).length,2);
   console.log('PASS fresh binary storage ignores old app data');
   await go('matrix-palette');
@@ -66,10 +67,20 @@ async function run(){
   await saveAs('sequence','Test Sequence');await page.waitForFunction(()=>document.querySelector('#saved-sequences').value==='Test Sequence');
   await go('projects-palette');await saveAs('project','Test Project');await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Test Project'));await waitReady();
   assert.match(await status(),/^Test Project.*1 patch.*1 sequence/);
+  if(servedRoot!==root){
+   const previous=await snapshot();servedRoot=root;
+   await page.reload();await waitReady();
+   assert.equal(await page.locator('html').getAttribute('data-version'),'142');
+   assert.match(await status(),/^Test Project.*1 patch.*1 sequence/);
+   const next=await snapshot();
+   assert.deepEqual(next.manifest,previous.manifest);
+   assert.deepEqual(next.files,previous.files);
+   console.log('PASS real v141 to v142 reload retains project files, catalog and working selection');
+  }
   let saved=await snapshot();assert.ok(saved.binary);assert.equal(saved.manifest.active,'Test Project');assert.equal(saved.manifest.projects[0].file,first.manifest.projects[0].file);
   const exportButton=page.locator('#project-list-actions button').filter({hasText:/^Export current$/i});
   const downloadPromise=page.waitForEvent('download');await exportButton.click();const download=await downloadPromise;
-  const {decodeArchive}=await import('../v141/archive-codec.mjs');const exported=decodeArchive(await readFile(await download.path()));
+  const {decodeArchive}=await import('../v142/archive-codec.mjs');const exported=decodeArchive(await readFile(await download.path()));
   assert.equal(exported.name,'Test Project');assert.equal(exported.patches[0].name,'Test Patch');assert.equal(exported.sequences[0].name,'Test Sequence');assert.ok(exported.workspace.history.length);
   assert.ok(exported.workspace.state.current);assert.ok(exported.workspace.sequence.steps.length);
   console.log('PASS shared blank Save As, binary project export with editor state and undo');
@@ -107,7 +118,7 @@ async function run(){
   const seqFile=await seqExport;const seqData=decodeArchive(await readFile(await seqFile.path()));assert.equal(seqData.kind,'sequences');assert.equal(seqData.sequences[0].name,'Test Sequence');
   console.log('PASS unchanged project save retains file, reimport restores workspace and undo, patch/sequence MessagePack exports');
   if(process.env.LARGE_PROJECT_TEST){
-   const {fixture}=await import('./project-fixture.mjs'),{encodeArchive}=await import('../v141/archive-codec.mjs'),{projectExport}=await import('../v141/projects.mjs');
+   const {fixture}=await import('./project-fixture.mjs'),{encodeArchive}=await import('../v142/archive-codec.mjs'),{projectExport}=await import('../v142/projects.mjs');
    const large=fixture('Large Project',2000,60,1000,12000),packed=encodeArchive(projectExport([large]));
    console.log('Large project export bytes:',packed.byteLength);
    await go('projects-palette');
@@ -122,6 +133,14 @@ async function run(){
    assert.ok(await page.locator('#sequence-steps .seq-step').count()<1000);
    await page.evaluate(()=>{window.longTasks=[];window.longTaskObserver.observe({type:'longtask',buffered:false});});
    await page.locator('#save-project').click();await waitReady();
+   const largeDownload=page.waitForEvent('download');await exportButton.click();
+   const largeExport=decodeArchive(await readFile(await (await largeDownload).path()));
+   assert.equal(largeExport.patches.length,2000);
+   assert.equal(largeExport.sequences.length,60);
+   assert.ok(largeExport.sequences.every(s=>s.sequence.steps.length===1000));
+   assert.equal(largeExport.workspace.history.length,12000);
+   assert.equal(largeExport.workspace.sequenceHistory.length,12000);
+   console.log('PASS large project export retains 60,000 steps and both complete undo histories');
    await page.locator('#project-list [value="Demo"]').click();await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Demo'),null,{timeout:90000});await waitReady();
    console.log('Large project long-task durations (ms):',await page.evaluate(()=>window.longTasks.map(x=>Math.round(x))));
    console.log('PASS large project import, activation, save and switch with 24,000 undo entries');

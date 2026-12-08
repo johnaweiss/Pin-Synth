@@ -52,7 +52,7 @@ let activeSpinner=null;
 export function bindNumberSpinner(element,options){
  // SVG and HTML support the same pointer and keyboard events.
  const handle=/** @type {HTMLElement} */(/** @type {unknown} */(element));
- const {min,max,step,getValue,setValue,pixelsPerTick=12,friction=240,axis="xy",desktopJog=true,vertical,horizontalEnabled=()=>true,fling=true,coalesce=false,onStart=()=>{},onEnd=()=>{},onTap,isEnabled=()=>true}=options;
+ const {min,max,step,getValue,setValue,pixelsPerTick=12,friction=240,axis="xy",desktopJog=true,vertical,horizontalEnabled=()=>true,fling=true,coalesce=false,onStart=()=>{},onEnd=()=>{},onTap,isEnabled=()=>true,isMixed=()=>false}=options;
  let drag=null,frame=null,position=0,velocity=0,lastTime=0,active=false,pending=null,moveFrame=null,entry=null;
  const start=()=>{if(!active){if(activeSpinner&&activeSpinner!==stop)activeSpinner();activeSpinner=stop;active=true;onStart();}};
  const coord=e=>(e.clientX-(axis==="x"?0:e.clientY))/(drag?.pixels??1);
@@ -61,7 +61,7 @@ export function bindNumberSpinner(element,options){
  function setTick(tick){
   position=Math.max(0,Math.min(maxTick,tick));
   const value=snapSpinner(min+position*step,min,max,step);
-  if(value===getValue())return;
+  if(value===getValue()&&!isMixed())return;
   setValue(value);
   // A consumer may clamp the edit to a tighter effective limit (e.g. an
   // envelope's remaining time). Do not accumulate invisible jog overshoot.
@@ -85,7 +85,7 @@ export function bindNumberSpinner(element,options){
   current.remove();
   if(commit&&value!==''&&Number.isFinite(Number(value))&&isEnabled()&&horizontalEnabled()){
    const next=snapSpinner(Number(value),min,max,step);
-   if(next!==getValue()){start();setTick((next-min)/step);stop();}
+   if(next!==getValue()||isMixed()){start();setTick((next-min)/step);stop();}
   }
   if(refocus)handle.focus?.({preventScroll:true});
  }
@@ -93,7 +93,7 @@ export function bindNumberSpinner(element,options){
   if(!isEnabled()||!horizontalEnabled()||entry)return;
   stop();
   if(activeSpinner&&activeSpinner!==stop)activeSpinner();
-  const value=initial??getValue();
+  const value=initial??(isMixed()?'':getValue());
   entry=mountSpinnerEntry(handle,value);activeSpinner=stop;
   const input=entry.input;
   // Signed fields need a minus key even on mobile keyboards.
@@ -165,7 +165,7 @@ export function bindNumberSpinner(element,options){
  });
  handle.setAttribute('role','spinbutton');handle.setAttribute("tabindex","0");
  handle.setAttribute('aria-valuemin',String(min));handle.setAttribute('aria-valuemax',String(max));
- return {stop,refresh(){handle.setAttribute('aria-valuenow',String(getValue()));}};
+ return {stop,refresh(){if(isMixed()){handle.removeAttribute?.('aria-valuenow');handle.setAttribute('aria-valuetext','Mixed values');}else{handle.setAttribute('aria-valuenow',String(getValue()));if(options.isMixed)handle.removeAttribute?.('aria-valuetext');}}};
 }
 
 // Build the two envelope editors from one structure, before binding controls.
@@ -184,7 +184,7 @@ export function mountEnvelopeEditors(host){
  host.innerHTML=[['amp','Amplitude'],['freq','Frequency']].map(([kind,title])=>{
   const graph='<synth-envelope id="'+kind+'-graph"></synth-envelope>';
   const viewport=kind==='freq'?'<div class="freq-graph-row"><div class="freq-scale-control"><output id="freq-scale" tabindex="0" aria-label="Vertical frequency scale in octaves" title="Drag, scroll or type to set visible octave span">4</output><span id="freq-scale-unit">oct</span></div>'+graph+'</div>':graph;
-  return '<div class="envelope-editor" id="'+kind+'-editor"><div class="env-heading"><div class="env-title"><h3 id="'+kind+'-heading">'+title+' envelope</h3><span class="env-bypass-status" id="'+kind+'-envelope-status" hidden></span></div></div><div class="envelope-editor-toggles"><label class="envelope-enable target-envelope-toggle"><input id="'+kind+'-envelope-enabled" type="checkbox"><span id="'+kind+'-enable-label">Enabled</span></label><label class="envelope-enable"><input id="global-'+(kind==='amp'?'amplitude':'frequency')+'-envelopes" type="checkbox" role="switch" checked aria-label="Enable all '+title.toLowerCase()+' envelopes"><span>Global enabled</span></label></div><div class="env-profile"><button type="button" class="profile-picker" id="'+kind+'-profile" aria-haspopup="dialog">Unsaved</button><button type="button" id="'+kind+'-profile-save">Save</button><button type="button" id="'+kind+'-profile-delete">Delete</button></div>'+viewport+'<div class="env-values" aria-label="'+title+' envelope parameters">'+row(kind,envelopeTimeControls,'time')+row(kind,envelopeLevelControls,'level')+'</div></div>';
+  return '<div class="envelope-editor" id="'+kind+'-editor"><div class="env-heading"><div class="env-title"><h3 id="'+kind+'-heading">'+title+' envelope</h3><span class="env-bypass-status" id="'+kind+'-envelope-status" hidden></span></div></div><div class="envelope-editor-toggles"><label class="envelope-enable target-envelope-toggle"><input id="'+kind+'-envelope-enabled" type="checkbox"><span id="'+kind+'-enable-label">Enabled</span></label></div><div class="env-profile"><button type="button" class="profile-picker" id="'+kind+'-profile" aria-haspopup="dialog">Unsaved</button><button type="button" id="'+kind+'-profile-save">Save</button><button type="button" id="'+kind+'-profile-delete">Delete</button></div>'+viewport+'<div class="env-values" aria-label="'+title+' envelope parameters">'+row(kind,envelopeTimeControls,'time')+row(kind,envelopeLevelControls,'level')+'</div></div>';
  }).join('');
 }
 

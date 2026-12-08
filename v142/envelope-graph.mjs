@@ -41,6 +41,11 @@ export function visibleEnvelopeLegs(mixedFields=[],held=false){
  const vertices=[levels[0],...time.map((t,i)=>t&&levels[i])];
  return {legs:vertices.slice(1).map((v,i)=>v&&vertices[i]),handles:vertices.slice(1)};
 }
+/** Agreement for independent stage indicators, without an absolute time axis. */
+export function mixedEnvelopeIndicators(mixedFields=[],held=false){
+ const m=new Set(mixedFields),known=(...fields)=>fields.every(f=>!m.has(f));
+ return {legs:[known('delay','startLevel'),known('attack','startLevel','level'),known('sustain','level'),known('release','level',...(held?[]:['endLevel']))],dots:[known('startLevel'),known('level'),known('level'),known('endLevel')],times:['delay','attack','sustain','release'].map(f=>known(f))};
+}
 export function fitFrequencyViewport(envelope,minimumScale=1,minimum=-12,maximum=12,maxSpan=10){
  const points=['startLevel','level','endLevel'].map(f=>oct(envelope[f],{octaveMin:minimum}));
  if(envelope.release===null)points.pop();
@@ -59,7 +64,7 @@ export function registerEnvelopeGraph(config){
   rememberTimes(){for(const f of ['release'])if(Number.isFinite(this.env[f]))this.lastFinite.set(this.scope+':'+f,this.env[f]);}
   clampViewport(v){const lo=octaves.min+this.scale/2,hi=octaves.max-this.scale/2;return lo<=hi?clamp(v,lo,hi):(octaves.min+octaves.max)/2;}
   setScale(v){this.requestedScale=clamp(v,scaleConfig.min,scaleConfig.max);this.fit();this.paint();}
-  fit(){if(!this.options.log)return;const v=fitFrequencyViewport(this.env,this.requestedScale??scaleConfig.default,octaves.min,octaves.max,scaleConfig.max);this.scale=v.scale;this.viewport=v.viewport;this.options.scale=v.scale;this.options.viewport=v.viewport;}
+  fit(){if(!this.options.log||this.options.mixed)return;const v=fitFrequencyViewport(this.env,this.requestedScale??scaleConfig.default,octaves.min,octaves.max,scaleConfig.max);this.scale=v.scale;this.viewport=v.viewport;this.options.scale=v.scale;this.options.viewport=v.viewport;}
   followLevel(value,fraction=.5){if(!this.options.log)return;const v=oct(value,this.options);const y=levelY(value,this.options);if(y<0||y>this.options.height)this.viewport=this.clampViewport(v+(fraction-.5)*this.scale);this.options.viewport=this.viewport;}
   observeSize(){const svg=this.querySelector('svg');this.observer?.disconnect();this.observer=new ResizeObserver(([e])=>{const {width,height}=e.contentRect;if(width<=0||height<=0)return;const freq=this.id==='freq-graph',left=freq?39:13,margin=left+13;this.plotWidth=graphPlotWidth(width,height,margin);this.options.width=this.plotWidth;svg.setAttribute('viewBox',(-left)+' -12 '+(this.plotWidth+margin)+' 116');this.paint();});this.observer.observe(svg);}
   disconnectedCallback(){this.observer?.disconnect();this.stop();}
@@ -68,7 +73,7 @@ export function registerEnvelopeGraph(config){
    const isFreq=this.id==='freq-graph';this.options.log=isFreq;
    if(isFreq){try{this.viewport=this.clampViewport(Number(localStorage.getItem('pin-synth-frequency-viewport-center'))||0);}catch{}}
    const clipId=this.id+'-plot-clip';
-   this.innerHTML='<svg viewBox="-13 -12 338 116" aria-label="Envelope graph"><defs><clipPath id="'+clipId+'"><rect data-plot-clip x="0" y="0" width="300" height="92"/></clipPath></defs><path class="env-octave-grid"/><g class="env-octaves"/><rect class="env-viewport-drag" x="0" y="0" height="92" width="300" aria-label="Drag empty space to move frequency viewport"/><path class="env-axis"/><path class="env-guide"/><path class="env-line" clip-path="url(#'+clipId+')"/><path class="env-drag-line" clip-path="url(#'+clipId+')"><title>Drag entire envelope vertically</title></path>'+envelopeHandles.map(h=>'<circle class="'+h.className+'" data-handle="'+h.id+'" r="'+h.radius+'" tabindex="0" aria-label="'+h.label+'"/>').join('')+'</svg><div class="env-axis-label"><span>0 s</span><span data-scale></span></div>';
+   this.innerHTML='<svg viewBox="-13 -12 338 116" aria-label="Envelope graph"><defs><clipPath id="'+clipId+'"><rect data-plot-clip x="0" y="0" width="300" height="92"/></clipPath></defs><g class="env-mixed-schematic"/><path class="env-octave-grid"/><g class="env-octaves"/><rect class="env-viewport-drag" x="0" y="0" height="92" width="300" aria-label="Drag empty space to move frequency viewport"/><path class="env-axis"/><path class="env-guide"/><path class="env-line" clip-path="url(#'+clipId+')"/><path class="env-drag-line" clip-path="url(#'+clipId+')"><title>Drag entire envelope vertically</title></path>'+envelopeHandles.map(h=>'<circle class="'+h.className+'" data-handle="'+h.id+'" r="'+h.radius+'" tabindex="0" aria-label="'+h.label+'"/>').join('')+'</svg><div class="env-axis-label"><span>0 s</span><span data-scale></span></div>';
    const svg=this.querySelector('svg'),start=()=>{this.gestureDuration=envelopeGeometry(this.env,this.options).duration;this.editing=true;this.dispatchEvent(new CustomEvent('envelopestart',{bubbles:true}));},end=()=>{this.gestureDuration=null;this.editing=false;this.dispatchEvent(new CustomEvent('envelopeend',{bubbles:true}));this.paint();};
    const pixels=()=>Math.max(.001,Math.hypot(svg.getScreenCTM()?.a??1,svg.getScreenCTM()?.b??0)*this.options.width*times.step/(this.gestureDuration||envelopeGeometry(this.env,this.options).duration));
    const screenY=()=>Math.max(.001,Math.hypot(svg.getScreenCTM()?.c??0,svg.getScreenCTM()?.d??1));
@@ -102,16 +107,37 @@ export function registerEnvelopeGraph(config){
   }
   configure(value,options={}){
    const scope=options.scope??'',changedScope=scope!==this.scope;if(changedScope){this.stop();this.scope=scope;}if(this.editing)return;
-   const next=clampEnvelopeTimes(value,times.max),changed=changedScope||['startLevel','level','endLevel','release'].some(f=>next[f]!==this.env[f]);
-   this.env=next;this.options={...defaults,...options,width:this.plotWidth,scale:this.scale,viewport:this.viewport};if(changed&&options.log)this.fit();
-   this.disabled=!!options.disabled;this.noDelay=!!options.noDelay;this.verticalDrag=options.verticalDrag!==false;
+   const next=options.mixed?{...value}:clampEnvelopeTimes(value,times.max),changed=changedScope||['startLevel','level','endLevel','release'].some(f=>next[f]!==this.env[f]);
+   this.env=next;this.options={...defaults,...options,width:this.plotWidth,scale:this.scale,viewport:this.viewport};if(changed&&options.log&&!options.mixed)this.fit();
+   this.disabled=!!options.disabled||!!options.mixed;this.noDelay=!!options.noDelay;this.verticalDrag=options.verticalDrag!==false;
    this.toggleAttribute('data-disabled',this.disabled);this.toggleAttribute('data-no-delay',this.noDelay);this.toggleAttribute('data-mixed',!!options.mixed);this.toggleAttribute('data-bypassed',!!options.bypassed);this.toggleAttribute('data-no-vertical-drag',!this.verticalDrag);
-   this.rememberTimes();this.paint();
+   if(!options.mixed)this.rememberTimes();this.paint();
   }
   stop(){this.finishDrag?.();this.spinners.forEach(s=>s.stop());}
   change(values,levelShift=undefined){if(this.noDelay)delete values.delay;let fields=Object.keys(values),e=clampEnvelopeTimes({...this.env,...values},times.max);if(this.options.log&&!this.options.mixed){e=limitFrequencyEnvelope(e,frequencyEnvelopeLimits(config),fields.length===1?fields[0]:null);fields=Object.keys(e).filter(k=>e[k]!==this.env[k]);}if(fields.every(k=>e[k]===this.env[k]))return;this.env=e;this.rememberTimes();this.paint();this.dispatchEvent(new CustomEvent('envelopechange',{detail:{envelope:{...e},fields,levelShift},bubbles:true}));}
   paint(){
-   const line=this.querySelector('.env-line');if(!line)return;const o=this.options,g=envelopeGeometry(this.env,o),w=o.width;
+   const line=this.querySelector('.env-line');if(!line)return;const o=this.options,w=o.width,schematic=this.querySelector('.env-mixed-schematic');
+   const axis=this.querySelector('.env-axis-label');
+   axis.firstElementChild.textContent=o.mixed?'':'0 s';
+   if(o.mixed){
+    const e=this.env,known=mixedEnvelopeIndicators(o.mixedFields,e.release===null),step=w/4,labels=['Delay','Attack','Sustain','Release'];
+    const levels=[e.startLevel,e.level,e.level,e.endLevel],start=[e.startLevel,e.startLevel,e.level,e.level],end=[e.startLevel,e.level,e.level,e.release===null?e.level:e.endLevel];
+    // Independent stage cards: proportions and positions are schematic, never a guessed curve.
+    const y=v=>o.log?clamp(o.height*(.5-oct(v,o)/(o.octaveMax-o.octaveMin)),8,o.height-16):clamp(levelY(v,o),8,o.height-16);
+    schematic.innerHTML=labels.map((label,i)=>{
+     const x=i*step+3,right=(i+1)*step-3,mid=(x+right)/2;
+     const duration=known.times[i]?'':' · ?';
+     const image=known.legs[i]?'<path d="M'+(x+5)+' '+y(start[i])+'L'+(right-5)+' '+y(end[i])+'" class="mixed-known-leg"/>':'';
+     const dot=known.dots[i]?'<circle cx="'+(right-5)+'" cy="'+y(levels[i])+'" r="4" class="mixed-known-dot"/>':'';
+     return '<rect class="mixed-stage" x="'+x+'" y="0" width="'+Math.max(1,step-6)+'" height="'+o.height+'"/>'+image+dot+'<text class="mixed-stage-label" x="'+mid+'" y="'+(o.height-3)+'" text-anchor="middle">'+label+duration+'</text>';
+    }).join('');
+    for(const sel of ['.env-line','.env-drag-line','.env-axis','.env-guide','.env-octave-grid'])this.querySelector(sel).setAttribute('d','');
+    this.querySelector('.env-octaves').innerHTML='';this.querySelector('.env-viewport-drag').style.pointerEvents='none';
+    for(const h of envelopeHandles){const el=this.querySelector('[data-handle='+h.id+']');el.style.display='none';el.setAttribute('aria-disabled','true');}
+    this.querySelector('[data-scale]').textContent='Mixed values · individual stages (not time scaled)';
+    return;
+   }
+   schematic.innerHTML='';const g=envelopeGeometry(this.env,o);
    this.querySelector('[data-plot-clip]').setAttribute('width',w);
    const visible=visibleEnvelopeLegs(o.mixedFields,g.held);const path=g.points.slice(1).map((p,i)=>visible.legs[i]?'M'+g.points[i].join(',')+'L'+p.join(','):'').join(' ');line.setAttribute('d',path);this.querySelector('.env-drag-line').setAttribute('d',path);this.querySelector('.env-axis').setAttribute('d',g.axis);
    const backdrop=this.querySelector('.env-viewport-drag');backdrop.setAttribute('width',w);backdrop.style.pointerEvents=o.log?'all':'none';

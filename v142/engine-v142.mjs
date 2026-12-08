@@ -542,8 +542,6 @@ class PatchEngine extends AudioWorkletProcessor {
   this.volume=this.volumeTarget=config.volume;this.stepVolume=this.stepVolumeTarget=1;this.stepSoftClip=true;
   this.reverbUnlocked=!!config.reverbUnlocked;this.reverbIndependence=Number(this.reverbUnlocked);
   // Global listening preferences are deliberately not part of a patch.
-  this.amplitudeEnvelopesEnabled=config.amplitudeEnvelopesEnabled!==false;
-  this.frequencyEnvelopesEnabled=config.frequencyEnvelopesEnabled!==false;
   this.masterEnv=envelopeSpec({...config.masterEnv??defaultEnvelope,delay:0},true,this.dspRate);this.masterAge=0;
   this.sourceEnvs=t.oscillators.map((_,i)=>envelopeSpec(config.sourceEnvs?.[i],false,this.dspRate));this.sourceAges=new Float64Array(t.oscillators.length);
   this.masterControl=control();this.sourceControls=t.oscillators.map(control);this.envelopeSlew=Math.max(2,Math.round(this.dspRate*.005));
@@ -657,15 +655,6 @@ class PatchEngine extends AudioWorkletProcessor {
      this.applyPreset(m.patch);
      if(this.sequenceRunning)this.postFrequencyState();
      break;
-    case 'envelope-enable':{
-     const field=m.kind==='amp'?'amplitudeEnvelopesEnabled':m.kind==='freq'?'frequencyEnvelopesEnabled':null;
-     if(field&&typeof m.enabled==='boolean'&&this[field]!==m.enabled){
-      this[field]=m.enabled;
-      if(m.kind==='freq'){for(let n=0;n<this.topology.audioCount;n++)arm(this.sourceControls[n],this.envelopeSlew);}
-      else{arm(this.masterControl,this.envelopeSlew);for(const row of this.routes)for(const p of row)arm(p.ampControl,this.envelopeSlew);}
-     }
-     break;
-    }
     case 'trigger-envelopes':this.retriggerAll();break;
     case 'sequence-envelope-edit':this.editSequenceEnvelope(m.kind,m.edits,m.voice);break;
     case 'sequence-envelope-clear':this.clearSequenceEnvelopeEdits();break;
@@ -1288,11 +1277,11 @@ class PatchEngine extends AudioWorkletProcessor {
  renderOutgoing(n){
   const routes=this.outgoing[n],running=this.running;
   for(let i=0;i<routes.length;i++){const p=routes[i];
-   p.signal=this.wave[p.source]*(p.feedbackControl?p.ampControl.value:slew(p.ampControl,this.amplitudeEnvelopesEnabled?envelopeValue(p.ampEnv,p.ampAge):1,this.envelopeSlew));
+   p.signal=this.wave[p.source]*(p.feedbackControl?p.ampControl.value:slew(p.ampControl,envelopeValue(p.ampEnv,p.ampAge),this.envelopeSlew));
    if(running)p.ampAge++;
   }
  }
- sourceScale(n){return this.frequencyEnvelopesEnabled?envelopeValue(this.sourceEnvs[n],this.sourceAges[n]):1}
+ sourceScale(n){return envelopeValue(this.sourceEnvs[n],this.sourceAges[n])}
  renderSourceScale(n){return slew(this.sourceControls[n],this.sourceScale(n),this.envelopeSlew)*(n<this.topology.audioCount?this.centerScale:1);}
  // Split instantaneous self-feedback coefficients from incoming sources.
  // Only the comparator's own triangle/square PWM and square FM routes use
@@ -1303,7 +1292,7 @@ class PatchEngine extends AudioWorkletProcessor {
    p.gain+=(p.target-p.gain)*this.dspSmooth;
    const src=this.topology.sources[p.source];
    if(p.feedbackControl){
-    const g=p.gain*slew(p.ampControl,this.amplitudeEnvelopesEnabled?envelopeValue(p.ampEnv,p.ampAge):1,this.envelopeSlew);
+    const g=p.gain*slew(p.ampControl,envelopeValue(p.ampEnv,p.ampAge),this.envelopeSlew);
     if(this.diagnosticTapsActive)p.diagnosticValue=g;
     if(src.wave==='Triangle')tri+=g;else square+=g;
     continue;
@@ -1568,7 +1557,7 @@ class PatchEngine extends AudioWorkletProcessor {
       this.renderOutgoing(n);this.step[n]=step;if(p+step>=1)this.nextSyncWrapMask|=1<<n;this.phase[n]=wrap(p+step);
      }
      const order=this.order;for(let n=0;n<order.length;n++)this.oscillator(order[n]);
-     masterGain=slew(this.masterControl,this.amplitudeEnvelopesEnabled?envelopeValue(this.masterEnv,this.masterAge):1,this.envelopeSlew);
+     masterGain=slew(this.masterControl,envelopeValue(this.masterEnv,this.masterAge),this.envelopeSlew);
      if(this.running){this.masterAge++;for(let n=0;n<this.frequency.length;n++)this.sourceAges[n]++;}
     }
     if(this.pinSoloMix!==this.pinSoloTarget){
@@ -1675,7 +1664,7 @@ class PatchEngine extends AudioWorkletProcessor {
     const renderFrequency=Array.from(this.step,v=>v*this.dspRate),limited=Array.from(this.rateLimited).flatMap((v,i)=>v?[i]:[]);
     const sync=[];for(let n=0;n<this.topology.audioCount;n++)if(this.routes[this.topology.oscillators[n].inputOffset+3].some(p=>p.connected&&p.target>0))sync.push({osc:n,hz:this.syncCounts[n]*sampleRate/this.meterFrames});
     const outputEnvelopes=this.routes[this.topology.output].filter(p=>p.connected).map(p=>({key:p.source+':'+p.row,value:p.ampControl.value}));
-    this.port.postMessage({type:'matrix-signal',id:this.sourceId,engineRevision:141,wet:this.wet,wetTarget:this.wetTarget,reverbActive:this.buses.some(b=>b.reverb.active),reverbFrames:this.buses.reduce((sum,b)=>sum+b.reverbFrames,0),renderGaps:this.renderGaps,renderGapFrames:this.renderGapFrames,dspRate:this.dspRate,channels,pwm,sync,masterEnvelope:this.masterControl.value,outputEnvelopes,frequency:Array.from(this.frequencyTarget),renderFrequency,limited,peak:Math.max(...channels.map(c=>c.peak)),span:Math.max(...channels.map(c=>c.span)),frame:contextStart+out.length});
+    this.port.postMessage({type:'matrix-signal',id:this.sourceId,engineRevision:142,wet:this.wet,wetTarget:this.wetTarget,reverbActive:this.buses.some(b=>b.reverb.active),reverbFrames:this.buses.reduce((sum,b)=>sum+b.reverbFrames,0),renderGaps:this.renderGaps,renderGapFrames:this.renderGapFrames,dspRate:this.dspRate,channels,pwm,sync,masterEnvelope:this.masterControl.value,outputEnvelopes,frequency:Array.from(this.frequencyTarget),renderFrequency,limited,peak:Math.max(...channels.map(c=>c.peak)),span:Math.max(...channels.map(c=>c.span)),frame:contextStart+out.length});
     this.resetMeter();
    }
   }
@@ -1684,7 +1673,7 @@ class PatchEngine extends AudioWorkletProcessor {
    this.startupReadyFrames+=out.length;
    if(this.startupReadyFrames>=sampleRate*.75){
     this.startupReadyPending=false;
-    this.port.postMessage({type:'startup-ready',engineRevision:141,frame:contextStart+out.length,stableFrames:this.startupReadyFrames});
+    this.port.postMessage({type:'startup-ready',engineRevision:142,frame:contextStart+out.length,stableFrames:this.startupReadyFrames});
    }
   }
   this.lastContextEnd=contextStart+out.length;

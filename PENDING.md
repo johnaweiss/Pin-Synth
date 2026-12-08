@@ -1,6 +1,17 @@
 # Approved pending work after v138
 
-## v141 — completed implementation, awaiting publication approval
+## v142 — completed source batch; publication pending
+- Main menu Update Available action above console navigation; minimum height includes it and actual last console.
+- Half-width Output volume, shorter shared native horizontal sliders across consoles. Removed Measuring playback status only; diagnostic measurement retained.
+- Center frequencies in oscillator headers and first LFO source row, with no separate summary row.
+- Five envelope targets: Pin, Source, Master, All, Random. Selecting a source opens frequency only; selecting modulation/OUT pins opens amplitude only. Controls separate: modulation pin volume; OUT connection volume and pan; source frequency. Master amplitude only (frequency editor disabled); All retains combined scope; Random templates are separate.
+- Removed redundant Global scope button and both global envelope bypass switches, preferences, diagnostics and DSP handling. Every target checkbox is Enabled. Random checked uses distributions, unchecked fully random. Pin envelope clipboard and multi-pin Random Envelopes affect amplitude only, not shared source frequency envelopes.
+- Mixed Pin or All targets show only genuine agreement per individual numeric field. A neutral stage schematic shows agreed legs and dots without an invented time scale or last-selected/average values. Editing a numeric item applies to every target; a precise curve appears only after agreement. Single-target and template shapes remain concrete.
+- Defer Output and pin scope drawing while hidden (including hidden browser tabs); preserve audio and diagnostic processing.
+- Reuse v141 storage format with no reset or migration; actual v141→v142 browser reload tested.
+- Reproducible large importable test archive: 2,000 patches, 60 × 1,000-step sequences, 12,000 entries in each undo history. Generator: node tests/create-large-project.mjs /path/to/Large-test.project.msgpack. MessagePack size 5,067,784 bytes. Browser import, activation, save, export, switching and both undo histories verified. Performance investigation remains open for long tasks during very large imports and saves.
+
+## v141 — published source (approved, main commit 0d27b1d)
 
 - Main menu: Update Available, no Menu heading, shared Close × at top, move-only top grip, bottom-only resizing constrained by the actual screen buttons and content. Synthesizer replaces Patch Matrix. Add panel stays open through repeated additions, closes via the shared X or outside click.
 - Envelope editor: mutually exclusive Pin, Master, All, Random targets, in that order. Selecting a pin switches to Pin. Master edits amplitude only; All excludes master. Independent global amplitude and frequency bypasses (frequency includes LFOs, per latest correction). Random's per-editor Use distributions checkbox: enabled uses configured distributions; disabled is fully random, for both Random Patch and Random Envelopes. No separate New Random button or Random Patch dropdown.

@@ -32,6 +32,9 @@ async function run(){
     screens:screens.map(x=>x.dataset.screen),actual:[...document.querySelectorAll('#instrument > .palette[id]')].map(x=>x.id),scroll:c.scrollHeight,client:c.clientHeight};
   });
   const drag=async(locator,x,y)=>{const b=await locator.boundingBox();await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();await page.mouse.move(x??b.x+b.width/2,y,{steps:6});await page.mouse.up();await page.waitForTimeout(50);};
+  await page.evaluate(()=>document.querySelector('#update-available').hidden=false);
+  assert.equal(await menu.locator('#update-available').innerText(),'Update Available');
+  assert.ok(await menu.locator('#update-available').evaluate(el=>!!(el.compareDocumentPosition(document.querySelector('[data-screen]'))&Node.DOCUMENT_POSITION_FOLLOWING)));
   const initial=await menuGeometry();assert.deepEqual(initial.screens,initial.actual);
   await drag(bottom,null,5);const small=await menuGeometry();
   assert.ok(Math.abs(small.contentBottom-small.lastScreen)<=2,'minimum must include exactly the last screen: '+JSON.stringify(small));
@@ -55,6 +58,63 @@ async function run(){
   await add.locator('#matrix-add-close').click();assert.ok(!(await add.isVisible()),'shared X closes Add');
   await page.locator('#matrix-add-toggle').click();await page.locator('#matrix-control-title').click();assert.ok(!(await add.isVisible()),'outside click closes Add');
   console.log('PASS repeated instrument adds, shared close and outside dismissal');
+  // Select two connected modulation pins; set their times independently.
+  const a=page.locator('[data-pin-key="0:1"]'),b=page.locator('[data-pin-key="3:1"]');
+  await a.click();
+  assert.equal(await page.locator('#envelope-target-pin').getAttribute('aria-pressed'),'true');
+  assert.ok(await page.locator('#amp-editor').isVisible());
+  for(const id of ['freq-editor','pin-pan-control','frequency-editor'])assert.ok(!(await page.locator('#'+id).isVisible()),'mod pin hides '+id);
+  const set=async(field,value)=>{
+   const el=page.locator('#amp-'+field+'-value');await el.focus();await el.press('F2');
+   const entry=page.locator('.spinner-entry-input');await entry.fill(String(value));await entry.press('Enter');
+  };
+  await set('attack',1);await set('level',.3);
+  await b.click();await set('attack',2);await set('level',.7);
+  await a.click({modifiers:['Control']});
+  assert.equal(await page.locator('#amp-attack-value').innerText(),'—');
+  assert.equal(await page.locator('#amp-level-value').innerText(),'—');
+  assert.equal(await page.locator('#amp-graph .env-line').getAttribute('d'),'');
+  assert.equal(await page.locator('#amp-graph .mixed-stage').count(),4);
+  await set('attack',3);
+  assert.equal(await page.locator('#amp-attack-value').innerText(),'3 s');
+  assert.equal(await page.locator('#amp-level-value').innerText(),'—');
+  await set('level',.5);
+  assert.equal(await page.locator('#amp-level-value').innerText(),'50%');
+  // Other fields may still disagree. No concrete curve until every parameter agrees.
+  for(const [field,value] of Object.entries({delay:1,sustain:4,release:5,startLevel:.2,endLevel:.1}))await set(field,value);
+  await page.locator('#amp-envelope-enabled').check();
+  assert.equal(await page.locator('#amp-graph').getAttribute('data-mixed'),null);
+  assert.ok((await page.locator('#amp-graph .env-line').getAttribute('d')).length>0);
+  await page.locator('#instrument-heading-0').click();
+  assert.equal(await page.locator('#envelope-target-source').getAttribute('aria-pressed'),'true');
+  assert.ok(await page.locator('#freq-editor').isVisible());assert.ok(await page.locator('#frequency-editor').isVisible());
+  for(const id of ['amp-editor','pin-editor','pin-pan-control'])assert.ok(!(await page.locator('#'+id).isVisible()),'source hides '+id);
+  await page.locator('#envelope-target-pin').click();
+  assert.equal(await page.locator('#amp-attack-value').innerText(),'3 s');
+  assert.equal(await page.locator('#selected-pin-id').innerText(),'2 pins selected');
+  assert.equal(await page.locator('#matrix-deselect').count(),0);
+  assert.equal(await page.locator('[id^="global-"][id$="-envelopes"]').count(),0);
+  for(const id of ['amp-enable-label','freq-enable-label'])assert.equal(await page.locator('#'+id).textContent(),'Enabled');
+  await page.locator('#envelope-target-all').click();
+  assert.ok(await page.locator('#amp-editor').isVisible());assert.ok(await page.locator('#freq-editor').isVisible());
+  assert.equal(await page.locator('#matrix-frequencies').count(),0);
+  assert.ok((await page.locator('#instrument-heading-0 .instrument-frequency').innerText()).endsWith(' Hz'));
+  console.log('PASS Pin and Source ownership, mixed fields, individual edits, restored multi-selection and header center readouts');
+  await page.locator('#matrix tbody tr').first().locator('td.out-cell button').click();
+  assert.ok(await page.locator('#pin-editor').isVisible());assert.ok(await page.locator('#pin-pan-control').isVisible());
+  assert.ok(!(await page.locator('#freq-editor').isVisible()));assert.ok(!(await page.locator('#frequency-editor').isVisible()));
+  await page.locator('#envelope-target-master').click();
+  assert.ok(await page.locator('#amp-editor').isVisible());assert.ok(await page.locator('#freq-envelope-enabled').isDisabled());assert.ok(!(await page.locator('#matrix-tuners').isVisible()));
+  await page.locator('#envelope-target-random').click();
+  assert.ok(await page.locator('#amp-editor').isVisible());assert.ok(await page.locator('#freq-editor').isVisible());assert.ok(!(await page.locator('#matrix-tuners').isVisible()));
+  assert.match(await page.locator('#amp-envelope-enabled').getAttribute('title'),/fully random/);
+  await page.locator('#envelope-target-all').click();
+  await page.locator('#global-menu-toggle').click();await menu.locator('[data-screen="output-palette"]').click();await menu.locator('#global-menu-close').click();
+  const volume=await page.locator('#output-volume').boundingBox(),controls=await page.locator('.output-controls').boundingBox(),wet=await page.locator('#wet').boundingBox(),tail=await page.locator('#tail').boundingBox();
+  assert.ok(volume.width<=controls.width*.51&&volume.width>=controls.width*.45);
+  assert.equal(volume.height,24);assert.equal(wet.height,volume.height);assert.equal(tail.height,volume.height);
+  await page.locator('#global-menu-toggle').click();await menu.locator('[data-screen="matrix-palette"]').click();await menu.locator('#global-menu-close').click();
+  console.log('PASS output connection and Master/Random editor ownership, compact shared Output sliders');
   const measure=async(id,height)=>page.evaluate(({id,height})=>{
    const panel=document.getElementById(id);
    for(const other of document.querySelectorAll('.popup-resizable')){

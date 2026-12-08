@@ -29,7 +29,7 @@ export class ScopeComparison{
   document.addEventListener('visibilitychange',()=>this.sync());
   this.observer=new IntersectionObserver(([entry])=>{this.visible=entry.isIntersecting;this.sync();},{threshold:.02});
   this.observer.observe(canvas);
-  this.resizeObserver=new ResizeObserver(()=>{if(!this.frozen){this.resize();if(!this.splitter)this.clear();}});
+  this.resizeObserver=new ResizeObserver(()=>{if(!this.frozen&&this.visible&&!document.hidden){this.resize();if(!this.splitter)this.clear();}});
   this.resizeObserver.observe(canvas);
   this.clear();
  }
@@ -42,7 +42,7 @@ export class ScopeComparison{
   const w=Math.max(1,Math.round(this.canvas.clientWidth)),h=Math.max(1,Math.round(this.canvas.clientHeight));
   if(w!==this.canvas.width)this.canvas.width=w;if(h!==this.canvas.height)this.canvas.height=h;
  }
- clear(){if(this.mode==='original')drawOriginalGrid(this.g);else{this.g.fillStyle='#000';this.g.fillRect(0,0,this.canvas.width,this.canvas.height);}}
+ clear(){if(!this.visible||document.hidden)return;if(this.mode==='original')drawOriginalGrid(this.g);else{this.g.fillStyle='#000';this.g.fillRect(0,0,this.canvas.width,this.canvas.height);}}
  detach(){
   if(this.frame!==null)cancelAnimationFrame(this.frame);this.frame=null;this.resetFrameMeter();
   if(this.splitter){try{this.source.disconnect(this.splitter);}catch{}try{this.splitter.disconnect();}catch{}}
@@ -62,7 +62,7 @@ export class ScopeComparison{
  }
  sync(){
   if(!this.visible||document.hidden||!this.audio||!this.source){
-   this.detach();if(!this.frozen&&this.visible&&!this.audio)this.clear();
+   this.detach();if(!this.frozen&&this.visible&&!document.hidden&&!this.audio){this.resize();this.clear();}
    this.status.textContent=this.frozen?'Frozen':this.audio?'Out of view':'Stopped';return;
   }
   if(this.frozen){if(this.frame!==null)cancelAnimationFrame(this.frame);this.frame=null;if(this.autoActive){this.autoActive=false;this.onAutoActive(false);}this.status.textContent='Frozen';return;}
@@ -81,7 +81,7 @@ export class ScopeComparison{
   }catch(err){this.detach();this.status.textContent='Scope unavailable: '+err.message;}
  }
  tick(time){
-  this.frame=null;if(!this.splitter||this.frozen)return;
+  this.frame=null;if(!this.splitter||this.frozen||!this.visible||document.hidden)return;
   // Original is limited to 25fps; native alternatives use the display cadence.
   if(this.mode!=='original'||time-this.last>=40){
    this.last=time;this.resize();
