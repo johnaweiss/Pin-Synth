@@ -1,24 +1,26 @@
 import assert from 'node:assert/strict';
-import {createUpdateChecker,claimStartupUpdate} from '../v145/update-checker.mjs';
+import {createUpdateChecker,claimStartupUpdate} from '../v146/update-checker.mjs';
 import {readFileSync} from 'node:fs';
-import {mountEnvelopeEditors,octaveSemitoneText,bindConsoleDropdown,mountSaveControl,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../v145/ui-components.mjs';
-import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v145/popup-panel.mjs';
-import {ScopeComparison} from '../v145/scope-comparison.mjs';
-import {VanillaScope,vanillaWindow,vanillaRange,drawVanillaScope} from '../v145/vanilla-scope.mjs';
-import Oscilloscope,{MathiasScope,mathiasWindow,mathiasRange} from '../v145/vendor/oscilloscope.mjs';
-import {CurrentScope,scopeWindow,scopeWindows,scopeAmplitudeRange,autoScopeMilliseconds,drawOriginalTrace,resizeScopeCanvas,scopePixelRatio} from '../v145/output-scope.mjs';
-import {bindPowerList} from '../v145/plist.mjs';
-import {createTopology,matrixSourceOrder} from '../v145/topology-v103.mjs';
-import {PinScope} from '../v145/pin-scope.mjs';
+import {mountEnvelopeEditors,octaveSemitoneText,bindConsoleDropdown,mountSaveControl,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../v146/ui-components.mjs';
+import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v146/popup-panel.mjs';
+import {ScopeComparison} from '../v146/scope-comparison.mjs';
+import {VanillaScope,vanillaWindow,vanillaRange,drawVanillaScope} from '../v146/vanilla-scope.mjs';
+import Oscilloscope,{MathiasScope,mathiasWindow,mathiasRange} from '../v146/vendor/oscilloscope.mjs';
+import {CurrentScope,scopeWindow,scopeWindows,scopeAmplitudeRange,autoScopeMilliseconds,drawOriginalTrace,resizeScopeCanvas,scopePixelRatio} from '../v146/output-scope.mjs';
+import {bindPowerList} from '../v146/plist.mjs';
+import {createTopology,matrixSourceOrder} from '../v146/topology-v103.mjs';
+import {PinScope} from '../v146/pin-scope.mjs';
 let checks=0;
 function check(value,label){assert.ok(value,label);checks++;console.log('PASS',label);}
 class El{
- constructor(tag='div'){this.tagName=tag;this.children=[];this.listeners=new Map();this.attrs={};this.classes=new Set();this.classList={add:x=>this.classes.add(x),remove:x=>this.classes.delete(x),toggle:(x,on)=>{if(on)this.classes.add(x);else this.classes.delete(x);}};this.style={setProperty:(k,v)=>this.style[k]=v};this.hidden=false;this.clientWidth=this.width=320;this.clientHeight=this.height=150;this.parentElement=null;this.checked=true;}
+ constructor(tag='div'){this.tagName=tag;this.children=[];this.textContent="";this.listeners=new Map();this.attrs={};this.classes=new Set();this.classList={add:x=>this.classes.add(x),remove:x=>this.classes.delete(x),toggle:(x,on)=>{if(on)this.classes.add(x);else this.classes.delete(x);}};this.style={setProperty:(k,v)=>this.style[k]=v};this.hidden=false;this.clientWidth=this.width=320;this.clientHeight=this.height=150;this.parentElement=null;this.checked=true;}
  setAttribute(k,v){this.attrs[k]=v;}
+ getAttribute(k){return this.attrs[k]??null;}
+ remove(){if(this.parentElement){const p=this.parentElement;p.children=p.children.filter(c=>c!==this);this.parentElement=null;}}
  append(...children){for(const e of children){e.parentElement=this;this.children.push(e);}}
  replaceChildren(...children){this.children=[];this.append(...children);}
  prepend(e){e.parentElement=this;this.children.unshift(e);}
- querySelector(){return this.children.find(c=>c.tagName==='form')??null;}
+ querySelector(selector){return this.children.find(c=>selector===':scope > form'?c.tagName==='form':selector===':scope > .popup-header'?c.className==='popup-header':false)??null;}
  contains(e){return e===this||this.children.some(c=>c.contains(e));}
  addEventListener(name,fn){(this.listeners.get(name)??this.listeners.set(name,[]).get(name)).push(fn);}
  emit(name,event={}){for(const fn of this.listeners.get(name)??[])fn({target:this,button:0,pointerId:1,clientX:100,clientY:100,preventDefault(){},stopPropagation(){},...event});}
@@ -77,8 +79,16 @@ for(const kind of ['amp','freq']) for(const field of ['delay','attack','sustain'
 check((host.innerHTML.match(/id="freq-scale"/g)||[]).length===1,'only frequency editor has octave viewport');
 const panel=new El(),form=new El('form');panel.append(form);
 const chrome=mountPopupChrome(panel,{doc:document,resizable:true});
-check(form.children[0]===chrome.handle&&chrome.handle.children.includes(chrome.resizeTop)&&form.children.at(-1)===chrome.resizeBottom,'common popup builds drag and resize chrome inside form');
+check(form.children[0]===chrome.handle&&chrome.handle.children[1]===chrome.closeButton&&chrome.handle.children.length===2&&form.children.at(-1)===chrome.resizeBottom&&chrome.resizeBottom.children[1].textContent==='↕','common popup uses menu-style move grip, top X and bottom resize chrome inside form');
 check(panel.classes.has('popup-panel')&&panel.classes.has('popup-resizable'),'common popup class and resize state');
+{
+ const titled=new El(),header=new El('header'),title=new El('h2');header.className='popup-header';header.setAttribute('data-popup-close-id','test-close');header.append(title);titled.append(header);
+ const c=mountPopupChrome(titled,{doc:document});
+ check(titled.children[0]===c.handle&&c.handle.children[1].id==='test-close'&&titled.children[1]===header&&header.children[0]===title&&header.children.length===1&&!c.resizeBottom,'titled non-resizable popup retains meaningful title below the identical menu-style grip');
+ const untitled=new El(),empty=new El('header');empty.className='popup-header';untitled.append(empty);
+ const d=mountPopupChrome(untitled,{doc:document});
+ check(untitled.children.length===1&&untitled.children[0]===d.handle,'untitled popup has no empty heading row');
+}
 {
  const toggle=new El('button'),menu=new El(),action=new El('button');menu.append(action);
  const dropdown=bindConsoleDropdown(toggle,menu,{doc:document});
@@ -116,11 +126,11 @@ check(panel.classes.has('popup-panel')&&panel.classes.has('popup-resizable'),'co
 }
 {
  const menu=new El();bindPopupPanel(menu,{doc:document,host:window,resizable:true,dismissOutside:false});
- const bottom=menu.children.at(-1),top=menu.children[0].children.at(-1);
+ const bottom=menu.children.at(-1),top=menu.children[0];
  bottom.emit('pointerdown',{clientY:170});bottom.emit('pointermove',{clientY:270});bottom.emit('pointerup');
- check(menu.classes.has('popup-resizable')&&menu.classes.has('popup-resized')&&menu.style['--popup-height']==='250px','dual-edge popup uses shared bottom resize grip to increase height');
+ check(menu.classes.has('popup-resizable')&&menu.classes.has('popup-resized')&&menu.style['--popup-height']==='250px','resizable popup uses common bottom resize grip to increase height');
  top.emit('pointerdown',{clientY:20});top.emit('pointermove',{clientY:-100});top.emit('pointerup');
- check(menu.style['--popup-height']==='270px','dual-edge popup uses shared top resize grip');
+ check(menu.style['--popup-height']==='250px','common top grip moves without resizing');
 }
 {
  const menu=new El(),content=new El(),lastScreen=new El(),lastItem=new El();
@@ -128,9 +138,9 @@ check(panel.classes.has('popup-panel')&&panel.classes.has('popup-resizable'),'co
  content.getBoundingClientRect=()=>({top:60,bottom:140,height:80,width:320});
  lastScreen.getBoundingClientRect=()=>({top:100,bottom:130,height:30,width:320});
  lastItem.getBoundingClientRect=()=>({top:160,bottom:190,height:30,width:320});
- bindPopupPanel(menu,{doc:document,host:window,resizable:true,resizeFromTop:false,resizeContent:content,resizeMinimum:()=>lastScreen,dismissOutside:false});
+ bindPopupPanel(menu,{doc:document,host:window,resizable:true,resizeContent:content,resizeMinimum:()=>lastScreen,dismissOutside:false});
  const top=menu.children[0],bottom=menu.children.at(-1);
- check(top.children.length===1&&bottom.children[1].className==='popup-resize-icon'&&content.classes.has('popup-scroll-content'),'menu has move-only top grip and bottom size icon; content can scroll');
+ check(top.children.length===2&&top.children[1].className==='popup-close'&&bottom.children[1].className==='popup-resize-icon'&&content.classes.has('popup-scroll-content'),'menu has move-only top grip and bottom size icon; content can scroll');
  bottom.emit('pointerdown',{clientY:170});bottom.emit('pointermove',{clientY:700});bottom.emit('pointerup');
  check(menu.style['--popup-height']==='200px','menu cannot grow beyond last actual item');
  bottom.emit('pointerdown',{clientY:170});bottom.emit('pointermove',{clientY:-100});bottom.emit('pointerup');
@@ -290,14 +300,14 @@ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const rateMarkup=html.match(/<select id="scope-refresh-rate"[^>]*>(.*?)<\/select>/s)?.[1]??'';check([...rateMarkup.matchAll(/<option value="(\d+)"/g)].map(x=>Number(x[1])).join(',')===Array.from({length:22},(_,i)=>i+3).join(',')&&rateMarkup.includes('value="20" selected'),'scope refresh selector includes all integers 3–24 FPS with default 20');
 check((html.match(/class="popup-panel /g)||[]).length===11&&!html.includes('class="popup-grip"'),'all eleven popups use shared generated chrome');
 check(html.indexOf('id="matrix-tuners"')<html.indexOf('id="matrix-envelope-drawer"')&&html.indexOf('id="pin-pan-control"')<html.indexOf('id="pin-editor"')&&html.indexOf('id="pin-editor"')<html.indexOf('id="frequency-editor"'),'shared matrix tuner section above envelopes in pan/amplitude/frequency order');
-check((html.match(/src="v145\/logo.svg"/g)||[]).length===4&&html.indexOf('id="output-stop-audio"')>html.indexOf('id="output-screen-header"'),'shared logo on all four screens and stop-audio in Output');
+check((html.match(/src="v146\/logo.svg"/g)||[]).length===4&&html.indexOf('id="output-stop-audio"')>html.indexOf('id="output-screen-header"'),'shared logo on all four screens and stop-audio in Output');
 check(html.includes('class="scope-trigger-controls"><label>Trigger')&&html.includes('checked> Independent</label></div><label>Window'),'trigger and Independent checkbox share layout group');
 check((html.match(/<header class="palette-screen-header"/g)||[]).length===4&&html.includes('<h2>Output</h2>'),'uniform headers and Output title');
 check(/id="sequence-stop"[^>]*><\/button><button id="sequence-play-mode"[^>]*><\/button><button[^>]*id="sequence-play"/.test(html),'loop/once immediately precedes play/pause, with stop to its left');
 check(html.includes('id="matrix-step-indicator"')&&html.includes('id="matrix-return-step"')&&(html.match(/>Random Pitches<\/button>/g)||[]).length===2,'explicit step-edit indicator, return button and both Random Pitches labels');
 check(html.includes('id="scope-independent"')&&html.includes('<h2>Frequency Offset</h2>'),'independent trigger control and new frequency heading');
-const sharedCSS=readFileSync(new URL('../v145/components.css',import.meta.url),'utf8');
-const screenCSS=readFileSync(new URL('../v145/screens.css',import.meta.url),'utf8');
+const sharedCSS=readFileSync(new URL('../v146/components.css',import.meta.url),'utf8');
+const screenCSS=readFileSync(new URL('../v146/screens.css',import.meta.url),'utf8');
 check(/\.popup-resizable \.step-listbox\s*\{[^}]*flex:1 1 calc\(var\(--list-visible-lines,8\)\*var\(--list-row-height\)\);[^}]*max-height:none/s.test(sharedCSS),'resizable shared list grows beyond preferred line count and can shrink');
 check(html.includes('data-popup-close-id="global-menu-close"')&&html.includes('data-popup-close-label="Close main menu"')&&!html.includes('<h2>Menu</h2>')&&!html.includes('class="popup-close"'),'main menu has shared close button');
 check((html.match(/<canvas class="scope-canvas"/g)||[]).length===2&&/\.scope-canvas\{[^}]*border:1px solid #000/.test(sharedCSS),'both pin and all output scope renderers share the one-pixel black frame');
