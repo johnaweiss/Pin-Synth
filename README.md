@@ -19,8 +19,8 @@ Run the Chromium storage integration and performance workload with Playwright in
 LARGE_PROJECT_TEST=1 node tests/project-storage.cjs
 ```
 
-For the actual v143-to-v144 retention check, set `PREVIOUS_APP_ROOT` to an extracted
-v143 source tree; the test saves in v143, then loads v144 at the same origin.
+For the actual v144-to-v145 retention check, set `PREVIOUS_APP_ROOT` to an extracted
+v144 source tree; the test saves in v144, then loads v145 at the same origin.
 
 
 ## Oscilloscope comparison
@@ -36,7 +36,7 @@ Reproduce the triggered-mode benchmark using the same 48 kHz stereo signal,
 500 ms auto-range window, canvas backing resolution and cadence for all modes:
 
 ```sh
-MATRIX=1 EQUAL_FPS=1 WORKLOADS=dense-auto RATES=3,12,24 TRIALS=1 MS=2200 node tests/scope-benchmark.cjs v144
+MATRIX=1 EQUAL_FPS=1 WORKLOADS=dense-auto RATES=3,12,24 TRIALS=1 MS=2200 node tests/scope-benchmark.cjs v145
 ```
 
 The matrix mode measures all three renderers at 320×150, 960×300, and
@@ -51,5 +51,5 @@ assumed from the requested cap. Physical audio-device underruns are not measured
 Current waveform-coordinate regression against the previous version, and retained-sample fidelity tests for all three independent modes:
 
 ```sh
-node tests/scope-fidelity.mjs /path/to/v143 v144
+node tests/scope-fidelity.mjs /path/to/v144 v145
 ```
