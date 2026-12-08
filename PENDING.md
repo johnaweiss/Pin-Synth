@@ -1,4 +1,4 @@
-# Approved pending work after v128
+# Approved pending work after v129
 
 ## Batch 2 — scopes
 - v128 completed: all three dense renderers share ordered per-pixel extrema with exact endpoints, preserving Float32 precision and isolated spikes; short float windows still show every sample. At 48 kHz / 500 ms / 320px each channel generates at most 642 Canvas vertices instead of 24,000 (v2) or 12,000 (v3). This measures path work, not real-world FPS; v1 is still throttled to one draw per ≥40ms while v2/v3 request each display frame. Added an actual draw FPS readout; edge-hold can still repeat a locked trace. Trigger and Independent checkbox now share one group.
@@ -8,6 +8,7 @@
 - Pin context Solo popup scope: inspect selected pin alone; for audio oscillator pins also solo in actual output. Closing scope must not end solo. Provide explicit exit from solo. Keep capture and measurement overhead low.
 
 ## Batch 3 — matrix and sequencer
+- v129 correction: shared resizable list layout uses visible-lines as preferred size, not a maximum. List grows to fill available space so actions and bottom resize grip track the panel bottom. Removed per-screen list sizing overrides; applies to sequence, patch, step and envelope-profile panels. Browser layout regression authored; actual browser execution requires a usable browser installation.
 - v128 completed: group LFO rows by instrument number without changing saved wire coordinates. Mixed-value pan, gain, multi-source frequency sliders, and envelope spinners share gray hatched, editable treatment; global relative frequency offset remains a single shared value.
 - v127 completed: Save creates a name for unnamed patches while overwriting existing names directly; Random Patch and Random Envelopes preserve existing master/source/pin enable flags and global bypass settings; renamed center-frequency control Frequency Offset.
 - v125 completed: proportional Mod Pins Amplitude (OUT, master and reverb unchanged), immediate overwrite by Save (Save As alone creates names), Undo between Random Envelopes and Trigger. Added regression checks of editor gain, zero/recall, and sequence-reference updates.

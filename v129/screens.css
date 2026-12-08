@@ -377,7 +377,7 @@ synth-envelope[data-bypassed] .env-line{stroke:var(--muted);stroke-dasharray:4 4
 #step-pane .step-pane-header>#step-edit-patch,#step-pane .step-pane-header>#step-duplicate{width:auto;min-width:0;font-size:.73rem;white-space:nowrap}
 #step-pane .step-volume-control{margin:0}
 #step-pane .step-volume-control .step-volume-boost>button{min-height:28px;padding:3px 5px}
-#step-pane .step-pane-lists,#saved-patch-pane .step-listbox,#sequence-more .step-listbox{min-height:0;flex:1}
+#step-pane .step-pane-lists{min-height:0;flex:1}
 #step-pane .library-list-actions button,#step-pane .step-group-actions button{min-height:28px;padding:3px 5px}
 #step-pane{height:min(74dvh,38rem);min-height:min(360px,calc(100dvh - 8px));max-height:calc(100dvh - 8px);gap:5px}
 @media(max-height:560px){#step-pane{height:min(89dvh,100dvh - 8px);padding:6px;gap:3px}}
@@ -393,11 +393,9 @@ synth-envelope[data-bypassed] .env-line{stroke:var(--muted);stroke-dasharray:4 4
 
 /* More opens as one resizable panel, with the saved sequence list already expanded. */
 #sequence-more:not([hidden]){display:flex;flex-direction:column;gap:5px;width:min(100%,28rem);height:min(83dvh,44rem);max-height:calc(100dvh - 54px);padding:8px;}
-#sequence-more>*{flex-shrink:0}
 #sequence-more .seq-mode{min-width:0;flex:0 1 38%}
 #sequence-more .sequence-actions{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 #sequence-more button:not(.popup-close,.step-list-option),#sequence-more select{min-height:30px;padding:3px 6px}
-#sequence-more #saved-sequence-list{flex:1 1 9rem;min-height:96px;overflow:auto}
 #sequence-more h4{margin:0;font-size:.85rem;color:var(--accent)}
 
 #step-pane .step-control-row{display:flex;justify-content:center;gap:5px}
@@ -459,7 +457,6 @@ synth-envelope[data-no-vertical-drag] .env-drag-line,synth-envelope[data-disable
 .env-profile .profile-picker{flex:1;min-width:0;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .profile-dialog{width:min(94vw,27rem);max-height:calc(100dvh - 12px)}
 .profile-dialog[open]{display:flex;flex-direction:column;gap:8px}
-.profile-dialog .step-listbox{min-height:100px;height:min(40dvh,22rem);overflow:auto;flex:1}
 .profile-dialog .patch-search{width:100%;box-sizing:border-box}
 
 .matrix-control-content{display:flex;flex-direction:column;gap:var(--section-gap)}
