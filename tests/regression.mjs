@@ -1,26 +1,37 @@
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
-import {bindNumberSpinner} from '../v130/ui-components.mjs';
-import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v130/model.mjs';
-import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v130/frequency-envelope.mjs';
-import {clampEnvelopeTimes,envelopeDuration} from '../v130/envelope-time.mjs';
-import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,fitFrequencyViewport} from '../v130/envelope-graph.mjs';
-import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v130/modulation-demos.mjs';
-import {createTopology,topologyStamp} from '../v130/topology-v103.mjs';
-import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v130/envelope-profiles.mjs';
-import {DiagnosticSession} from '../v130/diagnostic-archive.mjs';
+import {bindNumberSpinner} from '../v131/ui-components.mjs';
+import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v131/model.mjs';
+import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v131/frequency-envelope.mjs';
+import {clampEnvelopeTimes,envelopeDuration} from '../v131/envelope-time.mjs';
+import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,fitFrequencyViewport} from '../v131/envelope-graph.mjs';
+import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v131/modulation-demos.mjs';
+import {createTopology,topologyStamp} from '../v131/topology-v103.mjs';
+import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v131/envelope-profiles.mjs';
+import {DiagnosticSession} from '../v131/diagnostic-archive.mjs';
 import {inflateRawSync} from 'node:zlib';
 
-const config=parseIni(readFileSync(new URL('../v130/config-v130.ini',import.meta.url),'utf8'));
+const config=parseIni(readFileSync(new URL('../v131/config-v131.ini',import.meta.url),'utf8'));
 const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:0,level:1,release:1,endLevel:0,enabled:true};
 let checks=0;
 function check(condition,label){assert.ok(condition,label);checks++;console.log('PASS',label);}
 
 // Import the actual editor's functions without booting its browser UI. This adapter
 // is test-only; production has no test hooks or extra call path.
-const appURL=new URL('../v130/app.mjs',import.meta.url);
+const appURL=new URL('../v131/app.mjs',import.meta.url);
 const appText=readFileSync(appURL,'utf8');
 const appAdapter=appText.replace(/from\s+(['"])(\.\/[^'"]+)\1/g,(_m,q,p)=>'from '+q+new URL(p,appURL).href+q).replace(/\bboot\(\);\s*$/,`
+export function testSequenceSpinners(c,tempoEl,pitchEl){
+ const old=[globalThis.document,beginSequenceChange,finishSequenceChange,updateSequence,renderNoteStatus],edits=[],updates=[],completed=[];
+ config=c;sequence={tempo:120,masterPitch:0};sequenceGesture=null;
+ globalThis.document={getElementById:id=>id==='sequence-tempo'?tempoEl:pitchEl};
+ beginSequenceChange=id=>{if(sequenceGesture!==id){edits.push({id,value:sequence[id]});sequenceGesture=id;}};
+ finishSequenceChange=()=>{completed.push(sequenceGesture);sequenceGesture=null;};
+ updateSequence=(defer,kind)=>updates.push({kind,tempo:sequence.tempo,pitch:sequence.masterPitch});
+ renderNoteStatus=()=>{};
+ setupSequenceNumberControls();
+ return {edits,updates,completed,refresh:()=>{sequence.tempo=98.25;sequence.masterPitch=-7;renderSequenceNumberControls();},snapshot:()=>clone(sequence),cleanup:()=>{stopSequenceNumberControls();sequenceNumberControls.clear();sequence=null;[globalThis.document,beginSequenceChange,finishSequenceChange,updateSequence,renderNoteStatus]=old;}};
+}
 export function setTestState(c,kind,all,capped){
  config=c;matrixAllMode=all;selectedMaster=!all&&kind==='amp';selectedSource=!all&&kind==='freq'?0:null;selectedPin=null;newRandomMode=false;
  clearGlobalEnvelopeFields();pins.clear();envelopeSettings.clear();
@@ -40,27 +51,40 @@ export function testActualModEdit(p,c,v){
  try{editPinGain(v);rememberConnected();return currentPreset(p.name);}
  finally{updatePinReadout=oldRead;sendPatch=oldSend;}
 }
-export function testSequenceEdits(p,c,{scope='selected',assignment='saved:'+p.name,sourceSelected=false,playing=true,voice='saved:'+p.name,pick=false,staleCurrent=false}={}){
+export function testSequenceEdits(p,c,{scope='selected',assignment='saved:'+p.name,sourceSelected=false,playing=true,voice='saved:'+p.name,pick=false,staleCurrent=false,namedSession=false,exitMode=null}={}){
  config=c;seqSelected=0;seqEditingVoice=voice;seqExplicitEdit=true;seqPreviewPending=false;seqRunning=playing;seqActive=0;seqId=42;stepScope=scope;seqRange=null;seqMulti=null;reverbUnlocked=false;
  const other={...clone(p),name:'Other',pins:p.pins.map(q=>q.row===topology.output?{...q,source:3}:q)};
- presets=[clone(p),other];seqWorkingPatch=clone(p);sequence={steps:[{patch:assignment,pitch:5,volume:.42,softClip:false,randomPitch:true},{patch:'saved:Other',pitch:1},{patch:assignment,pitch:9}],voiceDrafts:{}};stepPaneIndex=0;stepPaneChoice=assignment;seqPaused=false;seqSentLibrary=null;
+ presets=[clone(p),other];seqWorkingPatch=clone(p);sequence={steps:[{patch:assignment,pitch:5,volume:.42,softClip:false,randomPitch:true},{patch:'saved:Other',pitch:1},{patch:assignment,pitch:9}],voiceDrafts:{}};stepPaneIndex=0;stepPaneChoice=assignment;seqPaused=false;seqSentLibrary=null;namedStepEdit=null;workingPresetName=p.name;
  if(staleCurrent){sequence.steps[0].drafts={current:clone(other)};sequence.steps[2].drafts={current:clone(other),['saved:'+p.name]:clone(p)};}
  seqRandomVoices.clear();seqLastRandomNames.clear();seqLiveNote={voice,patch:clone(p),frequency:p.frequency};
  matrixAllMode=true;selectedMaster=false;selectedPin=null;selectedSource=sourceSelected?0:null;extraSelectedPins.clear();newRandomMode=false;
  pins.clear();pinMemory.clear();envelopeSettings.clear();
  for(const q of p.pins){const k=pinKey(q.source,q.row);setRouteGain(k,q.gain,q.modulationRatio);setPinEnvelope(k,q.ampEnv);if(q.row===topology.output)setPinPan(k,q.pan);}
  sourceEnvs=clone(p.sourceEnvs);frequency=clone(p.frequency);masterEnv=clone(p.masterEnv);({volume,wet,decay}=p);
- const messages=[],old=[updatePinReadout,renderPinPan,renderPinLabels,renderEnvelopeUI,stopEnvelopeGestures,beginPatchChange,commitPatchChange,deferSequenceSave,renderSequenceHistory,renderSequenceStepAssignment,renderStepPane,updatePins,updateFrequencyUI,renderOutput,updateSaveButton,updateStepSelectionUI,showMatrixContext,renderNoteStatus,node];
- [updatePinReadout,renderPinPan,renderPinLabels,renderEnvelopeUI,stopEnvelopeGestures,beginPatchChange,commitPatchChange,deferSequenceSave,renderSequenceHistory,renderSequenceStepAssignment,renderStepPane,updatePins,updateFrequencyUI,renderOutput,updateSaveButton,updateStepSelectionUI,showMatrixContext,renderNoteStatus]=Array(18).fill(()=>{});
+ const messages=[],old=[updatePinReadout,renderPinPan,renderPinLabels,renderEnvelopeUI,stopEnvelopeGestures,beginPatchChange,commitPatchChange,deferSequenceSave,renderSequenceHistory,renderSequenceStepAssignment,renderStepPane,updatePins,updateFrequencyUI,renderOutput,updateSaveButton,updateStepSelectionUI,showMatrixContext,renderNoteStatus,updateBack,persistState,persistSequence,persistPresets,persistSavedSequences,renderPresets,showSavedPatchName,node];
+ [updatePinReadout,renderPinPan,renderPinLabels,renderEnvelopeUI,stopEnvelopeGestures,deferSequenceSave,renderSequenceHistory,renderSequenceStepAssignment,renderStepPane,updatePins,updateFrequencyUI,renderOutput,updateSaveButton,updateStepSelectionUI,showMatrixContext,renderNoteStatus,updateBack,persistState,persistSequence,persistPresets,persistSavedSequences,renderPresets,showSavedPatchName]=Array(23).fill(()=>{});
+ if(!namedSession&&!(pick&&voice!==null)){beginPatchChange=()=>{};commitPatchChange=()=>{};}
  node={port:{postMessage:m=>messages.push(clone(m))}};
+ const oldConfirm=globalThis.confirm,alerts=[];
  try{
   const prior=clone(sequence.steps),working=clone(seqWorkingPatch);let selection;
+  if(namedSession||pick&&voice!==null)beginNamedStepEdit(0,voice);
   if(pick){selectPreset(other);selection={prior,steps:clone(sequence.steps),working,afterWorking:clone(seqWorkingPatch),voice:seqEditingVoice,explicit:seqExplicitEdit,pane:stepPaneIndex,choice:stepPaneChoice};stepScope='selected';}
   editPinPan(.8);editPinGain(.13);randomEnvelopes();
-  return {messages,drafts:clone(sequence.steps.map(s=>s.drafts??{})),shared:clone(seqWorkingPatch),steps:clone(sequence.steps),editor:currentPreset(p.name),selection};
+  const editor=currentPreset(p.name),dirty=namedStepDirty(),preExit=clone(sequence.steps),preSaved=clone(presets),undoCount=namedStepEdit?.undo.length;
+  let exit;
+  if(exitMode){
+   if(exitMode==='save')savePreset();
+   if(exitMode==='saveas')savePreset(true);
+   if(exitMode==='cancel'){globalThis.confirm=message=>{alerts.push(message);return false;};}
+   else globalThis.confirm=message=>{alerts.push(message);return true;};
+   exit=finishNamedStepEdit();
+  }
+  return {messages,drafts:clone(sequence.steps.map(s=>s.drafts??{})),shared:clone(seqWorkingPatch),steps:clone(sequence.steps),editor,selection,dirty,preExit,preSaved,undoCount,exit,alerts,presets:clone(presets),sessionActive:!!namedStepEdit,editorAfter:currentPreset(p.name),paneChoice:stepPaneChoice};
  }finally{
-  [updatePinReadout,renderPinPan,renderPinLabels,renderEnvelopeUI,stopEnvelopeGestures,beginPatchChange,commitPatchChange,deferSequenceSave,renderSequenceHistory,renderSequenceStepAssignment,renderStepPane,updatePins,updateFrequencyUI,renderOutput,updateSaveButton,updateStepSelectionUI,showMatrixContext,renderNoteStatus,node]=old;
-  seqSelected=-1;seqRunning=false;seqExplicitEdit=false;seqEditingVoice=undefined;seqLiveNote=null;seqActive=-1;sequence=null;presets=[];stepPaneIndex=-1;stepPaneChoice=null;stepScope='selected';selectedSource=null;sequenceHistory=[];
+  globalThis.confirm=oldConfirm;
+  [updatePinReadout,renderPinPan,renderPinLabels,renderEnvelopeUI,stopEnvelopeGestures,beginPatchChange,commitPatchChange,deferSequenceSave,renderSequenceHistory,renderSequenceStepAssignment,renderStepPane,updatePins,updateFrequencyUI,renderOutput,updateSaveButton,updateStepSelectionUI,showMatrixContext,renderNoteStatus,updateBack,persistState,persistSequence,persistPresets,persistSavedSequences,renderPresets,showSavedPatchName,node]=old;
+  seqSelected=-1;seqRunning=false;seqExplicitEdit=false;seqEditingVoice=undefined;seqLiveNote=null;seqActive=-1;sequence=null;presets=[];stepPaneIndex=-1;stepPaneChoice=null;stepScope='selected';selectedSource=null;sequenceHistory=[];namedStepEdit=null;workingPresetName=null;
  }
 }
 export function testStepEditEligibility(p){
@@ -112,6 +136,18 @@ class Element{
  setAttribute(k,v){this.attributes.set(k,String(v));}
  setPointerCapture(){}
  emit(type,overrides={}){const event={pointerId:1,pointerType:'mouse',button:0,clientX:0,clientY:100,timeStamp:clock,preventDefault(){},...overrides};for(const fn of this.listeners.get(type)??[])fn(event);}
+}
+{
+ const tempoEl=new Element(),pitchEl=new Element(),binding=app.testSequenceSpinners(config,tempoEl,pitchEl),oldPrompt=globalThis.prompt;
+ try{
+  globalThis.prompt=()=> '123.45';tempoEl.emit('dblclick');
+  globalThis.prompt=()=> '-11';pitchEl.emit('keydown',{key:'Enter'});
+  check(binding.snapshot().tempo===123.45&&binding.snapshot().masterPitch===-11&&tempoEl.textContent==='123.45 BPM'&&pitchEl.textContent==='-11 st','actual sequencer controls accept direct typed BPM and semitone values via shared spinner');
+  check(binding.edits.length===2&&binding.completed.join(',')==='tempo,masterPitch'&&binding.updates[0].kind==='transport'&&binding.updates[1].kind==='master','sequence spinners use field Undo gestures and correct live playback updates');
+  globalThis.prompt=()=> '1001';tempoEl.emit('dblclick');
+  check(binding.snapshot().tempo===1000,'spinner direct entry obeys configured tempo limits');
+  binding.refresh();check(tempoEl.textContent==='98.25 BPM'&&pitchEl.attributes.get('aria-valuenow')==='-7','sequence spinner refresh works after recall or Undo');
+ }finally{globalThis.prompt=oldPrompt;binding.cleanup();}
 }
 function frames(n){for(let i=0;i<n;i++){clock+=16;const queued=[...raf];raf.clear();for(const [,fn]of queued)fn(clock);}}
 function drag(el,dy,n=50){el.emit('pointerdown');el.emit('pointermove',{clientY:100+dy});frames(n);el.emit('pointerup',{clientY:100+dy});}
@@ -177,10 +213,18 @@ for(const field of ['delay','sustain','startLevel','endLevel']){
  const eligible=app.testStepEditEligibility(p);
  check(eligible[0]===undefined&&eligible[1]==='saved:'+p.name&&eligible[2]===null&&eligible[3]===undefined,'Random Patch disables Edit patch, including solo and muted Random steps; fixed and Current remain editable');
  const picked=app.testSequenceEdits(p,config,{scope:'same',pick:true});
- const sel=picked.selection;
- check(sel.explicit&&sel.voice==='saved:Other'&&sel.pane===0&&sel.choice==='saved:Other','saved patch recall retains explicit edited step and open step dialog');
- check(sel.steps[0].patch==='saved:Other'&&sel.steps[0].pitch===5&&sel.steps[0].volume===.42&&sel.steps[0].softClip===false&&sel.steps[0].randomPitch===true&&JSON.stringify(sel.steps.slice(1))===JSON.stringify(sel.prior.slice(1))&&JSON.stringify(sel.working)===JSON.stringify(sel.afterWorking),'recall changes only edited step assignment, preserves its performance data and the shared Current patch even with Same patch scope');
- check(picked.drafts[0]['saved:Other'].pins[3].pan===.8&&picked.drafts[0]['saved:Other'].pins[0].gain===.13&&JSON.stringify(picked.drafts[0]['saved:Other'].masterEnv)!==JSON.stringify(p.masterEnv)&&Object.keys(picked.drafts[1]).length===0&&Object.keys(picked.drafts[2]).length===0,'all three controls continue working after selecting a different saved patch');
+ const sel=picked.selection,voice='saved:'+p.name;
+ check(sel.explicit&&sel.voice===voice&&sel.pane===0&&sel.choice===voice,'recall in named edit preserves original name and step pane');
+ check(JSON.stringify(sel.steps)===JSON.stringify(sel.prior)&&JSON.stringify(sel.working)===JSON.stringify(sel.afterWorking),'recall leaves all assignments and shared Current unchanged before Save');
+ check(picked.editor.pins[3].source===3&&picked.editor.pins[3].pan===.8&&picked.editor.pins[0].gain===.13&&picked.drafts.every(d=>Object.keys(d).length===0)&&picked.dirty&&picked.undoCount>=2&&picked.messages.filter(m=>m.type==='sequence-edit-preview').length===4,'pan, modulation amplitude and envelope changes remain in transient named edit; local Undo records edits');
+ const cancelled=app.testSequenceEdits(p,config,{namedSession:true,exitMode:'cancel'});
+ check(cancelled.exit===false&&cancelled.sessionActive&&cancelled.alerts[0].includes('Your changes will be lost unless you save or save as')&&cancelled.editorAfter.pins[3].pan===.8,'canceling leave confirmation retains editor and temporary sound');
+ const discarded=app.testSequenceEdits(p,config,{namedSession:true,exitMode:'discard'});
+ check(discarded.exit===true&&!discarded.sessionActive&&discarded.alerts.length===1&&discarded.editorAfter.pins[3].pan===-1&&JSON.stringify(discarded.steps)===JSON.stringify(discarded.preExit)&&JSON.stringify(discarded.presets)===JSON.stringify(discarded.preSaved)&&JSON.stringify(discarded.shared)===JSON.stringify(p)&&discarded.messages.at(-1).patch===null,'confirmed discard leaves sequence, saved library and buffered Current unchanged and clears audio preview');
+ const committed=app.testSequenceEdits(p,config,{namedSession:true,exitMode:'save'});
+ check(committed.exit&&committed.alerts.length===0&&committed.presets.find(x=>x.name===p.name).pins[3].pan===.8&&committed.steps[0].patch===voice&&committed.steps[2].patch===voice&&committed.drafts.every(d=>Object.keys(d).length===0)&&JSON.stringify(committed.shared)===JSON.stringify(p),'Save overwrites the original named patch for all references without modifying buffered Current, even when names match');
+ const saveAs=app.testSequenceEdits(p,config,{namedSession:true,scope:'all',exitMode:'saveas'});
+ check(saveAs.exit&&saveAs.alerts.length===0&&saveAs.steps[0].patch!==voice&&saveAs.steps[0].patch.startsWith('saved:')&&saveAs.steps[0].pitch===5&&saveAs.steps[0].volume===.42&&JSON.stringify(saveAs.steps.slice(1))===JSON.stringify(saveAs.preExit.slice(1))&&saveAs.presets.find(x=>'saved:'+x.name===saveAs.steps[0].patch).pins[3].pan===.8&&saveAs.presets.find(x=>x.name===p.name).pins[3].pan===-1&&JSON.stringify(saveAs.shared)===JSON.stringify(p),'Save As assigns new named patch to only the edited step, keeps other assignments and Current unchanged');
  const current=app.testSequenceEdits(p,config,{voice:null,assignment:'current'});
  check(current.steps[0].patch==='current'&&current.steps[2].patch==='current'&&current.drafts.every(d=>Object.keys(d).length===0)&&current.shared.pins[3].pan===.8&&current.shared.pins[0].gain===.13&&current.messages.filter(m=>m.type==='sequence-voice-patch'&&m.voice===null).length===3,'explicit Current edits update one shared voice for all Current steps');
  const stale=app.testSequenceEdits(p,config,{voice:null,assignment:'current',staleCurrent:true});
@@ -231,7 +275,7 @@ globalThis.sampleRate=48000;globalThis.currentFrame=0;
 const processors={};
 globalThis.AudioWorkletProcessor=class{constructor(){this.messages=[];this.port={postMessage:m=>this.messages.push(m),onmessage:null};}};
 globalThis.registerProcessor=(name,cls)=>processors[name]=cls;
-await import('../v130/engine-v130.mjs');
+await import('../v131/engine-v131.mjs');
 const Engine=processors['patch-matrix'],Probe=processors['patch-output-probe'];
 const held={...env,startLevel:1,sustain:0,release:null};
 const freq={...env,startLevel:1,level:1,endLevel:1};
@@ -256,6 +300,15 @@ function render(e,n,frame=0,probe=null){let energy=[0,0];for(let i=0;i<n;i++){gl
  for(const m of sharedEdit.messages)post(m);
  check(sharedEngine.sequenceVoice===null&&sharedEngine.sequenceHeldPatch.pins[3].source===3&&sharedEngine.sequenceHeldPatch.pins[3].pan===.8&&sharedEngine.stepPatchFor(2,null)===sharedEngine.sequenceCurrentPatch&&sharedEngine.stepPatchFor(1,voice)===p&&sharedEngine.nextBeatFrame===sharedDeadline,'worklet updates the shared Current voice on both Current steps, leaving named patches and timing intact');
 
+ const transient=app.testSequenceEdits(p,config,{namedSession:true,exitMode:'discard'}),previewEngine=make(1,0),preview=m=>previewEngine.port.onmessage({data:m});
+ preview({type:'sequence-config',tempo:120,masterPitch:0,mode:'forward',playMode:'loop',pitchMin:-24,pitchMax:24,pitchStep:1,steps:[{patch:voice,pitch:0},{patch:'current',pitch:0},{patch:voice,pitch:0}],patches:[p]});
+ preview({type:'sequence-start',id:42,currentPatch:p,startIndex:0});render(previewEngine,10);
+ const previewDeadline=previewEngine.nextBeatFrame,previewMessages=transient.messages.filter(m=>m.type==='sequence-edit-preview');
+ for(const m of previewMessages.filter(m=>m.patch))preview(m);
+ check(previewEngine.sequenceHeldPatch.pins[3].pan===.8&&previewEngine.stepPatchFor(2,voice)===previewEngine.sequenceEditPreview.patch&&previewEngine.stepPatchFor(1,null)===p&&!previewEngine.sequence.steps[0].drafts&&previewEngine.nextBeatFrame===previewDeadline,'named worklet preview affects matching voices transiently without mutating Current, steps or beat deadline');
+ for(const m of previewMessages.filter(m=>!m.patch))preview(m);
+ check(previewEngine.sequenceEditPreview===null&&previewEngine.stepPatchFor(0,voice)===p&&previewEngine.sequenceHeldPatch.pins[3].pan===-1&&previewEngine.nextBeatFrame===previewDeadline,'discard clears runtime preview and restores the saved voice without seeking');
+
 }
 for(const factor of [1,2,4,8])for(const pan of [-1,0,1]){
  const [l,r]=render(make(factor,pan),50);
@@ -272,7 +325,7 @@ check(energy[0]>0&&releasing[0]>0&&render(hold,30,19200).every(x=>x===0)&&hold.m
 
 function unzipLocal(zip){const data=Buffer.from(zip),out=new Map();let offset=0;while(data.readUInt32LE(offset)===0x04034b50){const m=data.readUInt16LE(offset+8),len=data.readUInt32LE(offset+18),nameLen=data.readUInt16LE(offset+26),extra=data.readUInt16LE(offset+28),name=data.subarray(offset+30,offset+30+nameLen).toString(),start=offset+30+nameLen+extra,bytes=data.subarray(start,start+len);out.set(name,(m===8?inflateRawSync(bytes):bytes).toString());offset=start+len;}return out;}
 for(const mode of ['light','heavy']){
- const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:130});
+ const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:131});
  render(e,110,0,probe);session.markStop(110*128/sampleRate);e.port.onmessage({data:{type:'source',on:false,id:1}});
  probe.port.onmessage({data:{type:'diagnostic-postroll',seconds:1}});
  render(e,380,110*128,probe);e.port.onmessage({data:{type:'diagnostic-flush',flushId:'test'}});
@@ -301,6 +354,6 @@ check(app.testRandomEnabled(config),'actual editor random generation preserves m
 const root=new URL('../',import.meta.url);
 const sw=readFileSync(new URL('sw.js',root),'utf8');
 check([...sw.matchAll(/"\.\/([^"]*)"/g)].every(m=>!m[1]||existsSync(new URL(m[1],root))),'all service-worker asset paths resolve');
-const dir=new URL('v130/',root);
+const dir=new URL('v131/',root);
 check(readdirSync(dir).filter(x=>x.endsWith('.mjs')).every(f=>[...readFileSync(new URL(f,dir),'utf8').matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)].every(m=>existsSync(new URL(m[1],dir)))),'all static imports resolve');
 console.log(checks+' regression checks passed');

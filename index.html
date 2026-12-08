@@ -1,18 +1,18 @@
 <!doctype html>
-<html lang="en" data-version="130">
+<html lang="en" data-version="131">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#15191c">
-<title>Pin Synth v130</title>
+<title>Pin Synth v131</title>
 <link rel="manifest" href="/Pin-Synth/manifest.webmanifest?v=3">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="icon" href="./icon-192.png" type="image/png">
-<link rel="stylesheet" href="v130/style.css">
-<link rel="stylesheet" href="v130/palettes.css">
-<link rel="stylesheet" href="v130/editing.css">
-<link rel="stylesheet" href="v130/screens.css">
-<link rel="stylesheet" href="v130/components.css">
+<link rel="stylesheet" href="v131/style.css">
+<link rel="stylesheet" href="v131/palettes.css">
+<link rel="stylesheet" href="v131/editing.css">
+<link rel="stylesheet" href="v131/screens.css">
+<link rel="stylesheet" href="v131/components.css">
 </head>
 <body>
 <div class="global-menu-anchor">
@@ -20,8 +20,8 @@
  <nav id="global-menu" class="popup-panel global-menu" aria-label="Global drawer" hidden>
   <div class="drawer-heading">Consoles</div>
   <button id="global-matrix" type="button">Patch matrix</button>
-  <button id="global-output" type="button">Output</button>
   <button id="global-sequencer" type="button">Sequencer</button>
+  <button id="global-output" type="button">Output</button>
   <div class="drawer-heading" id="global-edit-heading">Edit sequence</div>
   <div class="drawer-actions"><button id="global-cut" type="button">Cut</button><button id="global-copy" type="button">Copy</button><button id="global-paste" type="button" hidden>Paste</button><button id="global-insert" type="button" hidden>Insert</button><button id="global-clear-clipboard" type="button" hidden>Clear clipboard</button></div>
   <button id="global-undo" type="button">Undo</button>
@@ -38,7 +38,7 @@
 <main class="instrument" id="instrument">
  <section class="palette matrix-palette" id="matrix-palette" aria-label="Matrix synthesizer">
  <header class="palette-screen-header" id="matrix-screen-header">
-  <div class="console-heading"><h1 class="console-brand" data-app-brand><img src="v130/logo.svg" alt="Pin Synth" width="832" height="251"></h1><span class="console-context" id="matrix-step-indicator" role="status" hidden></span></div>
+  <div class="console-heading"><h1 class="console-brand" data-app-brand><img src="v131/logo.svg" alt="Pin Synth" width="832" height="251"></h1><span class="console-context" id="matrix-step-indicator" role="status" hidden></span></div>
   <div class="matrix-toolbar console-actions" aria-label="Matrix toolbar">
 <button id="matrix-return-step" class="save-button" type="button" hidden>Return to step</button>
 <div class="saved-patch-anchor"><button id="saved-patches" class="patch-picker" data-picker-kind="Patch" type="button" aria-label="Saved patches — select to play or retrigger" aria-expanded="false" aria-controls="saved-patch-pane" disabled>Patches (0)</button>
@@ -93,33 +93,8 @@
  </section>
 
  </section>
- <section class="panel palette output-panel" id="output-palette" hidden>
-  <header class="palette-screen-header" id="output-screen-header"><div class="console-heading"><h1 class="console-brand" data-app-brand><img src="v130/logo.svg" alt="Pin Synth" width="832" height="251"></h1><h2>Output</h2></div><div class="console-actions"><button id="output-stop-audio" type="button" class="save-button icon-button" data-icon="stop" aria-label="Stop audio after reverb" title="Stop audio after reverb" disabled></button><button type="button" class="reverb-unlock" id="reverb-unlock" aria-pressed="false" aria-label="Unlock reverb" disabled>Unlock</button></div></header>
-  <div class="output-scroll" id="output-scroll"><div class="output-controls">
-   <div class="control"><label for="output-volume">Output volume <output id="output-value"></output></label><input type="range" id="output-volume" disabled></div>
-   <div class="control"><label for="wet">Reverb wet <output id="wet-value"></output></label><input type="range" id="wet" disabled></div>
-   <div class="control"><label for="tail">Reverb tail <output id="tail-value"></output></label><input type="range" id="tail" disabled></div>
-  </div>
-  <p class="envelope-caption" id="reverb-mode-description"></p><p class="envelope-caption">Audio device · <output id="audio-rate">Start playback to measure</output></p>
-  <p class="envelope-caption" id="audio-gap-summary">No playback measured.</p>
- <section class="panel output-scope" id="output-scope" aria-label="Output oscilloscope">
-  <div class="scope-heading"><h3>Oscilloscope</h3><label>Version <select id="scope-implementation" aria-label="Scope implementation"><option value="original">1 · Current</option><option value="vanilla">2 · Vanilla Canvas</option><option value="library">3 · Mathiasvr</option></select></label></div>
-  <div class="scope-content">
-<div class="scope-heading"><button id="scope-freeze" type="button" class="save-button scope-freeze" aria-pressed="false">Freeze</button></div>
-  <div class="scope-controls"><span class="scope-legend"><span class="scope-left">L</span><span class="scope-right">R</span></span><div class="scope-trigger-controls"><label>Trigger <select id="scope-edge"><option value="rising">Rising edge</option><option value="falling">Falling edge</option><option value="free">Free run</option></select></label><label class="scope-independent"><input type="checkbox" id="scope-independent" checked> Independent</label></div><label>Window <select id="scope-window" aria-label="Scope time window"><option value="auto" selected>Auto</option><option value="0.2">0.2 ms</option><option value="0.5">0.5 ms</option><option value="1">1 ms</option><option value="2">2 ms</option><option value="5">5 ms</option><option value="10">10 ms</option><option value="20">20 ms</option><option value="50">50 ms</option><option value="100">100 ms</option><option value="200">200 ms</option><option value="500">500 ms</option></select></label><label>Range <select id="scope-range" aria-label="Scope amplitude range"><option value="auto" selected>Auto</option><option value="1">±1</option><option value="0.5">±0.5</option><option value="0.2">±0.2</option><option value="0.1">±0.1</option><option value="0.05">±0.05</option></select></label></div>
-  <canvas id="scope-canvas" width="320" height="150" aria-label="Output waveform"></canvas>
-  <div class="scope-caption"><span id="scope-range-label">L ±1 · R ±1</span><output id="scope-status">Stopped</output></div>
-  <p class="envelope-caption">Actual left/right output after master and reverb. Auto range scales each channel independently. Pauses when out of view.</p>
-  </div>
-
- </section>
-
-
-  </div>
- </section>
-
  <section class="panel palette sequencer-panel" id="sequencer-panel" aria-label="Step sequencer" hidden>
-  <header class="palette-screen-header" id="sequence-screen-header"><div class="console-heading"><h1 class="console-brand" data-app-brand><img src="v130/logo.svg" alt="Pin Synth" width="832" height="251"></h1><h2>Sequencer</h2></div><div class="seq-toolbar console-actions" aria-label="Sequencer toolbar">
+  <header class="palette-screen-header" id="sequence-screen-header"><div class="console-heading"><h1 class="console-brand" data-app-brand><img src="v131/logo.svg" alt="Pin Synth" width="832" height="251"></h1><h2>Sequencer</h2></div><div class="seq-toolbar console-actions" aria-label="Sequencer toolbar">
    <button class="patch-picker" id="sequence-more-toggle" data-picker-kind="Sequence" type="button" aria-expanded="false" aria-controls="sequence-more">Sequence · Unsaved</button>
 <button class="save-button" id="sequence-clear" type="button" disabled>Reset</button><button class="save-button" id="sequence-add-row" type="button" disabled>Add row</button><button class="save-button" id="save-sequence" type="button" disabled>Save New</button><input id="saved-sequences" type="hidden" value=""><button class="seq-tool" id="sequence-random-pitch" type="button" aria-pressed="false" title="Randomize sequence pitch">Random Pitches</button>
    <button class="seq-tool" id="sequence-follow" type="button" aria-pressed="false" title="Center the playing row automatically">Follow</button>
@@ -157,15 +132,40 @@
    <div class="sequence-steps" id="sequence-steps" aria-label="Sequence steps"></div>
   </div>
   <div class="sequence-performance">
-   <div class="sequence-slider">
-    <label for="sequence-tempo">Tempo</label><input id="sequence-tempo" type="range" disabled><output id="sequence-tempo-value" for="sequence-tempo">120 BPM</output>
+   <div class="sequence-number-control">
+    <label id="sequence-tempo-label" for="sequence-tempo">Tempo</label><output id="sequence-tempo" aria-labelledby="sequence-tempo-label" title="Drag or scroll to adjust. Double-click, Enter or F2 to type a value.">120 BPM</output>
    </div>
    <div class="seq-mode"><label for="sequence-mode">Playback</label><select id="sequence-mode" disabled><option value="forward">Forward</option><option value="random-order">Random order</option></select></div>
-   <div class="sequence-slider">
-    <label for="sequence-master-pitch">Master pitch</label><input id="sequence-master-pitch" type="range" disabled><output id="sequence-master-pitch-value" for="sequence-master-pitch">0 st</output>
+   <div class="sequence-number-control">
+    <label id="sequence-master-pitch-label" for="sequence-master-pitch">Pitch Offset</label><output id="sequence-master-pitch" aria-labelledby="sequence-master-pitch-label" title="Drag or scroll to adjust. Double-click, Enter or F2 to type a value.">0 st</output>
    </div>
   </div>
   <div class="console-footer sequence-status" id="sequence-status" aria-live="off">Stopped</div>
+ </section>
+
+ <section class="panel palette output-panel" id="output-palette" hidden>
+  <header class="palette-screen-header" id="output-screen-header"><div class="console-heading"><h1 class="console-brand" data-app-brand><img src="v131/logo.svg" alt="Pin Synth" width="832" height="251"></h1><h2>Output</h2></div><div class="console-actions"><button id="output-stop-audio" type="button" class="save-button icon-button" data-icon="stop" aria-label="Stop audio after reverb" title="Stop audio after reverb" disabled></button><button type="button" class="reverb-unlock" id="reverb-unlock" aria-pressed="false" aria-label="Unlock reverb" disabled>Unlock</button></div></header>
+  <div class="output-scroll" id="output-scroll"><div class="output-controls">
+   <div class="control"><label for="output-volume">Output volume <output id="output-value"></output></label><input type="range" id="output-volume" disabled></div>
+   <div class="control"><label for="wet">Reverb wet <output id="wet-value"></output></label><input type="range" id="wet" disabled></div>
+   <div class="control"><label for="tail">Reverb tail <output id="tail-value"></output></label><input type="range" id="tail" disabled></div>
+  </div>
+  <p class="envelope-caption" id="reverb-mode-description"></p><p class="envelope-caption">Audio device · <output id="audio-rate">Start playback to measure</output></p>
+  <p class="envelope-caption" id="audio-gap-summary">No playback measured.</p>
+ <section class="panel output-scope" id="output-scope" aria-label="Output oscilloscope">
+  <div class="scope-heading"><h3>Oscilloscope</h3><label>Version <select id="scope-implementation" aria-label="Scope implementation"><option value="original">1 · Current</option><option value="vanilla">2 · Vanilla Canvas</option><option value="library">3 · Mathiasvr</option></select></label></div>
+  <div class="scope-content">
+<div class="scope-heading"><button id="scope-freeze" type="button" class="save-button scope-freeze" aria-pressed="false">Freeze</button></div>
+  <div class="scope-controls"><span class="scope-legend"><span class="scope-left">L</span><span class="scope-right">R</span></span><div class="scope-trigger-controls"><label>Trigger <select id="scope-edge"><option value="rising">Rising edge</option><option value="falling">Falling edge</option><option value="free">Free run</option></select></label><label class="scope-independent"><input type="checkbox" id="scope-independent" checked> Independent</label></div><label>Window <select id="scope-window" aria-label="Scope time window"><option value="auto" selected>Auto</option><option value="0.2">0.2 ms</option><option value="0.5">0.5 ms</option><option value="1">1 ms</option><option value="2">2 ms</option><option value="5">5 ms</option><option value="10">10 ms</option><option value="20">20 ms</option><option value="50">50 ms</option><option value="100">100 ms</option><option value="200">200 ms</option><option value="500">500 ms</option></select></label><label>Range <select id="scope-range" aria-label="Scope amplitude range"><option value="auto" selected>Auto</option><option value="1">±1</option><option value="0.5">±0.5</option><option value="0.2">±0.2</option><option value="0.1">±0.1</option><option value="0.05">±0.05</option></select></label></div>
+  <canvas id="scope-canvas" width="320" height="150" aria-label="Output waveform"></canvas>
+  <div class="scope-caption"><span id="scope-range-label">L ±1 · R ±1</span><output id="scope-status">Stopped</output></div>
+  <p class="envelope-caption">Actual left/right output after master and reverb. Auto range scales each channel independently. Pauses when out of view.</p>
+  </div>
+
+ </section>
+
+
+  </div>
  </section>
 
  <footer class="console-footer" id="error" role="status" aria-live="polite"></footer>
@@ -187,7 +187,7 @@
 
  <header class="popup-header"><h2 id="import-conflict-title">Import</h2><button class="popup-close" value="cancel" formnovalidate aria-label="Cancel import">×</button></header><p id="import-conflict-description"></p>
  <div class="import-choices"><button class="save-button" value="overwrite" type="submit">Overwrite</button><button class="save-button" id="import-create-new" value="new" type="submit">Create New</button><button class="save-button" value="cancel" type="submit" autofocus>Cancel</button></div>
- </form></dialog><script type="module" src="v130/app.mjs"></script>
+ </form></dialog><script type="module" src="v131/app.mjs"></script>
 <script src="./pwa.js" defer></script>
 </body>
 </html>

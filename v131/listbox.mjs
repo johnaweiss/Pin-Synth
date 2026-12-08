@@ -95,12 +95,15 @@ export function bindLibraryList(list,search,toolbar,actions){
  const everything=make('Export All',()=>actions.exportAll());
  const current=actions.exportCurrent?make('Export current',()=>actions.exportCurrent()):null;
  const importing=make('Import',()=>actions.import());
- const deleting=make('Delete',()=>{if(actions.delete([...highlights])){clear();actions.render();}});
+ const deleting=make('Delete',()=>{const keys=deletionKeys();if(keys.length&&actions.delete(keys)){clear();actions.render();}});
  deleting.classList.add('library-delete');deleting.title='Permanently remove selected saved items (confirmation required)';
  const summary=list.ownerDocument?.createElement('span')??document.createElement('span');summary.className='library-selected-count';
  toolbar.replaceChildren(select,all,summary,duplicate,copyName,selected,everything,...(current?[current]:[]),importing,deleting);
  function clear(){mode=false;highlights.clear();anchor=null;suppress=null;}
  function selectedKeys(){return mode?[...highlights]:typeof activeKey==='string'?[activeKey]:[];}
+ // Outside multi-select mode, delete only the visible, active library
+ // item. Protected entries (e.g. Current or built-in profiles) are excluded.
+ function deletionKeys(){return selectedKeys().filter(key=>available.has(key)&&(mode||visible.some(([value])=>value===key)));}
  function selectedLabels(){const keys=new Set(selectedKeys());return visible.filter(([key])=>keys.has(key)).map(([,label])=>label);}
  async function copyLabels(labels){
   if(!labels.length)return;
@@ -111,10 +114,10 @@ export function bindLibraryList(list,search,toolbar,actions){
   for(const key of highlights)if(!available.has(key))highlights.delete(key);
   list.classList.toggle('library-selecting',mode);list.setAttribute('aria-multiselectable',String(mode));
   select.textContent=mode?'Done':'Select';select.setAttribute('aria-pressed',String(mode));
-  all.hidden=summary.hidden=selected.hidden=deleting.hidden=copyName.hidden=!mode;
+  all.hidden=summary.hidden=selected.hidden=copyName.hidden=!mode;
   duplicate.hidden=!mode;
   duplicate.disabled=!selectedKeys().some(key=>available.has(key));copyName.disabled=!selectedLabels().length;
-  selected.disabled=deleting.disabled=!highlights.size;all.disabled=!visible.some(([key])=>available.has(key));
+  selected.disabled=!highlights.size;deleting.disabled=!deletionKeys().length;all.disabled=!visible.some(([key])=>available.has(key));
   everything.disabled=!actions.hasItems();summary.textContent=highlights.size+' selected';
   if(current)current.hidden=mode;
   importing.hidden=mode;

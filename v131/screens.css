@@ -352,7 +352,7 @@ synth-envelope[data-bypassed] .env-line{stroke:var(--muted);stroke-dasharray:4 4
 /* More opens as one resizable panel, with the saved sequence list already expanded. */
 #sequence-more:not([hidden]){display:flex;flex-direction:column;gap:5px;width:min(100%,28rem);height:min(83dvh,44rem);max-height:calc(100dvh - 54px);padding:8px;}
 #sequence-more .seq-mode{min-width:0;flex:0 1 38%}
-#sequence-more .sequence-actions{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+
 #sequence-more button:not(.popup-close,.step-list-option),#sequence-more select{min-height:30px;padding:3px 6px}
 #sequence-more h4{margin:0;font-size:.85rem;color:var(--accent)}
 
@@ -397,7 +397,7 @@ synth-envelope[data-no-vertical-drag] .env-drag-line,synth-envelope[data-disable
 .matrix-control-content .envelope-grid{gap:18px!important}.env-profile{display:flex;gap:4px;align-items:center;margin:5px 0}.env-profile select{min-width:0;flex:1}.env-profile select,.env-profile button{background:var(--well);color:var(--text);border:1px solid var(--line);border-radius:5px;font:inherit;font-size:.72rem;padding:4px}.scope-freeze{min-width:76px}.scope-freeze[aria-pressed=true]{background:var(--pin);color:#15191c}
 
 /* Numeric envelope controls and a logarithmic plotting viewport. */
-.env-value output[role=spinbutton],#freq-scale,.instrument-setting output[role=spinbutton]{cursor:ns-resize;touch-action:none;user-select:none;border:1px solid var(--line);border-radius:4px;padding:3px;min-width:28px;background:var(--well);color:var(--text);text-align:center;font-variant-numeric:tabular-nums}
+output[role=spinbutton],#freq-scale{cursor:ns-resize;touch-action:none;user-select:none;border:1px solid var(--line);border-radius:4px;padding:3px;min-width:28px;background:var(--well);color:var(--text);text-align:center;font-variant-numeric:tabular-nums}
 .freq-graph-row{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:5px}
 .freq-scale-control{display:grid;justify-items:center;gap:2px;font-size:.68rem;color:var(--muted)}
 #freq-scale{font-weight:750;display:block;min-width:32px}
@@ -418,7 +418,6 @@ synth-envelope[data-no-vertical-drag] .env-drag-line,synth-envelope[data-disable
 .matrix-control-content{display:flex;flex-direction:column;gap:var(--section-gap)}
 .matrix-control-content .envelope-grid,.matrix-control-content .editors{gap:var(--section-gap)}
 .instrument>.palette{gap:var(--panel-gap)}
-.palette-screen-header .sequence-status{margin-left:auto}
 
 .matrix-palette #matrix-screen-header .saved-patch-pane{position:absolute;top:calc(100% + 6px);left:0;right:auto;width:min(340px,90vw);max-height:70dvh;height:auto}
 /* Mixed values are still editable. Use a neutral, hatched track and a

@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {mountEnvelopeEditors,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../v130/ui-components.mjs';
-import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v130/popup-panel.mjs';
-import {ScopeComparison,drawVanillaScope} from '../v130/scope-comparison.mjs';
-import {scopeWindow,scopeWindows,scopeAmplitudeRange,autoScopeMilliseconds,drawOriginalTrace} from '../v130/output-scope.mjs';
-import {createTopology,matrixSourceOrder} from '../v130/topology-v103.mjs';
+import {mountEnvelopeEditors,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../v131/ui-components.mjs';
+import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v131/popup-panel.mjs';
+import {ScopeComparison,drawVanillaScope} from '../v131/scope-comparison.mjs';
+import {scopeWindow,scopeWindows,scopeAmplitudeRange,autoScopeMilliseconds,drawOriginalTrace} from '../v131/output-scope.mjs';
+import {bindLibraryList} from '../v131/listbox.mjs';
+import {createTopology,matrixSourceOrder} from '../v131/topology-v103.mjs';
 let checks=0;
 function check(value,label){assert.ok(value,label);checks++;console.log('PASS',label);}
 class El{
- constructor(tag='div'){this.tagName=tag;this.children=[];this.listeners=new Map();this.attrs={};this.classes=new Set();this.classList={add:x=>this.classes.add(x),remove:x=>this.classes.delete(x)};this.style={setProperty:(k,v)=>this.style[k]=v};this.hidden=false;this.clientWidth=this.width=320;this.clientHeight=this.height=150;this.parentElement=null;this.checked=true;}
+ constructor(tag='div'){this.tagName=tag;this.children=[];this.listeners=new Map();this.attrs={};this.classes=new Set();this.classList={add:x=>this.classes.add(x),remove:x=>this.classes.delete(x),toggle:(x,on)=>{if(on)this.classes.add(x);else this.classes.delete(x);}};this.style={setProperty:(k,v)=>this.style[k]=v};this.hidden=false;this.clientWidth=this.width=320;this.clientHeight=this.height=150;this.parentElement=null;this.checked=true;}
  setAttribute(k,v){this.attrs[k]=v;}
  append(...children){for(const e of children){e.parentElement=this;this.children.push(e);}}
+ replaceChildren(...children){this.children=[];this.append(...children);}
  prepend(e){e.parentElement=this;this.children.unshift(e);}
  querySelector(){return this.children.find(c=>c.tagName==='form')??null;}
  contains(e){return e===this||this.children.some(c=>c.contains(e));}
@@ -47,6 +49,22 @@ globalThis.document=Object.assign(new El('document'),{hidden:false,createElement
 globalThis.getComputedStyle=()=>({getPropertyValue:()=>''});
 globalThis.IntersectionObserver=class{constructor(callback){this.callback=callback;}observe(){}};
 globalThis.ResizeObserver=class{constructor(callback){this.callback=callback;}observe(){}};
+// All five managed list instances use this same reusable action.
+{
+ const list=new El(),search=new El('input'),toolbar=new El();
+ let keys=['a','b'],choices=[['current','Current patch'],['a','Alpha'],['b','Beta']],active='a',approve=false,removed=[];
+ let library;
+ const render=()=>library.render(choices,active,key=>{active=key;render();});
+ library=bindLibraryList(list,search,toolbar,{availableKeys:()=>keys,render,delete:ks=>{removed.push(ks);if(!approve)return false;keys=keys.filter(k=>!ks.includes(k));choices=choices.filter(([k])=>!ks.includes(k));return true;},duplicate:()=>false,exportSelected(){},exportAll(){},import(){},hasItems:()=>keys.length>0});
+ render();const button=name=>toolbar.children.find(b=>b.textContent===name),del=button('Delete');
+ check(!del.hidden&&!del.disabled&&!library.selecting,'Delete is always visible and enabled for an active saved item without Select mode');
+ del.emit('click');check(removed.length===1&&removed[0].join(',')==='a'&&keys.includes('a'),'normal Delete uses exact active item and leaves it unchanged when canceled');
+ active='current';render();check(!del.hidden&&del.disabled,'Delete remains visible but disabled for a protected Current entry');
+ active='a';choices=[['b','Beta']];render();check(!del.hidden&&del.disabled,'Delete cannot target an active item hidden by search');
+ choices=[['current','Current patch'],['a','Alpha'],['b','Beta']];active=null;render();check(!del.hidden&&del.disabled,'Delete is visible with no active selection');
+ button('Select').emit('click');button('Select all').emit('click');check(!del.hidden&&!del.disabled&&library.highlighted.join(',')==='a,b','Delete is available for a multi-selection without including protected keys');
+ approve=true;del.emit('click');check(removed.at(-1).join(',')==='a,b'&&keys.length===0&&!del.hidden&&del.disabled&&!library.selecting,'confirmed multi-delete clears selection and leaves Delete visible');
+}
 const host={};
 mountEnvelopeEditors(host);
 for(const kind of ['amp','freq']) for(const field of ['delay','attack','sustain','release','startLevel','level','endLevel']){
@@ -144,14 +162,14 @@ check(followScrollTarget(200,1000,400,140)===340,'Follow centers an interior row
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 check((html.match(/class="popup-panel /g)||[]).length===10&&!html.includes('class="popup-grip"'),'all ten popups use shared generated chrome');
 check(html.indexOf('id="matrix-tuners"')<html.indexOf('id="matrix-envelope-drawer"')&&html.indexOf('id="pin-pan-control"')<html.indexOf('id="pin-editor"')&&html.indexOf('id="pin-editor"')<html.indexOf('id="frequency-editor"'),'shared matrix tuner section above envelopes in pan/amplitude/frequency order');
-check((html.match(/src="v130\/logo.svg"/g)||[]).length===3&&html.indexOf('id="output-stop-audio"')>html.indexOf('id="output-screen-header"'),'shared logo on all three screens and stop-audio in Output');
+check((html.match(/src="v131\/logo.svg"/g)||[]).length===3&&html.indexOf('id="output-stop-audio"')>html.indexOf('id="output-screen-header"'),'shared logo on all three screens and stop-audio in Output');
 check(html.includes('class="scope-trigger-controls"><label>Trigger')&&html.includes('checked> Independent</label></div><label>Window'),'trigger and Independent checkbox share layout group');
 check((html.match(/<header class="palette-screen-header"/g)||[]).length===3&&html.includes('<h2>Output</h2>'),'uniform headers and Output title');
 check(/id="sequence-stop"[^>]*><\/button><button id="sequence-play-mode"[^>]*><\/button><button[^>]*id="sequence-play"/.test(html),'loop/once immediately precedes play/pause, with stop to its left');
 check(html.includes('id="matrix-step-indicator"')&&html.includes('id="matrix-return-step"')&&(html.match(/>Random Pitches<\/button>/g)||[]).length===2,'explicit step-edit indicator, return button and both Random Pitches labels');
 check(html.includes('id="scope-independent"')&&html.includes('<h2>Frequency Offset</h2>'),'independent trigger control and new frequency heading');
-const sharedCSS=readFileSync(new URL('../v130/components.css',import.meta.url),'utf8');
-const screenCSS=readFileSync(new URL('../v130/screens.css',import.meta.url),'utf8');
+const sharedCSS=readFileSync(new URL('../v131/components.css',import.meta.url),'utf8');
+const screenCSS=readFileSync(new URL('../v131/screens.css',import.meta.url),'utf8');
 check(/\.popup-resizable \.step-listbox\s*\{[^}]*flex:1 1 calc\(var\(--list-visible-lines,8\)\*var\(--list-row-height\)\);[^}]*max-height:none/s.test(sharedCSS),'resizable shared list grows beyond preferred line count and can shrink');
 check(!screenCSS.includes('#sequence-more #saved-sequence-list{')&&!screenCSS.includes('.profile-dialog .step-listbox{'),'no panel-specific list height overrides');
 console.log(checks+' component checks passed');
