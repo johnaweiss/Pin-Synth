@@ -1,25 +1,27 @@
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
-import {bindNumberSpinner} from '../v151/ui-components.mjs';
-import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v151/model.mjs';
-import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v151/frequency-envelope.mjs';
-import {clampEnvelopeTimes,envelopeDuration} from '../v151/envelope-time.mjs';
-import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,mixedEnvelopeIndicators,fitFrequencyViewport} from '../v151/envelope-graph.mjs';
-import {projectRecord,uniqueProjectName,factoryDemoProject,projectExport,decodeProjects} from '../v151/projects.mjs';
-import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v151/modulation-demos.mjs';
-import {createTopology,topologyStamp} from '../v151/topology-v103.mjs';
-import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v151/envelope-profiles.mjs';
-import {DiagnosticSession} from '../v151/diagnostic-archive.mjs';
+import {bindNumberSpinner} from '../v152/ui-components.mjs';
+import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v152/model.mjs';
+import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v152/frequency-envelope.mjs';
+import {clampEnvelopeTimes,envelopeDuration} from '../v152/envelope-time.mjs';
+import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,mixedEnvelopeIndicators,fitFrequencyViewport} from '../v152/envelope-graph.mjs';
+import {projectRecord,uniqueProjectName,factoryDemoProject,projectExport,decodeProjects} from '../v152/projects.mjs';
+import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v152/modulation-demos.mjs';
+import {createTopology,topologyStamp} from '../v152/topology-v103.mjs';
+import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v152/envelope-profiles.mjs';
+import {DiagnosticSession} from '../v152/diagnostic-archive.mjs';
 import {inflateRawSync} from 'node:zlib';
 
-const config=parseIni(readFileSync(new URL('../v151/config-v151.ini',import.meta.url),'utf8'));
+const config=parseIni(readFileSync(new URL('../v152/config-v152.ini',import.meta.url),'utf8'));
 const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:0,level:1,release:1,endLevel:0,enabled:true};
 let checks=0;
 function check(condition,label){assert.ok(condition,label);checks++;console.log('PASS',label);}
 
 // Import the actual editor's functions without booting its browser UI. This adapter
 // is test-only; production has no test hooks or extra call path.
-const appURL=new URL('../v151/app.mjs',import.meta.url);
+const appURL=new URL('../v152/app.mjs',import.meta.url);
 const appText=readFileSync(appURL,'utf8');
 const appAdapter=appText.replace("const nameAllocator=createNameAllocator();","const nameAllocator={next:async(_names,count)=>Array.from({length:count},()=>['Amber','Reef','Grove','Fern','Moss','Iris','Cedar','Aspen','Birch','Willow','Spruce','Pine'][testNameIndex++]),reserveExisting:async()=>{}};let testNameIndex=0;").replace(/from\s+(['"])(\.\/[^'"]+)\1/g,(_m,q,p)=>'from '+q+new URL(p,appURL).href+q).replace(/\bboot\(\);\s*$/,`
 export function testSequenceSpinners(c,tempoEl,pitchEl){
@@ -549,7 +551,7 @@ globalThis.sampleRate=48000;globalThis.currentFrame=0;
 const processors={};
 globalThis.AudioWorkletProcessor=class{constructor(){this.messages=[];this.port={postMessage:m=>this.messages.push(m),onmessage:null};}};
 globalThis.registerProcessor=(name,cls)=>processors[name]=cls;
-await import('../v151/engine-v151.mjs');
+await import('../v152/engine-v152.mjs');
 const Engine=processors['patch-matrix'],Probe=processors['patch-output-probe'];
 const held={...env,startLevel:1,sustain:0,release:null};
 const freq={...env,startLevel:1,level:1,endLevel:1};
@@ -740,6 +742,9 @@ check(app.testRandomEnabled(config),'actual editor random generation preserves m
 const root=new URL('../',import.meta.url);
 const sw=readFileSync(new URL('sw.js',root),'utf8');
 check([...sw.matchAll(/"\.\/([^"]*)"/g)].every(m=>!m[1]||existsSync(new URL(m[1],root))),'all service-worker asset paths resolve');
-const dir=new URL('v151/',root);
+const dir=new URL('v152/',root);
 check(readdirSync(dir).filter(x=>x.endsWith('.mjs')).every(f=>[...readFileSync(new URL(f,dir),'utf8').matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)].every(m=>existsSync(new URL(m[1],dir)))),'all static imports resolve');
 console.log(checks+' regression checks passed');
+
+// Always exercise the independent startup-version regression in the normal suite.
+execFileSync(process.execPath,[fileURLToPath(new URL('./startup-version.mjs',import.meta.url))],{stdio:'inherit'});

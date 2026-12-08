@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {ScopeComparison} from '../v151/scope-comparison.mjs';
-import {autoScopeMilliseconds,CurrentScope} from '../v151/output-scope.mjs';
-import {VanillaScope} from '../v151/vanilla-scope.mjs';
-import {MathiasScope} from '../v151/vendor/oscilloscope.mjs';
+import {ScopeComparison} from '../v152/scope-comparison.mjs';
+import {autoScopeMilliseconds,CurrentScope} from '../v152/output-scope.mjs';
+import {VanillaScope} from '../v152/vanilla-scope.mjs';
+import {MathiasScope} from '../v152/vendor/oscilloscope.mjs';
 const {createCanvas}=createRequire(import.meta.url)('@napi-rs/canvas');
 class Node{connect(){}disconnect(){}}
 let channel=0;
