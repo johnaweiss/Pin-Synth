@@ -13,7 +13,7 @@ import { registerEnvelopeGraph, shiftEnvelopeLevels, shiftFrequencyEnvelope } fr
 import {builtinProfiles,builtinNames,isBuiltinProfile,profileBundle,decodeProfileBundle} from './envelope-profiles.mjs';
 import { ScopeComparison } from './scope-comparison.mjs';
 import {PinScope} from './pin-scope.mjs';
-import { bindNumberSpinner, mountEnvelopeEditors, mountConsoleToolbar, bindConsoleDropdown, renderRepeatButton, setTransportIcon, followScrollTarget } from './ui-components.mjs';
+import { bindNumberSpinner, octaveSemitoneText, mountEnvelopeEditors, mountConsoleToolbar, bindConsoleDropdown, renderRepeatButton, setTransportIcon, followScrollTarget } from './ui-components.mjs';
 import { createPersistentStore } from './storage.mjs';
 const $=id=>document.getElementById(id);
 const storage=createPersistentStore({factory:globalThis.indexedDB,journal:(()=>{try{return globalThis.localStorage;}catch{return undefined;}})(),onError:message=>error(message)});
@@ -141,8 +141,26 @@ let history=[],sliderEdit=null,storageWarned=false;
 let unsupportedPresets=[],unsupportedSequences=[];
 let presets=[],workingPresetName=null,selectedPreset=null,presetPlaceholder=null;
 let undoSerial=0,seqRange=null,seqMulti=null,seqAnchor=-1,stepClipboard=[],stepDrag=null,stepPastePreview=null;
-const pushPatchUndo=entry=>history.push({...entry,undoOrder:++undoSerial});
-const pushSequenceUndo=entry=>sequenceHistory.push({...entry,undoOrder:++undoSerial});
+const patchRedo=[],sequenceRedo=[];let redoSerial=0;
+function clearRedo(){
+ patchRedo.length=0;sequenceRedo.length=0;
+ if(namedStepEdit)namedStepEdit.redo.length=0;
+ updateRedoButtons();
+}
+function updateRedoButtons(){
+ const doc=globalThis.document;
+ for(const [id,count] of [['redo',(namedStepEdit?.redo??patchRedo).length],['sequence-redo',sequenceRedo.length],['global-redo',namedStepEdit&&activePalette==='matrix-palette'?namedStepEdit.redo.length:patchRedo.length+sequenceRedo.length]]){
+  const el=doc?.getElementById(id);if(el){el.disabled=!count;el.title='Redo previous change ('+count+')';}
+ }
+}
+const pushPatchUndo=entry=>{clearRedo();return history.push({...entry,undoOrder:++undoSerial});};
+const pushSequenceUndo=entry=>{clearRedo();return sequenceHistory.push({...entry,undoOrder:++undoSerial});};
+// Capture the actual inverse before restoration, never call a randomizer on Redo.
+function moveHistoryEntry(from,to,inverse,redo){
+ from.pop();
+ to.push({...inverse,...(redo?{undoOrder:++undoSerial}:{redoOrder:++redoSerial})});
+ updateRedoButtons();
+}
 let savedSignatures=new WeakMap();
 const sequenceKey='patch-matrix-sequence-v1';
 const savedSequencesKey='patch-matrix-saved-sequences-v1';
@@ -304,7 +322,7 @@ function renderFeedbackTrace(){
 function clickFeedbackTrace(){
  if(feedbackTraceState==='ready'){
   const url=URL.createObjectURL(new Blob([JSON.stringify(feedbackTraceReport)+'\n'],{type:'text/plain'}));
-  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v134.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v135.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
   feedbackTraceState='idle';feedbackTraceReport=null;
  }else if(feedbackTraceState==='recording'&&node){feedbackTraceState='waiting';node.port.postMessage({type:'feedback-trace-stop'});}
  else if(feedbackTraceState==='idle'&&node&&running&&!seqRunning&&!busy){feedbackTraceState='recording';feedbackTraceReport={version:APPLICATION_VERSION,engineRevision:APPLICATION_VERSION,patch:currentPreset('Current'),sampleRate:ctx?.sampleRate,dspFactor:activeDSPFactor};node.port.postMessage({type:'feedback-trace-start'});}
@@ -645,7 +663,7 @@ function deleteProfiles(kind,keys){
  persistProfiles();refreshEnvelopeProfiles(kind);return true;
 }
 function exportProfiles(keys=null){
- downloadData(keys?'pin-synth-v134-selected-profiles.json':'pin-synth-v134-envelope-profiles.json',profileBundle(envelopeProfiles,keys?profileKind:null,keys));
+ downloadData(keys?'pin-synth-v135-selected-profiles.json':'pin-synth-v135-envelope-profiles.json',profileBundle(envelopeProfiles,keys?profileKind:null,keys));
 }
 async function importProfiles(raw){
  const incoming=decodeProfileBundle(raw),staged=clone(envelopeProfiles),conflicts=[];
@@ -706,7 +724,8 @@ function renderEnvelopeKind(kind,targets,envs){
  for(const field of envelopeFields){
   const out=$(kind+'-'+field+'-value'),v=field==='delay'&&noDelay?0:envelopeControlValue(kind,field,envs);
   if(v!==undefined)graph[field]=v;else{mixed=true;mixedFields.push(field);if(envelopeLevelFields.includes(field))mixedLevels=true;}
-  out.classList.toggle('mixed-values',v===undefined&&targets.length>0);out.textContent=envelopeReadout(kind,field,v);envelopeValueSpinners.get(kind+'-'+field)?.refresh();
+  out.classList.toggle('mixed-values',v===undefined&&targets.length>0);out.textContent=envelopeReadout(kind,field,v);if(kind==='freq'&&envelopeLevelFields.includes(field)){const readout=$(kind+'-'+field+'-octaves');if(readout)readout.textContent=v===undefined||v===0?'':octaveSemitoneText(Math.log2(v)*12);}
+  envelopeValueSpinners.get(kind+'-'+field)?.refresh();
   const spin=$(kind+'-'+field+'-distribution');
   spin.hidden=!dist||field==='delay'&&noDelay;spin.disabled=seqPreviewPending||field==='delay'&&noDelay;
   if(dist){
@@ -1230,7 +1249,7 @@ function selectPreset(p){
 function sharedCurrentEdit(){return seqExplicitEdit&&seqSelected>=0&&seqEditingVoice===null&&sequence?.steps[seqSelected]&&stepBaseAssignment(sequence.steps[seqSelected])==='current';}
 function beginNamedStepEdit(index,voice){
  const old=namedStepEdit;
- namedStepEdit={index,voice,baseline:clone(currentPreset(voiceName(voice))),currentBuffer:old?.currentBuffer??clone(seqWorkingPatch??sequence.currentPatch??currentPreset('Current patch')),currentName:old?old.currentName:workingPresetName,currentMemory:old?.currentMemory??clone([...pinMemory]),undo:[]};
+ namedStepEdit={index,voice,baseline:clone(currentPreset(voiceName(voice))),currentBuffer:old?.currentBuffer??clone(seqWorkingPatch??sequence.currentPatch??currentPreset('Current patch')),currentName:old?old.currentName:workingPresetName,currentMemory:old?.currentMemory??clone([...pinMemory]),undo:[],redo:[]};
  updateBack();
 }
 function namedStepDirty(){return !!namedStepEdit&&patchSignature(namedStepEdit.baseline)!==patchSignature(currentPreset(voiceName(namedStepEdit.voice)));}
@@ -1243,7 +1262,7 @@ function clearNamedStepPreview(){
 }
 function resetNamedEditBaseline(){
  if(!namedStepEdit)return;
- namedStepEdit.baseline=clone(currentPreset(voiceName(namedStepEdit.voice)));namedStepEdit.undo=[];updateBack();
+ namedStepEdit.baseline=clone(currentPreset(voiceName(namedStepEdit.voice)));namedStepEdit.undo=[];namedStepEdit.redo=[];updateBack();
 }
 function finishNamedStepEdit(warn=true){
  if(!namedStepEdit)return true;
@@ -1328,6 +1347,7 @@ function showSavedPatchName(name){
 function savePreset(forceNew=false){
  stopEnvelopeGestures();
  if(seqPreviewPending)return false;
+ clearRedo();
  const active=activeNamedPatch();
  if(forceNew||!active){
   const p=matrixSaveSnapshot(nextPresetName());
@@ -1478,10 +1498,10 @@ function duplicateLibraryItems(keys,isPatch){
  const {names}=planAppendNames(items,[...presets,...savedSequences]);
  const copies=items.map(item=>({...clone(item),name:names.get(item.name),...(!isPatch?{createdAt:Date.now()}: {})}));
  if(isPatch){
-  presets=[...copies,...presets];renderPresets();persistPresets();
+  clearRedo();presets=[...copies,...presets];renderPresets();persistPresets();
   showSavedPatchName(copies.map(p=>p.name).join(', '));
  }else{
-  finishSliderEdit();sequenceGesture=null;pushSequenceUndo({saved:clone(savedSequences)});
+  finishSliderEdit();sequenceGesture=null;pushSequenceUndo({saved:clone(savedSequences),selectedSequence:$('saved-sequences').value});
   savedSequences.push(...copies);persistSavedSequences();renderSequenceHistory();
  }
  return true;
@@ -1556,7 +1576,7 @@ async function importBundle(raw,kind,{demoOnly=false}={}){
  const needsCapacity=node||seqRunning||data.scope==='current';await shutdownForEdit();if(needsCapacity&&!ensureCapacityFor(added,loaded))return false;
  finishSliderEdit();
  if(added.length){
-  presets=resultingPresets;
+  clearRedo();presets=resultingPresets;
   if(overwrite){
    const clear=a=>[...patchVoices].reduce((v,voice)=>clearNamedPatchDrafts(v,voice),a);
    savedSequences=savedSequences.map(item=>{const next=clear(item.sequence);return next===item.sequence?item:{...item,sequence:next};});
@@ -1581,7 +1601,7 @@ async function importBundle(raw,kind,{demoOnly=false}={}){
   return true;
  }
  if(loaded.length){
-  pushSequenceUndo({saved:clone(savedSequences)});
+  pushSequenceUndo({saved:clone(savedSequences),selectedSequence:$('saved-sequences').value});
   const replaced=new Set(overwrite?replaceSequence.replaced.values():[]);
   savedSequences=[...savedSequences.filter(item=>!replaced.has(item.name)),...loaded];
   persistSavedSequences();renderSequenceHistory();renderSavedSequences();
@@ -1724,7 +1744,7 @@ function settingsBundle(){
 }
 function setupInstrumentSettings(){
  const dialog=$('instrument-settings');
- $('export-settings').addEventListener('click',()=>downloadData('pin-synth-v134-user-prefs.json',settingsBundle()));
+ $('export-settings').addEventListener('click',()=>downloadData('pin-synth-v135-user-prefs.json',settingsBundle()));
  const counts=[['default-oscillators','audioCount',config.defaultOscillators],['default-lfos','lfoCount',config.defaultLfos]].map(([id,key,range])=>{
   const el=$(id),getValue=()=>Number(el.value);
   const setValue=v=>{el.value=String(v);binding.refresh();};
@@ -1785,7 +1805,7 @@ function patchUndoSnapshot(){
 function updateBack(){
  const stack=namedStepEdit?.undo??history,b=$('back');b.disabled=stack.length===0&&!sliderEdit;
  const action=stack.at(-1)?.action;
- b.title=(action?'Undo '+action:'Undo previous patch change')+(stack.length?' ('+stack.length+(stack.length===1?' step)':' steps)'):'');
+ b.title=(action?'Undo '+action:'Undo previous patch change')+(stack.length?' ('+stack.length+(stack.length===1?' step)':' steps)'):'');updateRedoButtons();
 }
 function persistState(){
  try{storage.write(stateKey,{topology:topologyStamp(topology),randomTemplates,workingPresetName,current:seqSelected>=0&&seqWorkingPatch?seqWorkingPatch:currentPreset('Current'),memory:namedStepEdit?.currentMemory??[...pinMemory],reverbUnlocked,independentOutput:reverbUnlocked?{volume,wet,decay}:undefined});storage.syncUndo('patch',history);if(sequence&&seqRunning)storage.write(sequenceKey,encodeSequenceRecord({...sequence,performanceData:sequencePerformanceSnapshot()}))}
@@ -1797,7 +1817,7 @@ function beginPatchChange(action){
 function commitPatchChange(before){
  rememberConnected();
  if(namedStepEdit&&!before?.independentOutputOnly){
-  if(before&&(patchSignature(before.editor)!==patchSignature(currentPreset('History'))||JSON.stringify(before.memory)!==JSON.stringify([...pinMemory])))namedStepEdit.undo.push(before);
+  if(before&&(patchSignature(before.editor)!==patchSignature(currentPreset('History'))||JSON.stringify(before.memory)!==JSON.stringify([...pinMemory]))){clearRedo();namedStepEdit.undo.push(before);}
   updateBack();updateSaveButton();return;
  }
  if(before&&!before.independentOutputOnly&&sequence&&!seqRunning&&seqSelected<0){seqWorkingPatch=sequence.currentPatch=currentPreset('Current patch');}
@@ -1836,25 +1856,48 @@ function wireSlider(id,apply){
  });
  for(const evt of ['change','blur','pointerup','pointercancel'])el.addEventListener(evt,finishSliderEdit);
 }
-function backPatch(){
+function capturePatchInverse(entry){
+ if(entry.saved||entry.libraryState)return {libraryState:{presets:clone(presets),savedSequences:clone(savedSequences),workingPresetName,selectedPresetName:selectedPreset?.name??null,active:sequence?clone({steps:sequence.steps,voiceDrafts:sequence.voiceDrafts}):null},action:entry.action};
+ if(entry.randomTemplates)return {randomTemplates:clone(randomTemplates),templateTopology:topologyStamp(topology),action:entry.action};
+ const inverse={...patchUndoSnapshot(),action:entry.action};
+ if(entry.independentOutputOnly)inverse.independentOutputOnly=true;
+ if(entry.instrumentTemplates)inverse.instrumentTemplates=clone(randomTemplates);
+ return inverse;
+}
+function restorePatchLibrary(state){
+ presets=clone(state.presets);savedSequences=clone(state.savedSequences);
+ workingPresetName=state.workingPresetName;selectedPreset=presets.find(p=>p.name===state.selectedPresetName)??null;
+ if(state.active&&sequence)applyLibraryArrangement({...sequence,...clone(state.active)});
+ renderPresets(false);if(sequence){syncSequenceArrangement(true);persistSequence();}
+ persistPresets();persistSavedSequences();persistState();updateBack();
+}
+function redoPatch(){backPatch(true);}
+function backPatch(redo=false){
  stopEnvelopeGestures();
+ // Native click listeners call through wrappers; only true denotes Redo.
+ redo=redo===true;
  if(namedStepEdit){
-  const before=namedStepEdit.undo.pop();if(!before)return;
+  const from=redo?namedStepEdit.redo:namedStepEdit.undo,to=redo?namedStepEdit.undo:namedStepEdit.redo;
+  const before=from.at(-1);if(!before)return;
+  moveHistoryEntry(from,to,capturePatchInverse(before),redo);
   pinMemory.clear();for(const [key,value] of before.memory)pinMemory.set(key,value);
+  reverbUnlocked=before.reverbUnlocked;send('reverb-unlock',{value:reverbUnlocked});
   restorePreset(before.editor,false,false,false,!reverbUnlocked,true);
+  if(before.globalFields){for(const kind of envelopeKinds)globalEnvelopeFields[kind]=clone(before.globalFields[kind]);renderEnvelopeUI();}
   previewNamedStep(currentPreset(voiceName(namedStepEdit.voice)),false);
   if(!seqRunning&&running)send('apply-preset',{patch:currentPreset(voiceName(namedStepEdit.voice))});
   updateBack();updateSaveButton();return;
  }
- if(!history.length)return;
- const pending=history.at(-1);
+ const from=redo?patchRedo:history,to=redo?history:patchRedo;
+ if(!from.length)return;
+ const pending=from.at(-1),inverse=capturePatchInverse(pending);
  const target=pending.editor&&!pending.sequenceContext&&!pending.independentOutputOnly?patchTopology(pending.editor):null;
  if(target&&!sameTopology(target,topology)&&!canResizeInstrument()){
   if(!fitsTopology(pending.editor)){resizeWarning();return;}
   if(pending.instrumentTemplates){resizeWarning();return;}
  }
  if(!ensureCapacityFor(pending))return;
- const before=history.pop();
+ const before=pending;moveHistoryEntry(from,to,inverse,redo);
  if(target&&!sameTopology(target,topology)&&canResizeInstrument()){
   resizeWorkingTopology(target.audioCount,target.lfoCount);
  }
@@ -1865,7 +1908,8 @@ function backPatch(){
   send('volume',{value:volume});send('wet',{value:wet});send('decay',{value:decay});
   renderOutput();updateBack();persistState();updateSaveButton();return;
  }
- if(before.saved){presets=[...presets,...before.saved.filter(p=>!presets.some(q=>q.name===p.name))];restoreDeletedReferences(before.deletedReferences);removeMissingSavedReferences();renderPresets(false);if(sequence){syncSequenceArrangement(true);persistSequence();}persistPresets();updateBack();return;}
+ if(before.libraryState){restorePatchLibrary(before.libraryState);return;}
+ if(before.saved){presets=[...presets,...before.saved.filter(p=>!presets.some(q=>q.name===p.name))];restoreDeletedReferences(before.deletedReferences);removeMissingSavedReferences();renderPresets(false);if(sequence){syncSequenceArrangement(true);persistSequence();}persistPresets();persistState();updateBack();return;}
  if(Object.hasOwn(before,'workingPresetName')){workingPresetName=presets.some(p=>p.name===before.workingPresetName)?before.workingPresetName:null;if(seqSelected<0)selectedPreset=presets.find(p=>p.name===workingPresetName)??null;}
  pinMemory.clear();for(const [key,value] of before.memory??[]){const next=remapKey(key,patchTopology(before.editor),topology);if(next!==null)pinMemory.set(next,value);}
  reverbUnlocked=before.reverbUnlocked;send('reverb-unlock',{value:reverbUnlocked});
@@ -2503,6 +2547,12 @@ function undoLatest(){
  if(patchOrder>seqOrder||seqOrder<0&&history.length)backPatch();
  else if(sequenceHistory.length)undoSequence();
 }
+function redoLatest(){
+ if(namedStepEdit&&activePalette==='matrix-palette'){redoPatch();return;}
+ finishSliderEdit();finishSequenceChange();
+ const p=patchRedo.at(-1)?.redoOrder??-1,q=sequenceRedo.at(-1)?.redoOrder??-1;
+ if(p>q)redoPatch();else if(q>=0)redoSequence();
+}
 function clipboardTargets(){
  const ids=selectedStepIndices();return ids.length?ids:selectedRows.size?sequenceLoopIndices():[];
 }
@@ -2538,7 +2588,7 @@ function setupStepKeyboard(){
    if(stepPaneIndex>=0){renderStepPane();}
    return;
   }
-  if(key==='z'&&!e.shiftKey){e.preventDefault();undoLatest();refreshStepPreview();return;}
+  if(key==='z'||key==='y'){e.preventDefault();if(key==='y'||e.shiftKey)redoLatest();else undoLatest();refreshStepPreview();return;}
   if((key==='c'||key==='x')&&clipboardTargets().length){e.preventDefault();copySteps(key==='x');}
   else if(key==='v'&&stepClipboard.length&&(clipboardTargets().length||!sequence.steps.length)){e.preventDefault();pasteSteps(e.shiftKey);}
  });
@@ -2547,6 +2597,7 @@ function setupStepKeyboard(){
  globalThis.window?.addEventListener?.('blur',()=>{stepModifiers={ctrl:false,shift:false};clearPinDrag();cancelPointerDrag();stopDragScroll();stepDrag=null;clearStepPreview();});
 }
 function renderDrawerClipboard(){
+ updateRedoButtons();
  const matrix=activePalette==='matrix-palette';
  const heading=$('global-edit-heading');if(heading)heading.textContent=matrix?'Edit pins':'Edit sequence';
  if(matrix){
@@ -2578,7 +2629,7 @@ function setupGlobalMenu(){
  for(const [id,target] of paletteScreens){
   $(id).addEventListener('click',()=>{close();switchPalette(target);});
  }
- for(const [id,action] of [['global-cut',()=>copySteps(true)],['global-copy',()=>activePalette==='matrix-palette'?copyPinSettings():copySteps()],['global-paste',()=>activePalette==='matrix-palette'?!matrixAllMode&&pastePinSettings():pasteSteps()],['global-insert',()=>pasteSteps(true)],['global-undo',undoLatest]]){
+ for(const [id,action] of [['global-cut',()=>copySteps(true)],['global-copy',()=>activePalette==='matrix-palette'?copyPinSettings():copySteps()],['global-paste',()=>activePalette==='matrix-palette'?!matrixAllMode&&pastePinSettings():pasteSteps()],['global-insert',()=>pasteSteps(true)],['global-undo',undoLatest],['global-redo',redoLatest]]){
   $(id).addEventListener('click',()=>{close();action();});
  }
  $('global-clear-clipboard').addEventListener('click',()=>{if(activePalette==='matrix-palette')pinClipboard=null;else stepClipboard=[];refreshStepPreview();renderDrawerClipboard();});
@@ -3024,6 +3075,7 @@ function editOutputField(field,value){
 function showStepPitch(i,pitch){
  const text=pitchText(pitch);if(Number(seqPitches[i].value)!==pitch)seqPitches[i].value=pitch;
  if(seqReadouts[i].textContent!==text){seqReadouts[i].textContent=text;seqPitches[i].setAttribute('aria-valuetext',text);}
+ const octaves=seqReadouts[i].nextElementSibling;if(octaves?.classList.contains('octave-semitone-readout'))octaves.textContent=octaveSemitoneText(pitch);
 }
 function renderSequenceTransport(){
  if(!sequence)return;
@@ -3129,7 +3181,7 @@ function beginSequenceChange(id=null){
  const match=typeof id==='string'&&/^(pitch|assignment):(\d+)$/.exec(id);
  if(match){const i=Number(match[2]),field=match[1]==='pitch'?'pitch':'patch';pushSequenceUndo({stepEdit:{i,field,value:sequence.steps[i][field]}});}
  else if(id==='tempo'||id==='masterPitch')pushSequenceUndo({fieldEdit:{field:id,value:sequence[id]}});
- else pushSequenceUndo({arrangement:sequenceArrangement()});
+ else pushSequenceUndo({arrangement:sequenceArrangement(),checkedRows:[...selectedRows],keepRows:true});
  renderSequenceHistory();
 }
 function finishSequenceChange(){sequenceGesture=null;if(seqRunning)deferSequenceSave();else persistSequence();}
@@ -3157,7 +3209,7 @@ function renderSavedSequences(){
 function deleteSavedSequences(keys){
  const names=savedSequences.filter(x=>keys.includes(x.name)).map(x=>x.name);
  if(!names.length||!approve('Delete '+names.length+' saved '+(names.length===1?'sequence':'sequences')+'?\n\n'+names.join('\n')+'\n\nThe current editor and playback will not change.'))return false;
- finishSliderEdit();sequenceGesture=null;pushSequenceUndo({saved:clone(savedSequences)});
+ finishSliderEdit();sequenceGesture=null;pushSequenceUndo({saved:clone(savedSequences),selectedSequence:$('saved-sequences').value});
  savedSequences=savedSequences.filter(x=>!keys.includes(x.name));persistSavedSequences();renderSequenceHistory();return true;
 }
 function persistSavedSequences(){
@@ -3166,7 +3218,7 @@ function persistSavedSequences(){
 }
 function renderSequenceHistory(){
  const btn=$('sequence-undo');btn.disabled=sequenceHistory.length===0;
- btn.title='Undo sequencer change ('+sequenceHistory.length+')';
+ btn.title='Undo sequencer change ('+sequenceHistory.length+')';updateRedoButtons();
 }
 function saveSequence(forceNew=false){
  stopSequenceNumberControls();finishSliderEdit();sequenceGesture=null;
@@ -3380,6 +3432,7 @@ function renderSequenceNumberControls(){
  for(const [field,id,format] of [['tempo','sequence-tempo',v=>fmt(v)+' BPM'],['masterPitch','sequence-master-pitch',pitchText]]){
   const el=$(id),value=format(sequence[field]);
   el.textContent=value;el.setAttribute('aria-valuetext',value);sequenceNumberControls.get(field)?.refresh();
+  if(field==='masterPitch'){const readout=$('sequence-master-pitch-octaves');if(readout&&readout!==el)readout.textContent=octaveSemitoneText(sequence[field]);}
  }
 }
 function stopSequenceNumberControls(){for(const spin of sequenceNumberControls.values())spin.stop();}
@@ -3428,7 +3481,7 @@ function restoreSequenceArrangement(a,indexMap=null,forceEditor=false,keepRows=f
 function loadSavedSequence(name){
  const item=savedSequences.find(x=>x.name===name);if(!item||!ensureCapacityFor(item.sequence,presets))return;
  finishSliderEdit();sequenceGesture=null;
- pushSequenceUndo({arrangement:sequenceArrangement(),patches:sequenceSnapshot(),checkedRows:[...selectedRows],keepRows:true});
+ pushSequenceUndo({arrangement:sequenceArrangement(),patches:sequenceSnapshot(),checkedRows:[...selectedRows],keepRows:true,selectedSequence:$('saved-sequences').value});
  const a=item.sequence;
  // A loaded sequence begins with the entire arrangement selected for playback.
  selectedRows.clear();seqRowOperation=null;clearStepSelection(false);
@@ -3443,9 +3496,30 @@ function loadSavedSequence(name){
  applySequencePerformance(a);renderRowActions();syncSequenceLoop();
  $('saved-sequences').value=name;renderSavedSequences();renderSequenceHistory();
 }
-function undoSequence(){
+function captureSequenceInverse(entry){
+ const inverse={};
+ if(typeof entry.selectedSequence==='string')inverse.selectedSequence=$('saved-sequences').value;
+ if(entry.saved){inverse.saved=clone(savedSequences);inverse.selectedSequence=$('saved-sequences').value;}
+ if(entry.patches)inverse.patches=sequenceSnapshot();
+ if(entry.stepEdit){
+  const {i,field}=entry.stepEdit,step=sequence.steps[i];
+  if(!step)return null;
+  inverse.stepEdit={i,field,value:clone(field==='settings'?step:step[field])};
+ }else if(entry.fieldEdit){const {field}=entry.fieldEdit;inverse.fieldEdit={field,value:sequence[field]};}
+ else if(entry.arrangement){
+  inverse.arrangement=sequenceArrangement();inverse.keepRows=entry.keepRows;
+  if(entry.checkedRows)inverse.checkedRows=[...selectedRows];
+  if(entry.indexMap){
+   inverse.indexMap=Array(entry.arrangement.steps.length).fill(-1);
+   entry.indexMap.forEach((target,source)=>{if(target>=0&&target<inverse.indexMap.length)inverse.indexMap[target]=source;});
+  }
+ }
+ return inverse;
+}
+function redoSequence(){undoSequence(true);}
+function undoSequence(redo=false){
  const started=typeof performance!=='undefined'?performance.now():0;
- stopSequenceNumberControls();finishSliderEdit();sequenceGesture=null;const wasTransferring=!!seqRowOperation;seqRowOperation=null;const pending=sequenceHistory.at(-1);if(!pending||!ensureCapacityFor(pending))return;const entry=sequenceHistory.pop();
+ stopSequenceNumberControls();finishSliderEdit();sequenceGesture=null;const wasTransferring=!!seqRowOperation;seqRowOperation=null;redo=redo===true;const from=redo?sequenceRedo:sequenceHistory,to=redo?sequenceHistory:sequenceRedo;const pending=from.at(-1);if(!pending)return;const inverse=captureSequenceInverse(pending);if(!inverse||!ensureCapacityFor(pending))return;const entry=pending;moveHistoryEntry(from,to,inverse,redo);
  if(entry.saved){savedSequences=entry.saved;if(typeof entry.selectedSequence==='string')$('saved-sequences').value=entry.selectedSequence;removeMissingSavedReferences();persistSavedSequences();}
  if(entry.patches){sequence.voiceDrafts=validatedDrafts(entry.patches.voiceDrafts);seqVoiceDrafts.clear();seqVoiceFreqs.clear();seqPlaybackPatches.clear();seqWorkingPatch=sequence.currentPatch=entry.patches.currentPatch;clearSequenceEnvelopeEdits();syncEditedLibrary();}
  if(entry.stepEdit){
@@ -3462,19 +3536,20 @@ function undoSequence(){
    syncSequenceArrangement(field!=='pitch');renderNoteStatus();deferSequenceSave();
   }
  }else if(entry.fieldEdit){
-  const {field,value}=entry.fieldEdit;sequence[field]=value;
+  const {field,value}=entry.fieldEdit;sequence[field]=field==='tempo'?configuredValue(value,config.sequenceTempo):value;
   renderSequenceNumberControls();
-  if(field==='tempo')syncSequenceConfig();else send('sequence-master-pitch',{value});
+  if(field==='tempo')syncSequenceConfig();else send('sequence-master-pitch',{value:sequence[field]});
   renderNoteStatus();deferSequenceSave();
  }else if(entry.arrangement){
   if(entry.checkedRows){selectedRows.clear();for(const row of entry.checkedRows)selectedRows.add(row);}
   restoreSequenceArrangement(entry.arrangement,entry.indexMap??null,!!entry.patches,!!entry.keepRows);
   if(entry.patches)applySequencePerformance(entry.arrangement);
  }
+ if(typeof entry.selectedSequence==='string'&&!entry.saved){$('saved-sequences').value=entry.selectedSequence;renderSavedSequences();}
  renderSequenceHistory();if(wasTransferring)renderRowActions();
  // During playback let the native render loop paint before browser storage.
  if(seqRunning)deferSequenceSave();else persistSequence();
- logSync('sequence-undo',{steps:sequence.steps.length,kind:entry.stepEdit?'step':entry.fieldEdit?'field':'arrangement',elapsedMs:typeof performance!=='undefined'?Math.round((performance.now()-started)*100)/100:0});
+ logSync(redo?'sequence-redo':'sequence-undo',{steps:sequence.steps.length,kind:entry.stepEdit?'step':entry.fieldEdit?'field':'arrangement',elapsedMs:typeof performance!=='undefined'?Math.round((performance.now()-started)*100)/100:0});
 }
 function syncSequenceRowSize(){
  const value=Number.parseInt(globalThis.getComputedStyle?.($('sequence-steps'))?.getPropertyValue('--sequence-columns')??'8',10);
@@ -3521,7 +3596,7 @@ function setupSequence(){
  $('save-sequence-as').addEventListener('click',()=>{sequenceSaveDropdown.close();saveSequence(true);});
  $('save-sequence').disabled=$('sequence-save-options').disabled=false;
  wireFileExchange(null,'sequence-file','sequences');
- $('sequence-undo').addEventListener('click',undoSequence);
+ $('sequence-undo').addEventListener('click',()=>undoSequence());$('sequence-redo').addEventListener('click',redoSequence);
  $('sequence-play').addEventListener('click',toggleSequence);setupSequenceView();renderSequenceTransport();
 }
 function reconcileSequenceRows(){
@@ -3576,18 +3651,19 @@ function rebuildSequenceRows(reuse=false){
   wireStepDrag(card,heading,i);
   const indicator=document.createElement('span');indicator.className='seq-beat-indicator';indicator.setAttribute('aria-hidden','true');heading.append(indicator);
   const value=document.createElement('output');value.className='seq-pitch-value';value.textContent=pitchText(step.pitch);
+  const octaves=document.createElement('span');octaves.className='octave-semitone-readout';octaves.textContent=octaveSemitoneText(step.pitch);
   const slider=document.createElement('input');slider.type='range';slider.className='seq-pitch';slider.setAttribute('aria-label','Step '+(i+1)+' pitch offset in semitones');slider.setAttribute('aria-orientation','vertical');slider.setAttribute('aria-valuetext',pitchText(step.pitch));setRange(slider,pitch,step.pitch);
   slider.addEventListener('input',e=>editStepPitch(i,Number(e.target.value)));
   wireSequenceGesture(slider,'pitch:'+i);
   const select=document.createElement('button');select.type='button';select.className='seq-patch';select.setAttribute('aria-label','Step '+(i+1)+' patch');select.setAttribute('aria-expanded','false');select.setAttribute('aria-controls','step-pane');select.addEventListener('click',()=>openStepPane(i));
   const compact=document.createElement('span');compact.className='seq-compact-patch';seqCompactLabels.push(compact);
-  card.append(heading,value,slider,select,compact);
+  card.append(heading,value,octaves,slider,select,compact);
   row.append(card);
   if((i+1)%sequenceRowSize===0||i===sequence.steps.length-1)row.append(rowCheckbox);
   seqCards.push(card);seqPitches.push(slider);seqReadouts.push(value);seqPickers.push(select);seqSelectButtons.push(heading);
  });
  if(!sequence.steps.length){
-  const empty=document.createElement('p');empty.className='sequence-empty';empty.textContent='No steps. Use More → Add row to add blank steps.';container.append(empty);
+  const empty=document.createElement('p');empty.className='sequence-empty';empty.textContent='No steps. Use Add row to add blank steps.';container.append(empty);
  }
  renderSequenceAssignments();
  updateStepSelectionUI();
@@ -4135,7 +4211,7 @@ async function startAudioTest(kind){
    gain.gain.setValueAtTime(.055,t+7.96);gain.gain.linearRampToValueAtTime(0,t+8);
    osc.connect(gain);gain.connect(audio.destination);osc.start(t);osc.stop(t+8.01);
   }else{
-   await audio.audioWorklet.addModule(new URL('./engine-v134.mjs',import.meta.url));
+   await audio.audioWorklet.addModule(new URL('./engine-v135.mjs',import.meta.url));
    if(audioTest!==test)return;
    const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:1,level:1,release:null,endLevel:1,enabled:false};
    const patch={name:'Audio diagnostic',topology:topologyStamp(t),frequency:[440,440,1,1],pins:[{source:0,row:t.output,gain:.5,pan:-1,ampEnv:env},{source:3,row:t.output,gain:.5,pan:1,ampEnv:env}],sourceEnvs:Array(4).fill(env),masterEnv:env,volume:.12,wet:0,decay:.1};
@@ -4159,7 +4235,7 @@ async function startPlayback(mode='matrix',stepVolume=1){
   await resumeAudio(audio);
   if(audio.state!=='running')throw Error('Audio device is not running. Tap Start again.');
   if(!node){
-   await ctx.audioWorklet.addModule(new URL('./engine-v134.mjs',import.meta.url));
+   await ctx.audioWorklet.addModule(new URL('./engine-v135.mjs',import.meta.url));
    activeDSPFactor=dspFactor();
    $('audio-rate').textContent=audio.sampleRate.toLocaleString()+' Hz · DSP '+(audio.sampleRate*activeDSPFactor).toLocaleString()+' Hz';
    const capture=beginDiagnostic(audio,mode);
@@ -4211,7 +4287,7 @@ async function startPlayback(mode='matrix',stepVolume=1){
 }
 async function boot(){
  try{
-  const response=await fetch(new URL('./config-v134.ini',import.meta.url));if(!response.ok)throw Error('Cannot load configuration');const ini=await response.text();
+  const response=await fetch(new URL('./config-v135.ini',import.meta.url));if(!response.ok)throw Error('Cannot load configuration');const ini=await response.text();
   config=parseIni(ini);readStartingTopology();readDSPPreference();readPerformancePreferences();
   readDiagnosticPreference();renderAudioDiagnostics();
   $('diagnostic-download').addEventListener('click',downloadDiagnostic);
@@ -4283,7 +4359,7 @@ async function boot(){
   wireSlider('output-volume',v=>editOutputField('volume',v));
   wireSlider('wet',v=>editOutputField('wet',v));
   wireSlider('tail',v=>editOutputField('decay',v));
-  $('play').addEventListener('click',startStop);$('output-stop-audio').addEventListener('click',stopOutputAudio);$('reset').addEventListener('click',newPatch);$('reset').disabled=false;$('random').addEventListener('click',randomPatch);$('random').disabled=false;$('back').addEventListener('click',backPatch);$('save').addEventListener('click',()=>{if(seqPreviewPending){error('Patch is loading; retry when it is ready.');return;}savePreset();});$('save-new')?.addEventListener('click',()=>savePreset(true));updateSaveButton();
+  $('play').addEventListener('click',startStop);$('output-stop-audio').addEventListener('click',stopOutputAudio);$('reset').addEventListener('click',newPatch);$('reset').disabled=false;$('random').addEventListener('click',randomPatch);$('random').disabled=false;$('back').addEventListener('click',()=>backPatch());$('redo').addEventListener('click',redoPatch);$('save').addEventListener('click',()=>{if(seqPreviewPending){error('Patch is loading; retry when it is ready.');return;}savePreset();});$('save-new')?.addEventListener('click',()=>savePreset(true));updateSaveButton();
   wireFileExchange(null,'patch-file','patches');wirePickerAudio($('saved-patches'));
   readPresets();setupSequence();setupInstrumentSettings();updateBack();transport();
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){finishSliderEdit();persistState();if(sequence)persistSequence();void storage.flush()}if(seqRunning){logSync('visibility',{state:document.visibilityState,...deviceClockDiagnostics(ctx)});if(document.visibilityState==='visible'){acquireScreenWake();recoverAudio();}}});

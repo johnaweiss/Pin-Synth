@@ -96,7 +96,7 @@ export function bindNumberSpinner(element,options){
   entry=mountSpinnerEntry(handle,value);activeSpinner=stop;
   const input=entry.input;
   // Signed fields need a minus key even on mobile keyboards.
-  if(min<0)input.inputMode='text';
+  if(min<0)input.inputMode='text';else if(Number.isInteger(step))input.inputMode='numeric';
   const labelledby=handle.getAttribute('aria-labelledby');
   if(labelledby)input.setAttribute('aria-labelledby',labelledby);
   input.title='Enter a value from '+min+' to '+max+'. Enter accepts; Escape cancels.';
@@ -169,10 +169,17 @@ export function bindNumberSpinner(element,options){
 
 // Build the two envelope editors from one structure, before binding controls.
 // Field names are the model's canonical schema; visual labels are shared.
+// A signed decomposition preserves negative offsets and imported fractional semitones.
+export function octaveSemitoneText(value){
+ if(!Number.isFinite(value))return '';
+ const semis=Math.round(Math.abs(value)*100)/100,sign=value<0?-1:1;
+ const oct=Math.floor(semis/12),remainder=Number((semis-oct*12).toFixed(2));
+ return (oct*sign)+' oct '+(remainder*sign)+' semi';
+}
 const envelopeTimeControls=[['delay','Delay'],['attack','Attack'],['sustain','Sustain'],['release','Release']];
 const envelopeLevelControls=[['startLevel','Start'],['level','Max'],['endLevel','End']];
 export function mountEnvelopeEditors(host){
- const row=(kind,fields,style)=>'<div class="env-'+style+'-row"><span class="env-row-label">'+(style==='time'?'Duration':kind==='freq'?'Frequency':'Amplitude')+'</span>'+fields.map(([field,label])=>'<div class="env-value"><span>'+label+'</span><output id="'+kind+'-'+field+'-value" tabindex="0">—</output><button class="distribution-spin" id="'+kind+'-'+field+'-distribution" type="button" aria-label="'+label+' New Random distribution" hidden>0%</button></div>').join('')+'</div>';
+ const row=(kind,fields,style)=>'<div class="env-'+style+'-row"><span class="env-row-label">'+(style==='time'?'Duration':kind==='freq'?'Frequency':'Amplitude')+'</span>'+fields.map(([field,label])=>'<div class="env-value"><span>'+label+'</span><output id="'+kind+'-'+field+'-value" tabindex="0">—</output>'+ (kind==='freq'&&style==='level'?'<span class="octave-semitone-readout" id="'+kind+'-'+field+'-octaves"></span>':'')+'<button class="distribution-spin" id="'+kind+'-'+field+'-distribution" type="button" aria-label="'+label+' New Random distribution" hidden>0%</button></div>').join('')+'</div>';
  host.innerHTML=[['amp','Amplitude'],['freq','Frequency']].map(([kind,title])=>{
   const graph='<synth-envelope id="'+kind+'-graph"></synth-envelope>';
   const viewport=kind==='freq'?'<div class="freq-graph-row"><div class="freq-scale-control"><output id="freq-scale" tabindex="0" aria-label="Vertical frequency scale in octaves" title="Drag, scroll or type to set visible octave span">4</output><span id="freq-scale-unit">oct</span></div>'+graph+'</div>':graph;

@@ -203,3 +203,7 @@ dialog.pin-scope-dialog{width:min(36rem,calc(100vw - 16px));max-width:calc(100vw
 .matrix-cell button[data-pin-level="8"]{--pin-glow:0.8}
 .matrix-cell button[data-pin-level="9"]{--pin-glow:0.9}
 .matrix-cell button[data-pin-level="10"]{--pin-glow:1}
+
+/* Shared secondary readout for all semitone controls. */
+.octave-semitone-readout{display:block;font:600 .72rem ui-monospace,monospace;color:var(--text);white-space:nowrap;text-align:center;line-height:1.2}
+.octave-semitone-readout:empty{display:none}

@@ -55,6 +55,7 @@ export function parseIni(text){
   const c=result[key];
   if(!c||!['min','max','default','step'].every(x=>Number.isFinite(c[x]))||c.min>c.default||c.default>c.max||c.step<=0)throw Error('Invalid slider: '+key);
  }
+ if(!['min','max','default','step'].every(k=>Number.isInteger(result.sequenceTempo[k])))throw Error('Tempo configuration must use whole BPM');
  if(result.centerFrequencyScale.min<=0)throw Error('Center scale must be positive');
  if(![1,2,4,8].includes(result.dsp?.oversampling))throw Error('Invalid DSP oversampling setting');
  for(const key of ['frequencyDepth','pwmDepth','pwmMinDuty','pwmSquareSlewSeconds','amplitudeDepth','syncThreshold'])if(!Number.isFinite(result.modulation?.[key]))throw Error('Missing modulation setting: '+key);
@@ -140,7 +141,7 @@ export function validPreset(p){
   [p.volume,p.wet,p.decay].every(Number.isFinite);
 }
 export const exchangeFormat='patch-matrix-synth';
-export const APPLICATION_VERSION=134;
+export const APPLICATION_VERSION=135;
 export function exportHeader(kind,scope='all'){return {format:exchangeFormat,version:1,applicationVersion:APPLICATION_VERSION,kind,scope};}
 /** @param {any} item @returns {item is SavedSequence} */
 export function validSequenceItem(item){

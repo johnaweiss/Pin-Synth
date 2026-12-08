@@ -1,4 +1,4 @@
-# Approved pending work after v134
+# Approved pending work after v135
 
 ## Batch 2 — scopes
 - v128 completed: all three dense renderers share ordered per-pixel extrema with exact endpoints, preserving Float32 precision and isolated spikes; short float windows still show every sample. At 48 kHz / 500 ms / 320px each channel generates at most 642 Canvas vertices instead of 24,000 (v2) or 12,000 (v3). This measures path work, not real-world FPS; v1 is still throttled to one draw per ≥40ms while v2/v3 request each display frame. Added an actual draw FPS readout; edge-hold can still repeat a locked trace. Trigger and Independent checkbox now share one group.
@@ -24,12 +24,17 @@
 - Continue centralized GUI styling/code sharing audit (outside the completed shared transport icons and sequencer slider row): eliminate obsolete static JS-authored presentation and consolidate duplicated CSS. Functional drag/resize geometry remains dynamic.
 - Confirm random pitch and random order independence only if requested; v123 exposes the existing mutually exclusive random-pitch playback mode as a two-state button.
 - v134 completed: right-click connected pin menu with Solo, Delete, and amplitude/source-frequency envelope-only Copy/Paste. Preserve multiselection and confirmation before paste; do not change gain, pan or center frequency.
-- Redo next to Undo, restoring the exact recorded post-change state (especially random patch); no rerandomization.
+- v135 completed: Redo beside Undo on Matrix and Sequencer plus main-menu and keyboard shortcuts. Capture inverse state at Undo, preserving exact random results without regenerating them; a new edit clears Redo. Redo stacks are session-only; existing Undo persistence is unchanged.
+- v135 completed: integer-only BPM (including rounded legacy values on recall), secondary octave/semitone decomposition by all semitone controls.
 - v134 completed: OUT pins glow at 10 Hz according to measured route peaks, only while Matrix plays and without extra per-sample allocations. Modulation pin glows deferred until the cost is measured.
 - v126 completed: compact random-patch audio oscillators at top, verify OUT only from modulated oscillators, and independently draw stereo pan rather than recall existing/global pan. Explicit New Random distribution templates remain in effect. Grouped pan, amplitude and frequency above envelopes; moved post-reverb stop to Output; shared supplied logo; ten-octave frequency-envelope data and viewport limit.
 - Add oscillator/LFO while playing without discontinuity if practical; never require manual stop or tail wait; remove outdated warning. Verify add-menu is never disabled except actual resource limit.
 - Random sequence button; clarify sequence randomization parameters before implementation.
 - Continue cleanup with explicit checks: remove orphaned CSS selectors for retired matrix/sequence menus; reuse list/picker and popup-shell code rather than duplicate controls. Consolidate duplicated layout rules and design tokens when safe; no extra DSP hot-path redirects.
+
+## Projects / Power List batch
+- Call our reusable library list component Power List (plist); retain existing shared search, selection, import/export, duplicate and delete behaviors.
+- New Projects screen at position 1, containing only a plist with projects. Each project bundles a collection of patches and sequences in one JSON. On loading a project, individual patches and sequences remain independently exportable. Keep current user library contents safe and avoid irreversible replacement.
 
 ## Batch 4 — DSP
 - Bluetooth dropout reported after several minutes. Matrix playback has no intentional inactivity timer but lacks the existing sequencer AudioContext interruption/resume recovery. Capture Light diagnostic through a dropout and check context state, PCM signal level and device behavior; do not introduce an always-on signal or claim speaker standby without evidence.

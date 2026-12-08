@@ -1,24 +1,24 @@
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
-import {bindNumberSpinner} from '../v134/ui-components.mjs';
-import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v134/model.mjs';
-import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v134/frequency-envelope.mjs';
-import {clampEnvelopeTimes,envelopeDuration} from '../v134/envelope-time.mjs';
-import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,fitFrequencyViewport} from '../v134/envelope-graph.mjs';
-import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v134/modulation-demos.mjs';
-import {createTopology,topologyStamp} from '../v134/topology-v103.mjs';
-import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v134/envelope-profiles.mjs';
-import {DiagnosticSession} from '../v134/diagnostic-archive.mjs';
+import {bindNumberSpinner} from '../v135/ui-components.mjs';
+import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v135/model.mjs';
+import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v135/frequency-envelope.mjs';
+import {clampEnvelopeTimes,envelopeDuration} from '../v135/envelope-time.mjs';
+import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,fitFrequencyViewport} from '../v135/envelope-graph.mjs';
+import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v135/modulation-demos.mjs';
+import {createTopology,topologyStamp} from '../v135/topology-v103.mjs';
+import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v135/envelope-profiles.mjs';
+import {DiagnosticSession} from '../v135/diagnostic-archive.mjs';
 import {inflateRawSync} from 'node:zlib';
 
-const config=parseIni(readFileSync(new URL('../v134/config-v134.ini',import.meta.url),'utf8'));
+const config=parseIni(readFileSync(new URL('../v135/config-v135.ini',import.meta.url),'utf8'));
 const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:0,level:1,release:1,endLevel:0,enabled:true};
 let checks=0;
 function check(condition,label){assert.ok(condition,label);checks++;console.log('PASS',label);}
 
 // Import the actual editor's functions without booting its browser UI. This adapter
 // is test-only; production has no test hooks or extra call path.
-const appURL=new URL('../v134/app.mjs',import.meta.url);
+const appURL=new URL('../v135/app.mjs',import.meta.url);
 const appText=readFileSync(appURL,'utf8');
 const appAdapter=appText.replace(/from\s+(['"])(\.\/[^'"]+)\1/g,(_m,q,p)=>'from '+q+new URL(p,appURL).href+q).replace(/\bboot\(\);\s*$/,`
 export function testSequenceSpinners(c,tempoEl,pitchEl){
@@ -30,7 +30,7 @@ export function testSequenceSpinners(c,tempoEl,pitchEl){
  updateSequence=(defer,kind)=>updates.push({kind,tempo:sequence.tempo,pitch:sequence.masterPitch});
  renderNoteStatus=()=>{};
  setupSequenceNumberControls();
- return {edits,updates,completed,refresh:()=>{sequence.tempo=98.25;sequence.masterPitch=-7;renderSequenceNumberControls();},snapshot:()=>clone(sequence),cleanup:()=>{stopSequenceNumberControls();sequenceNumberControls.clear();sequence=null;[globalThis.document,beginSequenceChange,finishSequenceChange,updateSequence,renderNoteStatus]=old;}};
+ return {edits,updates,completed,refresh:()=>{sequence.tempo=normalizeSequencePerformance({performanceData:{tempo:98.25}}).tempo;sequence.masterPitch=-7;renderSequenceNumberControls();},snapshot:()=>clone(sequence),cleanup:()=>{stopSequenceNumberControls();sequenceNumberControls.clear();sequence=null;[globalThis.document,beginSequenceChange,finishSequenceChange,updateSequence,renderNoteStatus]=old;}};
 }
 export function testSequenceSave(){
  const picker={value:''},old=[globalThis.document,sequenceSnapshot,finishSliderEdit,persistSavedSequences,renderSequenceHistory,renderSavedSequences,savedSequences,sequenceHistory,sequenceGesture,presets,undoSerial];
@@ -169,6 +169,46 @@ export function testRandomEnabled(c){
  for(let i=0;i<20;i++)randomizeAllEnvelopes();
  const now=JSON.stringify([sourceEnvs.map(e=>e.enabled),masterEnv.enabled,pinEnvelope(k).enabled,pinEnvelope(second).enabled]);return old===now;
 }
+
+export function testExactPatchRedo(c){
+ setTestState(c,'amp',true,false);seqSelected=-1;seqRunning=false;sequence=null;namedStepEdit=null;seqExplicitEdit=false;seqPreviewPending=false;reverbUnlocked=false;
+ volume=c.outputVolume.default;wet=c.reverbMix.default;decay=c.reverbTail.default;frequency=frequencyKeys.map(k=>c[k].default);
+ sourceEnvs=sourceEnvs.map(e=>normalizeEnvelope(e,'freq'));masterEnv=normalizeEnvelope(masterEnv,'master');for(const [k,e] of envelopeSettings)setPinEnvelope(k,e);
+ pinMemory.clear();rememberConnected();history=[];patchRedo.length=0;sequenceRedo.length=0;
+ for(let row=0;row<topology.ports.length;row++)for(let source=0;source<topology.sources.length;source++)if(topology.allowed(source,row))cells.set(pinKey(source,row),{});
+ const old=[stopEnvelopeGestures,updatePins,updateFrequencyUI,renderOutput,renderEnvelopeUI,updateBack,updateSaveButton,persistState,sendPatch,node,Math.random];
+ [stopEnvelopeGestures,updatePins,updateFrequencyUI,renderOutput,renderEnvelopeUI,updateBack,updateSaveButton,persistState,sendPatch]=Array(9).fill(()=>{});node=null;
+ try{
+  const signature=()=>JSON.stringify(currentPreset('History'),(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(key=>[key,v[key]])):v);
+  const original=signature();
+  randomPatch();const first=signature();
+  randomPatch();const second=signature();
+  let n=0;Math.random=()=>{n++;throw Error('Redo must not generate randomness');};
+  backPatch();const undoFirst=signature();
+  backPatch();const undoOriginal=signature();
+  redoPatch();const redoFirst=signature();
+  redoPatch();const redoSecond=signature();
+  backPatch();Math.random=old.at(-1);randomPatch();const branchCleared=!patchRedo.length&&!sequenceRedo.length;
+  return {first,second,original,undoFirst,undoOriginal,redoFirst,redoSecond,n,branchCleared};
+ }finally{[stopEnvelopeGestures,updatePins,updateFrequencyUI,renderOutput,renderEnvelopeUI,updateBack,updateSaveButton,persistState,sendPatch,node,Math.random]=old;cells.clear();history=[];patchRedo.length=0;sequenceRedo.length=0;}
+}
+export function testSequenceRedo(c){
+ config=c;sequence={tempo:120,masterPitch:0,mode:'forward',playMode:'loop',voiceDrafts:{},steps:[{pitch:2,patch:'current'},{pitch:-3,patch:'mute'}]};seqRunning=false;seqSelected=-1;sequenceHistory=[];patchRedo.length=0;sequenceRedo.length=0;selectedRows.clear();
+ const picker={value:''};const old=[globalThis.document,stopSequenceNumberControls,finishSliderEdit,renderSequenceHistory,renderSequenceNumberControls,syncSequenceConfig,renderNoteStatus,deferSequenceSave,persistSequence,renderRowActions,renderSequenceStepAssignment,syncSequenceArrangement,showStepPitch,persistSavedSequences,removeMissingSavedReferences];
+ globalThis.document={getElementById:id=>id==='saved-sequences'?picker:null};
+ [stopSequenceNumberControls,finishSliderEdit,renderSequenceHistory,renderSequenceNumberControls,syncSequenceConfig,renderNoteStatus,deferSequenceSave,persistSequence,renderRowActions,renderSequenceStepAssignment,syncSequenceArrangement,showStepPitch,persistSavedSequences,removeMissingSavedReferences]=Array(14).fill(()=>{});
+ try{
+  beginSequenceChange('tempo');sequence.tempo=137;sequenceGesture=null;
+  beginSequenceChange('pitch:0');sequence.steps[0].pitch=8;sequenceGesture=null;
+  undoSequence();const first=sequence.steps[0].pitch;undoSequence();const second=sequence.tempo;
+  redoSequence();const third=sequence.tempo;redoSequence();const fourth=sequence.steps[0].pitch;
+  savedSequences=[{name:'Test',sequence:{steps:[{patch:'current',pitch:3}]}}];picker.value='Test';
+  pushSequenceUndo({saved:[],selectedSequence:''});undoSequence();const deleted=savedSequences.length===0&&picker.value==='';redoSequence();const restored=savedSequences[0]?.name==='Test'&&picker.value==='Test';
+  const inverse=captureSequenceInverse({arrangement:{steps:[{pitch:1},{pitch:2},{pitch:3}]},indexMap:[2,0],checkedRows:[],keepRows:true}).indexMap;
+  undoSequence();pushPatchUndo({action:'New edit'});const cleared=!patchRedo.length&&!sequenceRedo.length;
+  return {first,second,third,fourth,deleted,restored,inverse,cleared};
+ }finally{[globalThis.document,stopSequenceNumberControls,finishSliderEdit,renderSequenceHistory,renderSequenceNumberControls,syncSequenceConfig,renderNoteStatus,deferSequenceSave,persistSequence,renderRowActions,renderSequenceStepAssignment,syncSequenceArrangement,showStepPitch,persistSavedSequences,removeMissingSavedReferences]=old;sequence=null;history=[];sequenceHistory=[];savedSequences=[];patchRedo.length=0;sequenceRedo.length=0;}
+}
 export function testRead(kind,field){return envelopeControlValue(kind,field,envelopeReadFields(kind,envelopeTargets(kind)));}
 export function testApply(kind,field,v){applyEnvelopeValues(kind,envelopeTargets(kind),{[field]:v});}
 export function testActual(kind,field){return envelopeTargets(kind).map(k=>getEnvelope(kind,k)[field]);}
@@ -222,11 +262,11 @@ class Element{
   check(!!input&&input.tagName==='INPUT'&&input.selected&&tempoEl.classes.has('spinner-entry-display'),'spinner uses focused inline native input over the original readout');
   input.value='123.45';input.emit('keydown',{key:'Enter'});
   pitchEl.emit('keydown',{key:'Enter'});editor(pitchEl).value='-11';editor(pitchEl).emit('keydown',{key:'Enter'});
-  check(binding.snapshot().tempo===123.45&&binding.snapshot().masterPitch===-11&&tempoEl.textContent==='123.45 BPM'&&pitchEl.textContent==='-11 st'&&tempoEl.parentElement===parent,'actual sequencer controls accept direct typed BPM and semitone values via shared inline spinner');
+  check(binding.snapshot().tempo===123&&binding.snapshot().masterPitch===-11&&tempoEl.textContent==='123 BPM'&&pitchEl.textContent==='-11 st'&&tempoEl.parentElement===parent,'actual sequencer controls round fractional BPM and accept semitone values via shared inline spinner');
   check(binding.edits.length===2&&binding.completed.join(',')==='tempo,masterPitch'&&binding.updates[0].kind==='transport'&&binding.updates[1].kind==='master','sequence spinners use field Undo gestures and correct live playback updates');
   pitchEl.emit('pointerdown');pitchEl.emit('pointerup');check(pitchEl.focused,'mouse click focuses spinner for arrow keys');
   pitchEl.emit('keydown',{key:'ArrowUp'});tempoEl.emit('keydown',{key:'ArrowRight'});
-  check(binding.snapshot().masterPitch===-10&&binding.snapshot().tempo===123.46,'focused spinner arrows adjust by exactly one configured step');
+  check(binding.snapshot().masterPitch===-10&&binding.snapshot().tempo===124,'focused spinner arrows adjust by exactly one configured step');
   pitchEl.emit('keydown',{key:'ArrowDown'});check(binding.snapshot().masterPitch===-11,'down arrow decrements pitch by one semitone');
   tempoEl.emit('dblclick');editor(tempoEl).value='1001';editor(tempoEl).emit('blur');
   check(binding.snapshot().tempo===1000,'spinner direct entry on blur obeys configured tempo limits');
@@ -240,9 +280,9 @@ class Element{
   pitchEl.emit('keydown',{key:'ArrowLeft'});check(binding.snapshot().masterPitch===-4,'left arrow decreases the focused spinner by one step');
   pitchEl.emit('keydown',{key:'ArrowRight',altKey:true});check(binding.snapshot().masterPitch===-4,'modified arrow remains available for screen navigation');
   tempoEl.emit('keydown',{key:'F2'});editor(tempoEl).value='111.23';
-  pitchEl.emit('keydown',{key:'F2'});check(binding.snapshot().tempo===111.23&&!!editor(pitchEl),'opening another spinner commits previous inline entry first');
+  pitchEl.emit('keydown',{key:'F2'});check(binding.snapshot().tempo===111&&!!editor(pitchEl),'opening another spinner commits previous inline entry first');
   editor(pitchEl).emit('keydown',{key:'Escape'});
-  binding.refresh();check(tempoEl.textContent==='98.25 BPM'&&pitchEl.attributes.get('aria-valuenow')==='-7','sequence spinner refresh works after recall or Undo');
+  binding.refresh();check(tempoEl.textContent==='98 BPM'&&pitchEl.attributes.get('aria-valuenow')==='-7','sequence spinner refresh works after recall or Undo');
  }finally{binding.cleanup();}
 }
 {
@@ -383,7 +423,7 @@ globalThis.sampleRate=48000;globalThis.currentFrame=0;
 const processors={};
 globalThis.AudioWorkletProcessor=class{constructor(){this.messages=[];this.port={postMessage:m=>this.messages.push(m),onmessage:null};}};
 globalThis.registerProcessor=(name,cls)=>processors[name]=cls;
-await import('../v134/engine-v134.mjs');
+await import('../v135/engine-v135.mjs');
 const Engine=processors['patch-matrix'],Probe=processors['patch-output-probe'];
 const held={...env,startLevel:1,sustain:0,release:null};
 const freq={...env,startLevel:1,level:1,endLevel:1};
@@ -455,7 +495,7 @@ check(energy[0]>0&&releasing[0]>0&&render(hold,30,19200).every(x=>x===0)&&hold.m
 
 function unzipLocal(zip){const data=Buffer.from(zip),out=new Map();let offset=0;while(data.readUInt32LE(offset)===0x04034b50){const m=data.readUInt16LE(offset+8),len=data.readUInt32LE(offset+18),nameLen=data.readUInt16LE(offset+26),extra=data.readUInt16LE(offset+28),name=data.subarray(offset+30,offset+30+nameLen).toString(),start=offset+30+nameLen+extra,bytes=data.subarray(start,start+len);out.set(name,(m===8?inflateRawSync(bytes):bytes).toString());offset=start+len;}return out;}
 for(const mode of ['light','heavy']){
- const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:134});
+ const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:135});
  render(e,110,0,probe);session.markStop(110*128/sampleRate);e.port.onmessage({data:{type:'source',on:false,id:1}});
  probe.port.onmessage({data:{type:'diagnostic-postroll',seconds:1}});
  render(e,380,110*128,probe);e.port.onmessage({data:{type:'diagnostic-flush',flushId:'test'}});
@@ -480,10 +520,24 @@ for(let i=0;i<400;i++){const routes=randomPatchRoutes(many,2+Math.floor(routeRng
  good=good&&new Set(routes.map(r=>r.key)).size===routes.length&&[...used].sort((a,b)=>a-b).every((v,j)=>v===j)&&outs.every(o=>inputs.has(o));
 }
 check(good&&pans.size>10,'400 random patches have contiguous used oscillators, eligible outputs and independent pans');
+{
+ const r=app.testExactPatchRedo(config);
+
+ check(r.first!==r.second&&r.original!==r.first&&r.undoFirst===r.first&&r.undoOriginal===r.original,'two random patches Undo to their exact prior states');
+ check(r.redoFirst===r.first&&r.redoSecond===r.second&&r.n===0,'two Redos recover the exact generated patch/envelopes without calling RNG');
+ check(r.branchCleared,'new random edit drops abandoned redo history');
+}
+{
+ const r=app.testSequenceRedo(config);
+ check(r.first===2&&r.second===120&&r.third===137&&r.fourth===8,'sequencer Undo/Redo preserves exact pitch and integer tempo');
+ check(r.deleted&&r.restored,'sequence library Redo restores exact saved item and picker state');
+ check(JSON.stringify(r.inverse)===JSON.stringify([1,-1,0]),'sequence inverse transport map includes deleted and inserted steps');
+ check(r.cleared,'new matrix edit discards sequence redo branch');
+}
 check(app.testRandomEnabled(config),'actual editor random generation preserves master, source and remembered pin enable flags');
 const root=new URL('../',import.meta.url);
 const sw=readFileSync(new URL('sw.js',root),'utf8');
 check([...sw.matchAll(/"\.\/([^"]*)"/g)].every(m=>!m[1]||existsSync(new URL(m[1],root))),'all service-worker asset paths resolve');
-const dir=new URL('v134/',root);
+const dir=new URL('v135/',root);
 check(readdirSync(dir).filter(x=>x.endsWith('.mjs')).every(f=>[...readFileSync(new URL(f,dir),'utf8').matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)].every(m=>existsSync(new URL(m[1],dir)))),'all static imports resolve');
 console.log(checks+' regression checks passed');
