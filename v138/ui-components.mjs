@@ -202,14 +202,28 @@ export function mountConsoleToolbar(root){
  }
 }
 /** Reusable toolbar dropdown. A separate primary button remains a normal action. */
-export function bindConsoleDropdown(toggle,menu,{doc=globalThis.document}={}){
- const setOpen=open=>{menu.hidden=!open;toggle.setAttribute('aria-expanded',String(open));};
+export function bindConsoleDropdown(toggle,menu,{doc=globalThis.document,dismissOutside=true,closeButton,onOpen}={}){
+ const setOpen=open=>{menu.hidden=!open;toggle.setAttribute('aria-expanded',String(open));if(open)onOpen?.();};
  const close=()=>setOpen(false);
  setOpen(false);
  toggle.addEventListener('click',()=>setOpen(menu.hidden));
- doc?.addEventListener('pointerdown',e=>{if(!menu.hidden&&!menu.contains(e.target)&&!toggle.contains(e.target))close();});
- doc?.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){close();toggle.focus?.();e.preventDefault();}});
+ closeButton?.addEventListener('click',()=>{close();toggle.focus?.();});
+ if(dismissOutside){
+  doc?.addEventListener('pointerdown',e=>{if(!menu.hidden&&!menu.contains(e.target)&&!toggle.contains(e.target))close();});
+  doc?.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){close();toggle.focus?.();e.preventDefault();}});
+ }
  return {close};
+}
+/** One native split Save button, shared markup and event handling on each saving console. */
+export function mountSaveControl(host,kind,save,{doc=globalThis.document}={}){
+ const primary=kind==='patch'?'save':'save-'+kind,options=kind+'-save-options',menu=kind+'-save-menu',as='save-'+kind+'-as';
+ const label=kind[0].toUpperCase()+kind.slice(1)+' save options';
+ host.innerHTML='<button class="save-button console-button" id="'+primary+'" type="button" disabled>Save</button><button class="save-button console-button console-dropdown-toggle" id="'+options+'" type="button" aria-label="'+label+'" title="Save options" aria-expanded="false" aria-controls="'+menu+'" disabled></button><div class="console-dropdown-menu" id="'+menu+'" role="group" aria-label="'+label+'" hidden><button class="save-button" id="'+as+'" type="button">Save As</button></div>'+host.innerHTML;
+ const button=doc.getElementById(primary),toggle=doc.getElementById(options),action=doc.getElementById(as);
+ const dropdown=bindConsoleDropdown(toggle,doc.getElementById(menu),{doc});
+ button.addEventListener('click',()=>{dropdown.close();save(false);});
+ action.addEventListener('click',()=>{dropdown.close();save(true);});
+ return {close:dropdown.close,setEnabled(enabled,asEnabled=enabled){button.disabled=!enabled;toggle.disabled=action.disabled=!asEnabled;if(!asEnabled)dropdown.close();},setTitle(title){button.title=title;}};
 }
 /** Icon geometry and visual presentation are entirely in shared CSS. */
 export function setTransportIcon(button,icon,label){

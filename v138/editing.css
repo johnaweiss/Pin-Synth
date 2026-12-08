@@ -1,7 +1,7 @@
 /* Global navigation remains available within every palette and zoom level. */
 .global-menu-anchor{position:fixed;z-index:100;top:max(5px,env(safe-area-inset-top,0px));right:max(5px,env(safe-area-inset-right,0px));}
 .global-menu-toggle{width:38px;height:38px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--accent);font-size:1.45rem;line-height:1;box-shadow:0 2px 6px #0003}
-.global-menu{position:absolute;right:0;top:calc(100% + 6px);width:min(260px,calc(100vw - 14px));max-height:calc(100dvh - 55px);overflow:auto;padding:8px;display:grid;gap:3px}
+.global-menu{position:absolute;right:0;top:calc(100% + 6px);width:min(260px,calc(100vw - 14px));max-height:calc(100dvh - 55px);overflow:hidden;padding:8px;display:flex;flex-direction:column;gap:3px}
 .global-menu[hidden],.saved-patch-pane[hidden]{display:none}
 .global-menu button{background:var(--well);color:var(--text);border:1px solid var(--line);border-radius:4px;text-align:left;padding:9px;min-height:42px;font-size:.9rem;font-weight:650}
 .global-menu button:hover,.global-menu-toggle:hover{border-color:var(--accent)}
@@ -140,7 +140,7 @@
 #saved-patches,#saved-sequences{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* The global drawer, always available without stealing grid space. */
-.global-menu .popup-header{grid-column:1/-1}
+.global-menu-content{display:grid;gap:3px;min-height:0;overflow:auto;flex:1 1 auto;align-content:start}
 .global-menu button{min-height:34px;padding:5px 9px}
 .global-menu [hidden]{display:none!important}
 .global-menu button[aria-current=page]{border-color:var(--accent);color:var(--accent)}
@@ -149,4 +149,4 @@
 .shortcut-dialog{width:min(35rem,94vw);padding:12px}
 
 .shortcut-dialog dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;margin:8px 0 0;font-size:.83rem}.shortcut-dialog dd{margin:0;text-align:right;color:var(--accent);font-weight:650}
-@media(max-height:560px){.global-menu{grid-template-columns:repeat(2,minmax(0,1fr));width:min(380px,95vw);gap:2px}.drawer-heading,.drawer-actions{grid-column:1/-1}.global-menu button{min-height:28px;font-size:.76rem}.drawer-heading{padding-top:2px}.shortcut-dialog dl{font-size:.72rem;gap:3px 6px}}
+@media(max-height:560px){.global-menu{width:min(380px,95vw);gap:2px}.global-menu-content{grid-template-columns:repeat(2,minmax(0,1fr));gap:2px}.drawer-heading,.drawer-actions{grid-column:1/-1}.global-menu button{min-height:28px;font-size:.76rem}.drawer-heading{padding-top:2px}.shortcut-dialog dl{font-size:.72rem;gap:3px 6px}}

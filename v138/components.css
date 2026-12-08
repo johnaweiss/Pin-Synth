@@ -106,7 +106,6 @@ dialog.popup-panel.modeless{position:fixed;inset:8px 8px auto auto;margin:0;z-in
  display:flex;position:relative;flex:1 1 auto;flex-wrap:wrap;justify-content:flex-end;
  align-items:center;gap:var(--console-button-gap);min-width:0;margin-left:auto;
 }
-.console-actions>.patch-save-anchor{position:relative;display:flex;gap:var(--console-button-gap);min-width:0}
 .console-dropdown{display:inline-flex;position:relative;flex:none;align-items:center}
 .instrument .palette .palette-screen-header .console-actions .console-dropdown>.console-button:first-child{border-radius:var(--control-radius) 0 0 var(--control-radius)}
 .instrument .palette .palette-screen-header .console-actions .console-dropdown>.console-dropdown-toggle{border-left:0;border-radius:0 var(--control-radius) var(--control-radius) 0;width:26px;padding:0}

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
+import {createUpdateChecker,claimStartupUpdate} from '../v138/update-checker.mjs';
 import {readFileSync} from 'node:fs';
-import {mountEnvelopeEditors,octaveSemitoneText,bindConsoleDropdown,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../v137/ui-components.mjs';
-import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v137/popup-panel.mjs';
-import {ScopeComparison,drawVanillaScope} from '../v137/scope-comparison.mjs';
-import {scopeWindow,scopeWindows,scopeAmplitudeRange,autoScopeMilliseconds,drawOriginalTrace} from '../v137/output-scope.mjs';
-import {bindPowerList} from '../v137/plist.mjs';
-import {createTopology,matrixSourceOrder} from '../v137/topology-v103.mjs';
-import {PinScope} from '../v137/pin-scope.mjs';
+import {mountEnvelopeEditors,octaveSemitoneText,bindConsoleDropdown,mountSaveControl,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../v138/ui-components.mjs';
+import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v138/popup-panel.mjs';
+import {ScopeComparison,drawVanillaScope} from '../v138/scope-comparison.mjs';
+import {scopeWindow,scopeWindows,scopeAmplitudeRange,autoScopeMilliseconds,drawOriginalTrace} from '../v138/output-scope.mjs';
+import {bindPowerList} from '../v138/plist.mjs';
+import {createTopology,matrixSourceOrder} from '../v138/topology-v103.mjs';
+import {PinScope} from '../v138/pin-scope.mjs';
 let checks=0;
 function check(value,label){assert.ok(value,label);checks++;console.log('PASS',label);}
 class El{
@@ -97,6 +98,28 @@ check(panel.classes.has('popup-panel')&&panel.classes.has('popup-resizable'),'co
  x.emit('click');check(menu.hidden&&toggle.attrs['aria-expanded']==='false','main menu X closes and synchronizes expanded state');
  toggle.emit('click');toggle.emit('click');check(menu.hidden&&opens===2,'hamburger toggles main menu closed');
 }
+{
+ const elements=new Map(),localDoc=Object.assign(new El(),{getElementById:id=>elements.get(id)});
+ for(const kind of ['patch','sequence','project']){
+  const host=new El();host.innerHTML='';const calls=[];
+  const primary=kind==='patch'?'save':'save-'+kind,options=kind+'-save-options',menu=kind+'-save-menu',as='save-'+kind+'-as';
+  for(const id of [primary,options,menu,as])elements.set(id,new El('button'));
+  const control=mountSaveControl(host,kind,forceNew=>calls.push(forceNew),{doc:localDoc});
+  control.setEnabled(true);elements.get(options).emit('click');
+  check(host.innerHTML.includes('class="save-button console-button console-dropdown-toggle"')&&!elements.get(menu).hidden&&elements.get(options).attrs['aria-expanded']==='true',kind+' uses the shared split Save control');
+  elements.get(as).emit('click');elements.get(primary).emit('click');
+  check(calls.join(',')==='true,false'&&elements.get(menu).hidden,kind+' Save and Save As dispatch independent actions and close the dropdown');
+  control.setEnabled(false);check(elements.get(primary).disabled&&elements.get(options).disabled&&elements.get(as).disabled,kind+' Save control disabled state is shared');
+ }
+}
+{
+ const menu=new El();bindPopupPanel(menu,{doc:document,host:window,resizable:true,dismissOutside:false});
+ const bottom=menu.children.at(-1),top=menu.children[0].children.at(-1);
+ bottom.emit('pointerdown',{clientY:170});bottom.emit('pointermove',{clientY:270});bottom.emit('pointerup');
+ check(menu.classes.has('popup-resizable')&&menu.classes.has('popup-resized')&&menu.style['--popup-height']==='250px','main menu uses shared bottom resize grip to increase height');
+ top.emit('pointerdown',{clientY:20});top.emit('pointermove',{clientY:-100});top.emit('pointerup');
+ check(menu.style['--popup-height']==='270px','main menu uses shared top resize grip');
+}
 const popup=new El();let closed=0;
 bindPopupPanel(popup,{doc:document,host:window,close:()=>closed++});
 const grip=popup.children[0];grip.emit('pointerdown');grip.emit('pointermove',{clientX:130,clientY:140});grip.emit('pointerup');
@@ -184,14 +207,14 @@ check(followScrollTarget(200,1000,400,140)===340,'Follow centers an interior row
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 check((html.match(/class="popup-panel /g)||[]).length===11&&!html.includes('class="popup-grip"'),'all eleven popups use shared generated chrome');
 check(html.indexOf('id="matrix-tuners"')<html.indexOf('id="matrix-envelope-drawer"')&&html.indexOf('id="pin-pan-control"')<html.indexOf('id="pin-editor"')&&html.indexOf('id="pin-editor"')<html.indexOf('id="frequency-editor"'),'shared matrix tuner section above envelopes in pan/amplitude/frequency order');
-check((html.match(/src="v137\/logo.svg"/g)||[]).length===4&&html.indexOf('id="output-stop-audio"')>html.indexOf('id="output-screen-header"'),'shared logo on all four screens and stop-audio in Output');
+check((html.match(/src="v138\/logo.svg"/g)||[]).length===4&&html.indexOf('id="output-stop-audio"')>html.indexOf('id="output-screen-header"'),'shared logo on all four screens and stop-audio in Output');
 check(html.includes('class="scope-trigger-controls"><label>Trigger')&&html.includes('checked> Independent</label></div><label>Window'),'trigger and Independent checkbox share layout group');
 check((html.match(/<header class="palette-screen-header"/g)||[]).length===4&&html.includes('<h2>Output</h2>'),'uniform headers and Output title');
 check(/id="sequence-stop"[^>]*><\/button><button id="sequence-play-mode"[^>]*><\/button><button[^>]*id="sequence-play"/.test(html),'loop/once immediately precedes play/pause, with stop to its left');
 check(html.includes('id="matrix-step-indicator"')&&html.includes('id="matrix-return-step"')&&(html.match(/>Random Pitches<\/button>/g)||[]).length===2,'explicit step-edit indicator, return button and both Random Pitches labels');
 check(html.includes('id="scope-independent"')&&html.includes('<h2>Frequency Offset</h2>'),'independent trigger control and new frequency heading');
-const sharedCSS=readFileSync(new URL('../v137/components.css',import.meta.url),'utf8');
-const screenCSS=readFileSync(new URL('../v137/screens.css',import.meta.url),'utf8');
+const sharedCSS=readFileSync(new URL('../v138/components.css',import.meta.url),'utf8');
+const screenCSS=readFileSync(new URL('../v138/screens.css',import.meta.url),'utf8');
 check(/\.popup-resizable \.step-listbox\s*\{[^}]*flex:1 1 calc\(var\(--list-visible-lines,8\)\*var\(--list-row-height\)\);[^}]*max-height:none/s.test(sharedCSS),'resizable shared list grows beyond preferred line count and can shrink');
 check(html.includes('id="global-menu-close"')&&html.includes('aria-label="Close main menu"'),'main menu has shared close button');
 check((html.match(/<canvas class="scope-canvas"/g)||[]).length===2&&/\.scope-canvas\{[^}]*border:1px solid #000/.test(sharedCSS),'both pin and all output scope renderers share the one-pixel black frame');
@@ -213,4 +236,17 @@ check(octaveSemitoneText(27)==='2 oct 3 semi'&&octaveSemitoneText(-27)==='-2 oct
 check(octaveSemitoneText(11.999)==='1 oct 0 semi'&&octaveSemitoneText(0)==='0 oct 0 semi'&&octaveSemitoneText(Infinity)==='','octave/semitone readout handles carry, zero and undefined frequency');
 check(html.indexOf('id="projects-palette"')<html.indexOf('id="matrix-palette"')&&html.indexOf('id="global-projects"')<html.indexOf('id="global-matrix"'),'Projects is the first screen and menu item');
 check(html.includes('<synth-plist class="step-listbox" id="project-list"')&&!html.includes('import-modulation-demo-sequence'),'Projects shares the Power List and demo import is removed');
+check((html.match(/data-save-kind=/g)||[]).length===3&&['patch','sequence','project'].every(kind=>html.includes('data-save-kind="'+kind+'"'))&&!html.includes('id="save-new"'),'all three saving screens mount the same split component; no separate Matrix Save As');
+{
+ let checksMade=0,reloads=0,online=true,version=138,available=null;
+ const data=new Map(),session={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)};
+ const checker=createUpdateChecker({currentVersion:137,fetchVersion:async()=>{checksMade++;return version;},online:()=>online,onAvailable:v=>available=v,claimStartup:v=>claimStartupUpdate(v,session),install:async()=>{reloads++;}});
+ check(await checker.check(true)&&reloads===1&&available===true,'startup automatically installs newer available release');
+ check(!await checker.check(true)&&reloads===1,'startup reload loop is prevented for same target version');
+ version=139;await checker.check();check(reloads===1&&available===true,'opening menu can announce update but never auto reload active app');
+ online=false;const before=checksMade;await checker.check(true);check(checksMade===before&&reloads===1,'offline startup skips network checks and keeps current version');
+ online=true;version=137;await checker.check();check(available===false&&reloads===1,'current release clears update availability');
+ const pwa=readFileSync(new URL('../pwa.js',import.meta.url),'utf8');
+ check(!pwa.includes('checkUpdate')&&!pwa.includes("'focus'"),'no focus listener or second background update checker');
+}
 console.log(checks+' component checks passed');
