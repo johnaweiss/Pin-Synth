@@ -393,7 +393,7 @@ function renderFeedbackTrace(){
 function clickFeedbackTrace(){
  if(feedbackTraceState==='ready'){
   const url=URL.createObjectURL(new Blob([JSON.stringify(feedbackTraceReport)+'\n'],{type:'text/plain'}));
-  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v143.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v144.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
   feedbackTraceState='idle';feedbackTraceReport=null;
  }else if(feedbackTraceState==='recording'&&node){feedbackTraceState='waiting';node.port.postMessage({type:'feedback-trace-stop'});}
  else if(feedbackTraceState==='idle'&&node&&running&&!seqRunning&&!busy){feedbackTraceState='recording';feedbackTraceReport={version:APPLICATION_VERSION,engineRevision:APPLICATION_VERSION,patch:currentPreset('Current'),sampleRate:ctx?.sampleRate,dspFactor:activeDSPFactor};node.port.postMessage({type:'feedback-trace-start'});}
@@ -733,7 +733,7 @@ function deleteProfiles(kind,keys){
  persistProfiles();refreshEnvelopeProfiles(kind);return true;
 }
 function exportProfiles(keys=null){
- downloadData(keys?'pin-synth-v143-selected-profiles.json':'pin-synth-v143-envelope-profiles.json',profileBundle(envelopeProfiles,keys?profileKind:null,keys));
+ downloadData(keys?'pin-synth-v144-selected-profiles.json':'pin-synth-v144-envelope-profiles.json',profileBundle(envelopeProfiles,keys?profileKind:null,keys));
 }
 async function importProfiles(raw){
  const incoming=decodeProfileBundle(raw),staged=clone(envelopeProfiles),conflicts=[];
@@ -1868,7 +1868,7 @@ async function importSettings(raw){
 }
 function setupInstrumentSettings(){
  const dialog=$('instrument-settings');
- $('export-settings').addEventListener('click',async()=>{try{downloadData('pin-synth-v143-user-prefs.json',await settingsBundle());}catch(e){error('Preferences export failed: '+e.message);}});
+ $('export-settings').addEventListener('click',async()=>{try{downloadData('pin-synth-v144-user-prefs.json',await settingsBundle());}catch(e){error('Preferences export failed: '+e.message);}});
  $('import-settings').addEventListener('click',()=>$('settings-file').click());
  $('settings-file').addEventListener('change',async e=>{
   const file=e.target.files?.[0];e.target.value='';if(!file)return;
@@ -4673,7 +4673,7 @@ async function startAudioTest(kind){
    gain.gain.setValueAtTime(.055,t+7.96);gain.gain.linearRampToValueAtTime(0,t+8);
    osc.connect(gain);gain.connect(audio.destination);osc.start(t);osc.stop(t+8.01);
   }else{
-   await audio.audioWorklet.addModule(new URL('./engine-v143.mjs',import.meta.url));
+   await audio.audioWorklet.addModule(new URL('./engine-v144.mjs',import.meta.url));
    if(audioTest!==test)return;
    const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:1,level:1,release:null,endLevel:1,enabled:false};
    const patch={name:'Audio diagnostic',topology:topologyStamp(t),frequency:[440,440,1,1],pins:[{source:0,row:t.output,gain:.5,pan:-1,ampEnv:env},{source:3,row:t.output,gain:.5,pan:1,ampEnv:env}],sourceEnvs:Array(4).fill(env),masterEnv:env,volume:.12,wet:0,decay:.1};
@@ -4698,11 +4698,11 @@ async function startPlayback(mode='matrix',stepVolume=1){
   await resumeAudio(audio);
   if(audio.state!=='running')throw Error('Audio device is not running. Tap Start again.');
   if(!node){
-   await ctx.audioWorklet.addModule(new URL('./engine-v143.mjs',import.meta.url));
+   await ctx.audioWorklet.addModule(new URL('./engine-v144.mjs',import.meta.url));
    activeDSPFactor=dspFactor();
    $('audio-rate').textContent=audio.sampleRate.toLocaleString()+' Hz · DSP '+(audio.sampleRate*activeDSPFactor).toLocaleString()+' Hz';
    const capture=beginDiagnostic(audio,mode);
-   node=new AudioWorkletNode(ctx,'patch-matrix',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],processorOptions:{diagnosticCapture:capture?capture.info.diagnosticMode:false,centerScale:centerScalePercent/100,oversampling:activeDSPFactor,topology:topologyStamp(topology),frequencies:frequency,volume,wet,decay,reverbUnlocked,pins:pinArray(),masterEnv,sourceEnvs,modulation:config.modulation}});
+   node=new AudioWorkletNode(ctx,'patch-matrix',{numberOfInputs:0,numberOfOutputs:2,outputChannelCount:[2,2],processorOptions:{diagnosticCapture:capture?capture.info.diagnosticMode:false,centerScale:centerScalePercent/100,oversampling:activeDSPFactor,topology:topologyStamp(topology),frequencies:frequency,volume,wet,decay,reverbUnlocked,pins:pinArray(),masterEnv,sourceEnvs,modulation:config.modulation}});
    const worklet=node;let startupReadyResolve;
    node.onprocessorerror=e=>{if(node===worklet)failSequenceAudio(e?.message??'AudioWorklet processor error','processor-error');};
    node.port.onmessage=({data:m})=>{
@@ -4720,7 +4720,8 @@ async function startPlayback(mode='matrix',stepVolume=1){
     probe.onprocessorerror=()=>{capture.event({type:'probe-error',atMs:performance.now()});if(capture.finish)capture.finish('probe-error');else if(node===worklet)failSequenceAudio('Output recording processor failed','probe-error');};
     safety.connect(probe);probe.connect(audio.destination);
    }else safety.connect(ctx.destination);
-   outputScope?.setGraph(audio,safety);
+   // Observe output 1 only; never tap the effected speaker mix.
+   outputScope?.setGraph(audio,worklet,1);
    // Keep the synth silent until the actual worklet clock has delivered
    // 0.75 s of contiguous render frames. Initial browser/device gaps
    // are logged separately rather than allowed to interrupt the new note.
@@ -4761,7 +4762,7 @@ async function boot(){
   nameDialog=mountLibraryNameDialog({doc:document});
   const actions={patch:(as,name)=>{if(seqPreviewPending){error('Patch is loading; retry when it is ready.');return;}return savePreset(as,name);},sequence:saveSequence,project:saveProject};
   for(const host of document.querySelectorAll('[data-save-kind]')){const kind=host.dataset.saveKind;consoleSaves.set(kind,mountSaveControl(host,kind,actions[kind],{chooseName:kind=>nameDialog.open({title:'Save '+kind+' as',initial:'',action:'Save',validate:nameValidation})}));}
-  const response=await fetch(new URL('./config-v143.ini',import.meta.url));if(!response.ok)throw Error('Cannot load configuration');const ini=await response.text();
+  const response=await fetch(new URL('./config-v144.ini',import.meta.url));if(!response.ok)throw Error('Cannot load configuration');const ini=await response.text();
   config=parseIni(ini);mountEnvelopeEditors($('envelope-grid'));readStartingTopology();readDSPPreference();readPerformancePreferences();
   readDiagnosticPreference();renderAudioDiagnostics();
   $('diagnostic-download').addEventListener('click',downloadDiagnostic);
@@ -4770,7 +4771,7 @@ async function boot(){
   $('feedback-trace').addEventListener('click',clickFeedbackTrace);$('test-native').addEventListener('click',()=>startAudioTest('native'));$('test-worklet').addEventListener('click',()=>startAudioTest('worklet'));
   registerPowerList();registerEnvelopeGraph(config);
    const scaleButton=$('freq-scale');const sc=config.freqEnvelopeScale;let scale=sc.default;try{const saved=Number(localStorage.getItem('pin-synth-frequency-viewport-scale'));if(saved>=sc.min&&saved<=sc.max)scale=saved;}catch{}const applyScale=v=>{scale=v;scaleButton.textContent=String(v);$('freq-graph').setScale(v);try{localStorage.setItem('pin-synth-frequency-viewport-scale',String(v));}catch{}};const scaleBinding=bindNumberSpinner(scaleButton,{...sc,getValue:()=>scale,setValue:v=>{applyScale(v);scaleBinding.refresh();},isEnabled:()=>!selectedMaster||allEnvelopeScope(),pixelsPerTick:12,fling:false});applyScale(scale);scaleBinding.refresh();setFrequencyViewportScale=v=>{applyScale(v);scaleBinding.refresh();};
-  if(typeof IntersectionObserver==='function'){try{outputScope=new ScopeComparison({modeSelect:$('scope-implementation'),refreshSelect:$('scope-refresh-rate'),canvas:$('scope-canvas'),freeze:$('scope-freeze'),windowSelect:$('scope-window'),rangeSelect:$('scope-range'),edgeSelect:$('scope-edge'),independent:$('scope-independent'),rangeLabel:$('scope-range-label'),status:$('scope-status'),onAutoActive:enabled=>node?.port.postMessage({type:'scope-active',enabled})});}catch{$('scope-status').textContent='Scope unavailable';}}
+  if(typeof IntersectionObserver==='function'){try{outputScope=new ScopeComparison({modeSelect:$('scope-implementation'),refreshSelect:$('scope-refresh-rate'),resolutionSelect:$('scope-resolution'),canvas:$('scope-canvas'),freeze:$('scope-freeze'),windowSelect:$('scope-window'),rangeSelect:$('scope-range'),edgeSelect:$('scope-edge'),independent:$('scope-independent'),rangeLabel:$('scope-range-label'),status:$('scope-status'),onAutoActive:enabled=>node?.port.postMessage({type:'scope-active',enabled})});}catch{$('scope-status').textContent='Scope unavailable';}}
   // Load existing browser data before enabling editing or painting the matrix.
   archiveIO=createArchiveClient();await archiveIO.open();
   const storageMode=await storage.open([presetKey,stateKey,sequenceKey,savedSequencesKey,envelopeProfileKey,projectManifestKey,redoKey]);

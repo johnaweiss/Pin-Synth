@@ -1,25 +1,25 @@
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
-import {bindNumberSpinner} from '../v143/ui-components.mjs';
-import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v143/model.mjs';
-import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v143/frequency-envelope.mjs';
-import {clampEnvelopeTimes,envelopeDuration} from '../v143/envelope-time.mjs';
-import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,mixedEnvelopeIndicators,fitFrequencyViewport} from '../v143/envelope-graph.mjs';
-import {projectRecord,uniqueProjectName,factoryDemoProject,projectExport,decodeProjects} from '../v143/projects.mjs';
-import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v143/modulation-demos.mjs';
-import {createTopology,topologyStamp} from '../v143/topology-v103.mjs';
-import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v143/envelope-profiles.mjs';
-import {DiagnosticSession} from '../v143/diagnostic-archive.mjs';
+import {bindNumberSpinner} from '../v144/ui-components.mjs';
+import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v144/model.mjs';
+import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v144/frequency-envelope.mjs';
+import {clampEnvelopeTimes,envelopeDuration} from '../v144/envelope-time.mjs';
+import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,mixedEnvelopeIndicators,fitFrequencyViewport} from '../v144/envelope-graph.mjs';
+import {projectRecord,uniqueProjectName,factoryDemoProject,projectExport,decodeProjects} from '../v144/projects.mjs';
+import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v144/modulation-demos.mjs';
+import {createTopology,topologyStamp} from '../v144/topology-v103.mjs';
+import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v144/envelope-profiles.mjs';
+import {DiagnosticSession} from '../v144/diagnostic-archive.mjs';
 import {inflateRawSync} from 'node:zlib';
 
-const config=parseIni(readFileSync(new URL('../v143/config-v143.ini',import.meta.url),'utf8'));
+const config=parseIni(readFileSync(new URL('../v144/config-v144.ini',import.meta.url),'utf8'));
 const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:0,level:1,release:1,endLevel:0,enabled:true};
 let checks=0;
 function check(condition,label){assert.ok(condition,label);checks++;console.log('PASS',label);}
 
 // Import the actual editor's functions without booting its browser UI. This adapter
 // is test-only; production has no test hooks or extra call path.
-const appURL=new URL('../v143/app.mjs',import.meta.url);
+const appURL=new URL('../v144/app.mjs',import.meta.url);
 const appText=readFileSync(appURL,'utf8');
 const appAdapter=appText.replace("const nameAllocator=createNameAllocator();","const nameAllocator={next:async(_names,count)=>Array.from({length:count},()=>['Amber','Reef','Grove','Fern','Moss','Iris','Cedar','Aspen','Birch','Willow','Spruce','Pine'][testNameIndex++]),reserveExisting:async()=>{}};let testNameIndex=0;").replace(/from\s+(['"])(\.\/[^'"]+)\1/g,(_m,q,p)=>'from '+q+new URL(p,appURL).href+q).replace(/\bboot\(\);\s*$/,`
 export function testSequenceSpinners(c,tempoEl,pitchEl){
@@ -544,12 +544,35 @@ globalThis.sampleRate=48000;globalThis.currentFrame=0;
 const processors={};
 globalThis.AudioWorkletProcessor=class{constructor(){this.messages=[];this.port={postMessage:m=>this.messages.push(m),onmessage:null};}};
 globalThis.registerProcessor=(name,cls)=>processors[name]=cls;
-await import('../v143/engine-v143.mjs');
+await import('../v144/engine-v144.mjs');
 const Engine=processors['patch-matrix'],Probe=processors['patch-output-probe'];
 const held={...env,startLevel:1,sustain:0,release:null};
 const freq={...env,startLevel:1,level:1,endLevel:1};
 function make(factor,pan,diagnosticCapture=false){globalThis.currentFrame=0;const e=new Engine({processorOptions:{diagnosticCapture,oversampling:factor,topology:topologyStamp(t),frequencies:[250,530,.5,1.5],volume:.67,wet:0,decay:1,reverbUnlocked:false,pins:[{source:0,row:t.output,gain:.6,pan,ampEnv:held}],masterEnv:held,sourceEnvs:t.oscillators.map(()=>freq),modulation:config.modulation}});e.port.onmessage({data:{type:'source',on:true,id:1}});return e;}
 function render(e,n,frame=0,probe=null){let energy=[0,0];for(let i=0;i<n;i++){globalThis.currentFrame=frame+i*128;const l=new Float32Array(128),r=new Float32Array(128);e.process([],[[l,r]]);if(probe)probe.process([[l,r]],[[new Float32Array(128),new Float32Array(128)]]);for(let j=0;j<128;j++){energy[0]+=l[j]**2;energy[1]+=r[j]**2;}}return energy;}
+{
+ // Exact, unmodified pre-effects stereo PCM, independent of wet setting.
+ // Compare a processor with/without observation output and with wet=0.
+ for(const factor of [1,2,4]){
+  const wet=make(factor,-.35),dry=make(factor,-.35),unobserved=make(factor,-.35);
+  for(const e of [wet,unobserved])e.port.onmessage({data:{type:'wet',value:.8}});
+  let identical=true,wetDistinct=false,stereo=false,dryEnergy=0,tailEnergy=0,quietTap=true;
+  for(let i=0;i<350;i++){
+   globalThis.currentFrame=i*128;
+   if(i===225)for(const e of [wet,dry,unobserved])e.port.onmessage({data:{type:'source',on:false,id:1}});
+   const pair=()=>[new Float32Array(128),new Float32Array(128)];
+   const speakers=pair(),scope=pair(),reference=pair(),unseen=pair();
+   wet.process([], [speakers,scope]);dry.process([], [reference]);unobserved.process([], [unseen]);
+   for(let c=0;c<2;c++)for(let j=0;j<128;j++){
+    identical&&=scope[c][j]===reference[c][j]&&speakers[c][j]===unseen[c][j];
+    if(i<225){wetDistinct||=Math.abs(speakers[c][j]-scope[c][j])>1e-5;dryEnergy+=scope[c][j]**2;stereo||=scope[0][j]!==scope[1][j];}
+    if(i>245){tailEnergy+=speakers[c][j]**2;quietTap&&=scope[c][j]===0;}
+   }
+  }
+  check(identical&&wetDistinct&&dryEnergy>0&&stereo,factor+'x pre-effects tap matches exact dry stereo PCM; observation leaves speaker PCM bit-identical');
+  check(quietTap&&tailEnergy>0,factor+'x pre-effects scope goes silent while audible reverb tail continues');
+ }
+}
 {
  const p={name:'Live step',topology:topologyStamp(t),frequency:[440,800,1,2],pins:[{source:0,row:1,gain:.8,ampEnv:held},{source:3,row:2,gain:.3,ampEnv:held},{source:6,row:4,gain:0,ampEnv:held},{source:0,row:t.output,gain:.7,pan:-1,ampEnv:held}],sourceEnvs:t.oscillators.map(()=>({...freq})),masterEnv:held,volume:.6,wet:0,decay:2};
  const edited=await app.testSequenceEdits(p,config),e=make(1,0),voice='saved:'+p.name;
@@ -649,7 +672,7 @@ check(energy[0]>0&&releasing[0]>0&&render(hold,30,19200).every(x=>x===0)&&hold.m
 
 function unzipLocal(zip){const data=Buffer.from(zip),out=new Map();let offset=0;while(data.readUInt32LE(offset)===0x04034b50){const m=data.readUInt16LE(offset+8),len=data.readUInt32LE(offset+18),nameLen=data.readUInt16LE(offset+26),extra=data.readUInt16LE(offset+28),name=data.subarray(offset+30,offset+30+nameLen).toString(),start=offset+30+nameLen+extra,bytes=data.subarray(start,start+len);out.set(name,(m===8?inflateRawSync(bytes):bytes).toString());offset=start+len;}return out;}
 for(const mode of ['light','heavy']){
- const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:143});
+ const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:144});
  render(e,110,0,probe);session.markStop(110*128/sampleRate);e.port.onmessage({data:{type:'source',on:false,id:1}});
  probe.port.onmessage({data:{type:'diagnostic-postroll',seconds:1}});
  render(e,380,110*128,probe);e.port.onmessage({data:{type:'diagnostic-flush',flushId:'test'}});
@@ -711,6 +734,6 @@ check(app.testRandomEnabled(config),'actual editor random generation preserves m
 const root=new URL('../',import.meta.url);
 const sw=readFileSync(new URL('sw.js',root),'utf8');
 check([...sw.matchAll(/"\.\/([^"]*)"/g)].every(m=>!m[1]||existsSync(new URL(m[1],root))),'all service-worker asset paths resolve');
-const dir=new URL('v143/',root);
+const dir=new URL('v144/',root);
 check(readdirSync(dir).filter(x=>x.endsWith('.mjs')).every(f=>[...readFileSync(new URL(f,dir),'utf8').matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)].every(m=>existsSync(new URL(m[1],dir)))),'all static imports resolve');
 console.log(checks+' regression checks passed');

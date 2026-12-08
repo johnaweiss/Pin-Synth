@@ -18,7 +18,7 @@ export class PinScope {
  draw(){
   if(!this.visible()||this.count<2)return;
   const samples=this.history.subarray(0,this.count),ms=autoScopeMilliseconds([this.frequency],this.rate);
-  const window=scopeWindow(samples,this.rate,ms,0,this.trigger.value);
+  const window=scopeWindow(samples,this.rate,ms,this.trigger.value);
   if(!window.triggered&&this.locked)return;
   const g=this.canvas.getContext('2d');if(!g)return;
   drawOriginalGrid(g);g.strokeStyle='#69eaa4';drawOriginalTrace(g,samples,window,scopeAmplitudeRange(samples,window));
