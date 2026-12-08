@@ -1,24 +1,24 @@
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
-import {bindNumberSpinner} from '../v132/ui-components.mjs';
-import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v132/model.mjs';
-import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v132/frequency-envelope.mjs';
-import {clampEnvelopeTimes,envelopeDuration} from '../v132/envelope-time.mjs';
-import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,fitFrequencyViewport} from '../v132/envelope-graph.mjs';
-import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v132/modulation-demos.mjs';
-import {createTopology,topologyStamp} from '../v132/topology-v103.mjs';
-import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v132/envelope-profiles.mjs';
-import {DiagnosticSession} from '../v132/diagnostic-archive.mjs';
+import {bindNumberSpinner} from '../v133/ui-components.mjs';
+import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v133/model.mjs';
+import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v133/frequency-envelope.mjs';
+import {clampEnvelopeTimes,envelopeDuration} from '../v133/envelope-time.mjs';
+import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,fitFrequencyViewport} from '../v133/envelope-graph.mjs';
+import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v133/modulation-demos.mjs';
+import {createTopology,topologyStamp} from '../v133/topology-v103.mjs';
+import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v133/envelope-profiles.mjs';
+import {DiagnosticSession} from '../v133/diagnostic-archive.mjs';
 import {inflateRawSync} from 'node:zlib';
 
-const config=parseIni(readFileSync(new URL('../v132/config-v132.ini',import.meta.url),'utf8'));
+const config=parseIni(readFileSync(new URL('../v133/config-v133.ini',import.meta.url),'utf8'));
 const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:0,level:1,release:1,endLevel:0,enabled:true};
 let checks=0;
 function check(condition,label){assert.ok(condition,label);checks++;console.log('PASS',label);}
 
 // Import the actual editor's functions without booting its browser UI. This adapter
 // is test-only; production has no test hooks or extra call path.
-const appURL=new URL('../v132/app.mjs',import.meta.url);
+const appURL=new URL('../v133/app.mjs',import.meta.url);
 const appText=readFileSync(appURL,'utf8');
 const appAdapter=appText.replace(/from\s+(['"])(\.\/[^'"]+)\1/g,(_m,q,p)=>'from '+q+new URL(p,appURL).href+q).replace(/\bboot\(\);\s*$/,`
 export function testSequenceSpinners(c,tempoEl,pitchEl){
@@ -175,23 +175,62 @@ globalThis.performance={now:()=>clock};
 globalThis.requestAnimationFrame=fn=>{raf.set(++seq,fn);return seq;};
 globalThis.cancelAnimationFrame=id=>raf.delete(id);
 class Element{
- constructor(){this.listeners=new Map();this.attributes=new Map();}
+ constructor(tag='div'){this.tagName=tag.toUpperCase();this.listeners=new Map();this.attributes=new Map();this.children=[];this.parentElement=null;this.classes=new Set();this.classList={add:x=>this.classes.add(x),remove:x=>this.classes.delete(x)};this.ownerDocument={createElement:t=>new Element(t),createElementNS:(ns,t)=>new Element(t)};}
  addEventListener(type,fn){(this.listeners.get(type)??this.listeners.set(type,[]).get(type)).push(fn);}
  setAttribute(k,v){this.attributes.set(k,String(v));}
+ getAttribute(k){return this.attributes.get(k)??null;}
  setPointerCapture(){}
- emit(type,overrides={}){const event={pointerId:1,pointerType:'mouse',button:0,clientX:0,clientY:100,timeStamp:clock,preventDefault(){},...overrides};for(const fn of this.listeners.get(type)??[])fn(event);}
+ append(...nodes){for(const node of nodes){node.remove();node.parentElement=this;this.children.push(node);}}
+ before(node){const parent=this.parentElement;if(!parent)throw Error('Missing parent');node.remove();parent.children.splice(parent.children.indexOf(this),0,node);node.parentElement=parent;}
+ remove(){if(this.parentElement){this.parentElement.children.splice(this.parentElement.children.indexOf(this),1);this.parentElement=null;}}
+ focus(){this.focused=true;}
+ select(){this.selected=true;}
+ setSelectionRange(a,b){this.selection=[a,b];}
+ emit(type,overrides={}){const event={pointerId:1,pointerType:'mouse',button:0,clientX:0,clientY:100,timeStamp:clock,preventDefault(){},stopPropagation(){},...overrides};for(const fn of this.listeners.get(type)??[])fn(event);}
 }
 {
- const tempoEl=new Element(),pitchEl=new Element(),binding=app.testSequenceSpinners(config,tempoEl,pitchEl),oldPrompt=globalThis.prompt;
+ const parent=new Element(),tempoEl=new Element(),pitchEl=new Element();parent.append(tempoEl,pitchEl);
+ const binding=app.testSequenceSpinners(config,tempoEl,pitchEl);
+ const editor=el=>el.parentElement.children.find(e=>e.className==='spinner-entry-input');
  try{
-  globalThis.prompt=()=> '123.45';tempoEl.emit('dblclick');
-  globalThis.prompt=()=> '-11';pitchEl.emit('keydown',{key:'Enter'});
-  check(binding.snapshot().tempo===123.45&&binding.snapshot().masterPitch===-11&&tempoEl.textContent==='123.45 BPM'&&pitchEl.textContent==='-11 st','actual sequencer controls accept direct typed BPM and semitone values via shared spinner');
+  tempoEl.emit('dblclick');const input=editor(tempoEl);
+  check(!!input&&input.tagName==='INPUT'&&input.selected&&tempoEl.classes.has('spinner-entry-display'),'spinner uses focused inline native input over the original readout');
+  input.value='123.45';input.emit('keydown',{key:'Enter'});
+  pitchEl.emit('keydown',{key:'Enter'});editor(pitchEl).value='-11';editor(pitchEl).emit('keydown',{key:'Enter'});
+  check(binding.snapshot().tempo===123.45&&binding.snapshot().masterPitch===-11&&tempoEl.textContent==='123.45 BPM'&&pitchEl.textContent==='-11 st'&&tempoEl.parentElement===parent,'actual sequencer controls accept direct typed BPM and semitone values via shared inline spinner');
   check(binding.edits.length===2&&binding.completed.join(',')==='tempo,masterPitch'&&binding.updates[0].kind==='transport'&&binding.updates[1].kind==='master','sequence spinners use field Undo gestures and correct live playback updates');
-  globalThis.prompt=()=> '1001';tempoEl.emit('dblclick');
-  check(binding.snapshot().tempo===1000,'spinner direct entry obeys configured tempo limits');
+  pitchEl.emit('pointerdown');pitchEl.emit('pointerup');check(pitchEl.focused,'mouse click focuses spinner for arrow keys');
+  pitchEl.emit('keydown',{key:'ArrowUp'});tempoEl.emit('keydown',{key:'ArrowRight'});
+  check(binding.snapshot().masterPitch===-10&&binding.snapshot().tempo===123.46,'focused spinner arrows adjust by exactly one configured step');
+  pitchEl.emit('keydown',{key:'ArrowDown'});check(binding.snapshot().masterPitch===-11,'down arrow decrements pitch by one semitone');
+  tempoEl.emit('dblclick');editor(tempoEl).value='1001';editor(tempoEl).emit('blur');
+  check(binding.snapshot().tempo===1000,'spinner direct entry on blur obeys configured tempo limits');
+  tempoEl.emit('keydown',{key:'F2'});editor(tempoEl).value='42';editor(tempoEl).emit('keydown',{key:'Escape'});
+  check(binding.snapshot().tempo===1000&&tempoEl.parentElement===parent,'Escape cancels the typed value and restores readout');
+  pitchEl.emit('keydown',{key:'-'});check(editor(pitchEl).value==='-'&&editor(pitchEl).selection[0]===1,'typing a minus sign starts signed in-place entry');
+  editor(pitchEl).value='-4';editor(pitchEl).emit('keydown',{key:'ArrowUp'});editor(pitchEl).emit('keydown',{key:'Enter'});
+  check(binding.snapshot().masterPitch===-3,'up arrow in editor adjusts entered number by one step');
+  pitchEl.emit('keydown',{key:'F2'});editor(pitchEl).value='invalid';editor(pitchEl).emit('blur');
+  check(binding.snapshot().masterPitch===-3,'invalid typed input leaves value unchanged');
+  pitchEl.emit('keydown',{key:'ArrowLeft'});check(binding.snapshot().masterPitch===-4,'left arrow decreases the focused spinner by one step');
+  pitchEl.emit('keydown',{key:'ArrowRight',altKey:true});check(binding.snapshot().masterPitch===-4,'modified arrow remains available for screen navigation');
+  tempoEl.emit('keydown',{key:'F2'});editor(tempoEl).value='111.23';
+  pitchEl.emit('keydown',{key:'F2'});check(binding.snapshot().tempo===111.23&&!!editor(pitchEl),'opening another spinner commits previous inline entry first');
+  editor(pitchEl).emit('keydown',{key:'Escape'});
   binding.refresh();check(tempoEl.textContent==='98.25 BPM'&&pitchEl.attributes.get('aria-valuenow')==='-7','sequence spinner refresh works after recall or Undo');
- }finally{globalThis.prompt=oldPrompt;binding.cleanup();}
+ }finally{binding.cleanup();}
+}
+{
+ const svg=new Element('svg'),handle=new Element('circle');svg.append(handle);handle.ownerSVGElement=svg;
+ handle.getBBox=()=>({x:10,y:10,width:12,height:12});svg.viewBox={baseVal:{x:-13,y:-12,width:338,height:116}};
+ let time=3,level=.5;const binding=bindNumberSpinner(handle,{min:0,max:60,step:.05,getValue:()=>time,setValue:v=>time=v,vertical:{min:0,max:1,step:.1,getValue:()=>level,setValue:v=>level=v,pixelsPerTick:12}});
+ handle.emit('dblclick');const slot=svg.children[1],input=slot.children[0];
+ check(slot.tagName==='FOREIGNOBJECT'&&input.tagName==='INPUT','SVG graph handle opens the same native input inside the graph');
+ input.value='2.55';input.emit('keydown',{key:'Enter'});
+ check(time===2.55&&svg.children.length===1,'graph inline time edit commits and removes temporary input');
+ handle.emit('keydown',{key:'ArrowRight'});handle.emit('keydown',{key:'ArrowUp'});
+ check(time===2.6&&level===.6,'graph arrows preserve time and level single-increment editing');
+ binding.stop();
 }
 function frames(n){for(let i=0;i<n;i++){clock+=16;const queued=[...raf];raf.clear();for(const [,fn]of queued)fn(clock);}}
 function drag(el,dy,n=50){el.emit('pointerdown');el.emit('pointermove',{clientY:100+dy});frames(n);el.emit('pointerup',{clientY:100+dy});}
@@ -319,7 +358,7 @@ globalThis.sampleRate=48000;globalThis.currentFrame=0;
 const processors={};
 globalThis.AudioWorkletProcessor=class{constructor(){this.messages=[];this.port={postMessage:m=>this.messages.push(m),onmessage:null};}};
 globalThis.registerProcessor=(name,cls)=>processors[name]=cls;
-await import('../v132/engine-v132.mjs');
+await import('../v133/engine-v133.mjs');
 const Engine=processors['patch-matrix'],Probe=processors['patch-output-probe'];
 const held={...env,startLevel:1,sustain:0,release:null};
 const freq={...env,startLevel:1,level:1,endLevel:1};
@@ -369,7 +408,7 @@ check(energy[0]>0&&releasing[0]>0&&render(hold,30,19200).every(x=>x===0)&&hold.m
 
 function unzipLocal(zip){const data=Buffer.from(zip),out=new Map();let offset=0;while(data.readUInt32LE(offset)===0x04034b50){const m=data.readUInt16LE(offset+8),len=data.readUInt32LE(offset+18),nameLen=data.readUInt16LE(offset+26),extra=data.readUInt16LE(offset+28),name=data.subarray(offset+30,offset+30+nameLen).toString(),start=offset+30+nameLen+extra,bytes=data.subarray(start,start+len);out.set(name,(m===8?inflateRawSync(bytes):bytes).toString());offset=start+len;}return out;}
 for(const mode of ['light','heavy']){
- const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:132});
+ const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:133});
  render(e,110,0,probe);session.markStop(110*128/sampleRate);e.port.onmessage({data:{type:'source',on:false,id:1}});
  probe.port.onmessage({data:{type:'diagnostic-postroll',seconds:1}});
  render(e,380,110*128,probe);e.port.onmessage({data:{type:'diagnostic-flush',flushId:'test'}});
@@ -398,6 +437,6 @@ check(app.testRandomEnabled(config),'actual editor random generation preserves m
 const root=new URL('../',import.meta.url);
 const sw=readFileSync(new URL('sw.js',root),'utf8');
 check([...sw.matchAll(/"\.\/([^"]*)"/g)].every(m=>!m[1]||existsSync(new URL(m[1],root))),'all service-worker asset paths resolve');
-const dir=new URL('v132/',root);
+const dir=new URL('v133/',root);
 check(readdirSync(dir).filter(x=>x.endsWith('.mjs')).every(f=>[...readFileSync(new URL(f,dir),'utf8').matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)].every(m=>existsSync(new URL(m[1],dir)))),'all static imports resolve');
 console.log(checks+' regression checks passed');

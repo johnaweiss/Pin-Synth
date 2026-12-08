@@ -1,4 +1,4 @@
-# Approved pending work after v132
+# Approved pending work after v133
 
 ## Batch 2 — scopes
 - v128 completed: all three dense renderers share ordered per-pixel extrema with exact endpoints, preserving Float32 precision and isolated spikes; short float windows still show every sample. At 48 kHz / 500 ms / 320px each channel generates at most 642 Canvas vertices instead of 24,000 (v2) or 12,000 (v3). This measures path work, not real-world FPS; v1 is still throttled to one draw per ≥40ms while v2/v3 request each display frame. Added an actual draw FPS readout; edge-hold can still repeat a locked trace. Trigger and Independent checkbox now share one group.
@@ -8,6 +8,7 @@
 - Pin context Solo popup scope: inspect selected pin alone; for audio oscillator pins also solo in actual output. Closing scope must not end solo. Provide explicit exit from solo. Keep capture and measurement overhead low.
 
 ## Batch 3 — matrix and sequencer
+- v133: all shared number spinners use in-place native input (including SVG graph handle time entry), Enter/blur to accept, Escape to cancel, signed/decimal keys to type, arrow keys for one configured increment. Graph handles retain horizontal time and vertical level arrow behavior.
 - v132: sequencer Save overwrites the active named sequence or names an unnamed one; adjacent Save As dropdown always creates a new independent entry. Undo restores the previous library and active name.
 - v132: preserve open screen-specific modeless dialogs while switching palettes, including searches, selection, list scrolling, position and size; unrelated screen pickers and Escape no longer close hidden dialogs.
 - v131: isolated named-step edit sessions; unsaved edits are transient audio previews only, discard on return with confirmation; Save overwrites the original shared name, Save As assigns only the edited step, buffered Current is preserved.

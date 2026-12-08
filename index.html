@@ -1,18 +1,18 @@
 <!doctype html>
-<html lang="en" data-version="132">
+<html lang="en" data-version="133">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#15191c">
-<title>Pin Synth v132</title>
+<title>Pin Synth v133</title>
 <link rel="manifest" href="/Pin-Synth/manifest.webmanifest?v=3">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="icon" href="./icon-192.png" type="image/png">
-<link rel="stylesheet" href="v132/style.css">
-<link rel="stylesheet" href="v132/palettes.css">
-<link rel="stylesheet" href="v132/editing.css">
-<link rel="stylesheet" href="v132/screens.css">
-<link rel="stylesheet" href="v132/components.css">
+<link rel="stylesheet" href="v133/style.css">
+<link rel="stylesheet" href="v133/palettes.css">
+<link rel="stylesheet" href="v133/editing.css">
+<link rel="stylesheet" href="v133/screens.css">
+<link rel="stylesheet" href="v133/components.css">
 </head>
 <body>
 <div class="global-menu-anchor">
@@ -38,7 +38,7 @@
 <main class="instrument" id="instrument">
  <section class="palette matrix-palette" id="matrix-palette" aria-label="Matrix synthesizer">
  <header class="palette-screen-header" id="matrix-screen-header">
-  <div class="console-heading"><h1 class="console-brand" data-app-brand><img src="v132/logo.svg" alt="Pin Synth" width="832" height="251"></h1><span class="console-context" id="matrix-step-indicator" role="status" hidden></span></div>
+  <div class="console-heading"><h1 class="console-brand" data-app-brand><img src="v133/logo.svg" alt="Pin Synth" width="832" height="251"></h1><span class="console-context" id="matrix-step-indicator" role="status" hidden></span></div>
   <div class="matrix-toolbar console-actions" aria-label="Matrix toolbar">
 <button id="matrix-return-step" class="save-button" type="button" hidden>Return to step</button>
 <div class="saved-patch-anchor"><button id="saved-patches" class="patch-picker" data-picker-kind="Patch" type="button" aria-label="Saved patches — select to play or retrigger" aria-expanded="false" aria-controls="saved-patch-pane" disabled>Patches (0)</button>
@@ -94,7 +94,7 @@
 
  </section>
  <section class="panel palette sequencer-panel" id="sequencer-panel" aria-label="Step sequencer" hidden>
-  <header class="palette-screen-header" id="sequence-screen-header"><div class="console-heading"><h1 class="console-brand" data-app-brand><img src="v132/logo.svg" alt="Pin Synth" width="832" height="251"></h1><h2>Sequencer</h2></div><div class="seq-toolbar console-actions" aria-label="Sequencer toolbar">
+  <header class="palette-screen-header" id="sequence-screen-header"><div class="console-heading"><h1 class="console-brand" data-app-brand><img src="v133/logo.svg" alt="Pin Synth" width="832" height="251"></h1><h2>Sequencer</h2></div><div class="seq-toolbar console-actions" aria-label="Sequencer toolbar">
    <button class="patch-picker" id="sequence-more-toggle" data-picker-kind="Sequence" type="button" aria-expanded="false" aria-controls="sequence-more">Sequence · Unsaved</button>
 <button class="save-button" id="sequence-clear" type="button" disabled>Reset</button><button class="save-button" id="sequence-add-row" type="button" disabled>Add row</button><div class="console-dropdown"><button class="save-button" id="save-sequence" type="button" disabled>Save</button><button class="save-button console-dropdown-toggle" id="sequence-save-options" type="button" aria-label="Sequence save options" title="Save options" aria-expanded="false" aria-controls="sequence-save-menu" disabled></button><div class="console-dropdown-menu" id="sequence-save-menu" role="group" aria-label="Sequence save options" hidden><button class="save-button" id="save-sequence-as" type="button">Save As</button></div></div><input id="saved-sequences" type="hidden" value=""><button class="seq-tool" id="sequence-random-pitch" type="button" aria-pressed="false" title="Randomize sequence pitch">Random Pitches</button>
    <button class="seq-tool" id="sequence-follow" type="button" aria-pressed="false" title="Center the playing row automatically">Follow</button>
@@ -133,18 +133,18 @@
   </div>
   <div class="sequence-performance">
    <div class="sequence-number-control">
-    <label id="sequence-tempo-label" for="sequence-tempo">Tempo</label><output id="sequence-tempo" aria-labelledby="sequence-tempo-label" title="Drag or scroll to adjust. Double-click, Enter or F2 to type a value.">120 BPM</output>
+    <label id="sequence-tempo-label" for="sequence-tempo">Tempo</label><output id="sequence-tempo" aria-labelledby="sequence-tempo-label" title="Drag, scroll or use arrow keys to adjust. Double-click, Enter or F2 to type in place.">120 BPM</output>
    </div>
    <div class="seq-mode"><label for="sequence-mode">Playback</label><select id="sequence-mode" disabled><option value="forward">Forward</option><option value="random-order">Random order</option></select></div>
    <div class="sequence-number-control">
-    <label id="sequence-master-pitch-label" for="sequence-master-pitch">Pitch Offset</label><output id="sequence-master-pitch" aria-labelledby="sequence-master-pitch-label" title="Drag or scroll to adjust. Double-click, Enter or F2 to type a value.">0 st</output>
+    <label id="sequence-master-pitch-label" for="sequence-master-pitch">Pitch Offset</label><output id="sequence-master-pitch" aria-labelledby="sequence-master-pitch-label" title="Drag, scroll or use arrow keys to adjust. Double-click, Enter or F2 to type in place.">0 st</output>
    </div>
   </div>
   <div class="console-footer sequence-status" id="sequence-status" aria-live="off">Stopped</div>
  </section>
 
  <section class="panel palette output-panel" id="output-palette" hidden>
-  <header class="palette-screen-header" id="output-screen-header"><div class="console-heading"><h1 class="console-brand" data-app-brand><img src="v132/logo.svg" alt="Pin Synth" width="832" height="251"></h1><h2>Output</h2></div><div class="console-actions"><button id="output-stop-audio" type="button" class="save-button icon-button" data-icon="stop" aria-label="Stop audio after reverb" title="Stop audio after reverb" disabled></button><button type="button" class="reverb-unlock" id="reverb-unlock" aria-pressed="false" aria-label="Unlock reverb" disabled>Unlock</button></div></header>
+  <header class="palette-screen-header" id="output-screen-header"><div class="console-heading"><h1 class="console-brand" data-app-brand><img src="v133/logo.svg" alt="Pin Synth" width="832" height="251"></h1><h2>Output</h2></div><div class="console-actions"><button id="output-stop-audio" type="button" class="save-button icon-button" data-icon="stop" aria-label="Stop audio after reverb" title="Stop audio after reverb" disabled></button><button type="button" class="reverb-unlock" id="reverb-unlock" aria-pressed="false" aria-label="Unlock reverb" disabled>Unlock</button></div></header>
   <div class="output-scroll" id="output-scroll"><div class="output-controls">
    <div class="control"><label for="output-volume">Output volume <output id="output-value"></output></label><input type="range" id="output-volume" disabled></div>
    <div class="control"><label for="wet">Reverb wet <output id="wet-value"></output></label><input type="range" id="wet" disabled></div>
@@ -187,7 +187,7 @@
 
  <header class="popup-header"><h2 id="import-conflict-title">Import</h2><button class="popup-close" value="cancel" formnovalidate aria-label="Cancel import">×</button></header><p id="import-conflict-description"></p>
  <div class="import-choices"><button class="save-button" value="overwrite" type="submit">Overwrite</button><button class="save-button" id="import-create-new" value="new" type="submit">Create New</button><button class="save-button" value="cancel" type="submit" autofocus>Cancel</button></div>
- </form></dialog><script type="module" src="v132/app.mjs"></script>
+ </form></dialog><script type="module" src="v133/app.mjs"></script>
 <script src="./pwa.js" defer></script>
 </body>
 </html>

@@ -173,3 +173,11 @@ dialog.popup-panel.modeless{position:fixed;inset:8px 8px auto auto;margin:0;z-in
 
 .console-context{font-size:.8rem;font-weight:750;color:var(--accent);white-space:nowrap}
 .console-actions .console-button[hidden],.console-context[hidden]{display:none!important}
+
+/* Shared inline numeric entry. Keep the readout's footprint while typing. */
+.spinner-entry-slot{position:relative;display:inline-grid;min-width:0;max-width:100%;align-items:stretch;justify-items:stretch}
+.spinner-entry-slot:has(>.distribution-spin){width:100%}
+.spinner-entry-slot>.spinner-entry-display{visibility:hidden;pointer-events:none}
+.spinner-entry-input{box-sizing:border-box;width:100%;min-width:0;height:100%;padding:2px 3px;border:1px solid var(--accent);border-radius:var(--control-radius);background:var(--well);color:var(--text);font:inherit;font-variant-numeric:tabular-nums;text-align:center;outline:none;user-select:text;touch-action:auto}
+.spinner-entry-slot>.spinner-entry-input{position:absolute;inset:0}
+.spinner-svg-entry .spinner-entry-input{font:700 13px ui-monospace,monospace}

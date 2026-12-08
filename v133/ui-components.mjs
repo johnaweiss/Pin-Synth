@@ -24,13 +24,35 @@ export function jogSpinnerRate(distance){
 export function lockedDragAxis(prior,dx,dy){
  return prior??(Math.max(Math.abs(dx),Math.abs(dy))<3?null:Math.abs(dx)>=Math.abs(dy)?'x':'y');
 }
+// Keep the live readout in the DOM: renderer updates may continue while
+// the user types. For SVG handles, place the same native editor at the node.
+function mountSpinnerEntry(handle,initial){
+ const doc=handle.ownerDocument,input=doc.createElement('input');
+ input.type='text';input.inputMode='decimal';input.autocomplete='off';input.spellcheck=false;
+ input.className='spinner-entry-input';input.value=String(initial);
+ input.setAttribute('aria-label',handle.getAttribute('aria-label')??'Enter numeric value');
+ if(handle.ownerSVGElement){
+  const svg=handle.ownerSVGElement,box=handle.getBBox(),view=svg.viewBox.baseVal;
+  const slot=doc.createElementNS('http://www.w3.org/2000/svg','foreignObject');
+  const w=Math.min(85,view.width),h=Math.min(28,view.height);
+  slot.setAttribute('class','spinner-svg-entry');
+  slot.setAttribute('x',String(Math.max(view.x,Math.min(view.x+view.width-w,box.x+box.width/2-w/2))));
+  slot.setAttribute('y',String(Math.max(view.y,Math.min(view.y+view.height-h,box.y+box.height/2-h/2))));
+  slot.setAttribute('width',String(w));slot.setAttribute('height',String(h));
+  slot.append(input);svg.append(slot);
+  return {input,remove:()=>slot.remove()};
+ }
+ const slot=doc.createElement('span');slot.className='spinner-entry-slot';
+ handle.before(slot);slot.append(handle,input);handle.classList.add('spinner-entry-display');
+ return {input,remove(){handle.classList.remove('spinner-entry-display');slot.before(handle);slot.remove();}};
+}
 let activeSpinner=null;
 /** @param {HTMLElement|SVGElement} element @param {SpinnerOptions} options */
 export function bindNumberSpinner(element,options){
  // SVG and HTML support the same pointer and keyboard events.
  const handle=/** @type {HTMLElement} */(/** @type {unknown} */(element));
  const {min,max,step,getValue,setValue,pixelsPerTick=12,friction=240,axis="xy",desktopJog=true,vertical,horizontalEnabled=()=>true,fling=true,coalesce=false,onStart=()=>{},onEnd=()=>{},onTap,isEnabled=()=>true}=options;
- let drag=null,frame=null,position=0,velocity=0,lastTime=0,active=false,pending=null,moveFrame=null;
+ let drag=null,frame=null,position=0,velocity=0,lastTime=0,active=false,pending=null,moveFrame=null,entry=null;
  const start=()=>{if(!active){if(activeSpinner&&activeSpinner!==stop)activeSpinner();activeSpinner=stop;active=true;onStart();}};
  const coord=e=>(e.clientX-(axis==="x"?0:e.clientY))/(drag?.pixels??1);
  const maxTick=Math.floor((max-min)/step+1e-9);
@@ -48,18 +70,47 @@ export function bindNumberSpinner(element,options){
  function flush(){if(moveFrame!==null&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(moveFrame);moveFrame=null;const fn=pending;pending=null;fn?.();}
  function queue(fn){if(!coalesce||typeof requestAnimationFrame!=='function'){fn();return;}pending=fn;if(moveFrame===null)moveFrame=requestAnimationFrame(flush);}
  function setVertical(value){const v=snapSpinner(value,vertical.min,typeof vertical.max==='function'?vertical.max():vertical.max,vertical.step);if(v!==vertical.getValue())vertical.setValue(v);}
- function stop(){flush();drag=null;if(activeSpinner===stop)activeSpinner=null;if(frame!==null&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(frame);frame=null;velocity=0;if(active){active=false;onEnd();}}
+ function stop(){if(entry){finishEntry(true,false);return;}flush();drag=null;if(activeSpinner===stop)activeSpinner=null;if(frame!==null&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(frame);frame=null;velocity=0;if(active){active=false;onEnd();}}
  function jog(now){
   frame=null;if(!drag?.jog&&!drag?.verticalJog)return;
   const elapsed=Math.max(0,Math.min(100,now-lastTime));lastTime=now;
   if(drag.verticalJog){drag.verticalPosition+=jogSpinnerRate(drag.startY-drag.currentY)*elapsed*vertical.step;setVertical(drag.verticalPosition);const accepted=vertical.getValue();if(Math.abs(accepted-drag.verticalPosition)>vertical.step)drag.verticalPosition=accepted;}else setTick(position+jogSpinnerRate(drag.offset)*elapsed);
   frame=requestAnimationFrame(jog);
  }
+ function finishEntry(commit,refocus){
+  if(!entry)return;
+  const current=entry,value=current.input.value.trim();entry=null;
+  if(activeSpinner===stop)activeSpinner=null;
+  current.remove();
+  if(commit&&value!==''&&Number.isFinite(Number(value))&&isEnabled()&&horizontalEnabled()){
+   const next=snapSpinner(Number(value),min,max,step);
+   if(next!==getValue()){start();setTick((next-min)/step);stop();}
+  }
+  if(refocus)handle.focus?.({preventScroll:true});
+ }
  function typeValue(initial){
-  if(!isEnabled()||!horizontalEnabled()||typeof globalThis.prompt!=='function')return;
-  stop();const answer=globalThis.prompt('Enter a value ('+min+'–'+max+')',String(initial??getValue()));
-  if(answer===null||!answer.trim()||!Number.isFinite(Number(answer)))return;
-  start();setTick((Number(answer)-min)/step);stop();
+  if(!isEnabled()||!horizontalEnabled()||entry)return;
+  stop();
+  if(activeSpinner&&activeSpinner!==stop)activeSpinner();
+  const value=initial??getValue();
+  entry=mountSpinnerEntry(handle,value);activeSpinner=stop;
+  const input=entry.input;
+  // Signed fields need a minus key even on mobile keyboards.
+  if(min<0)input.inputMode='text';
+  const labelledby=handle.getAttribute('aria-labelledby');
+  if(labelledby)input.setAttribute('aria-labelledby',labelledby);
+  input.title='Enter a value from '+min+' to '+max+'. Enter accepts; Escape cancels.';
+  input.setAttribute('aria-description',input.title);
+  input.addEventListener('blur',()=>finishEntry(true,false));
+  input.addEventListener('keydown',e=>{
+   if(e.key==='Enter'||e.key==='Escape'){e.preventDefault();e.stopPropagation();finishEntry(e.key==='Enter',true);return;}
+   if(e.key==='ArrowUp'||e.key==='ArrowDown'){
+    e.preventDefault();e.stopPropagation();const parsed=input.value.trim()!==''?Number(input.value):NaN;
+    const base=Number.isFinite(parsed)?snapSpinner(parsed,min,max,step):getValue();
+    input.value=String(snapSpinner(base+(e.key==='ArrowUp'?step:-step),min,max,step));
+   }
+  });
+  input.focus({preventScroll:true});if(initial===undefined)input.select();else input.setSelectionRange(input.value.length,input.value.length);
  }
  function coast(now){
   frame=null;
@@ -69,7 +120,7 @@ export function bindNumberSpinner(element,options){
  }
  handle.addEventListener('pointerdown',e=>{
   if(e.button!==0||!isEnabled())return;
-  stop();const pixels=typeof pixelsPerTick==="function"?pixelsPerTick():pixelsPerTick;
+  handle.focus?.({preventScroll:true});stop();const pixels=typeof pixelsPerTick==="function"?pixelsPerTick():pixelsPerTick;
   const point=(e.clientX-(axis==="x"?0:e.clientY))/pixels;start();
   drag={id:e.pointerId,start:point,last:point,origin:tickValue(),time:e.timeStamp,velocity:0,pixels,moved:false,jog:desktopJog&&e.pointerType==='mouse',mouse:e.pointerType==='mouse',centerY:e.clientY,offset:0,startX:e.clientX,startY:e.clientY,axis:null,verticalOrigin:vertical?.getValue(),verticalPixels:typeof vertical?.pixelsPerTick==='function'?vertical.pixelsPerTick():vertical?.pixelsPerTick};
   position=drag.origin;if(drag.jog&&typeof requestAnimationFrame==='function'){lastTime=performance.now();frame=requestAnimationFrame(jog);}
@@ -103,12 +154,13 @@ export function bindNumberSpinner(element,options){
  handle.addEventListener('dblclick',e=>{e.preventDefault();typeValue();});
  handle.addEventListener('keydown',e=>{
   if(!isEnabled())return;
-  if(e.key==='F2'||(!onTap&&e.key==='Enter')||/^\d$/.test(e.key)){e.preventDefault();typeValue(/^\d$/.test(e.key)?e.key:undefined);return;}
+  const typed=!e.ctrlKey&&!e.altKey&&!e.metaKey&&(/^[0-9.]$/.test(e.key)||e.key==='-'&&min<0||e.key==='+'&&max>0);
+  if(e.key==='F2'||(!onTap&&e.key==='Enter')||typed){e.preventDefault();typeValue(typed?e.key:undefined);return;}
   if(onTap&&['Enter',' '].includes(e.key)){e.preventDefault();stop();start();onTap();stop();return;}
-  if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
-  if(vertical&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();stop();start();setVertical(vertical.getValue()+(e.key==='ArrowUp'?1:-1)*vertical.step);stop();return;}
+  if(e.altKey||e.ctrlKey||e.metaKey||!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+  if(vertical&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();e.stopPropagation?.();stop();start();setVertical(vertical.getValue()+(e.key==='ArrowUp'?1:-1)*vertical.step);stop();return;}
   if(!horizontalEnabled())return;
-  e.preventDefault();stop();start();setTick(e.key==='Home'?0:e.key==='End'?maxTick:tickValue()+(['ArrowUp','ArrowRight'].includes(e.key)?1:-1));stop();
+  e.preventDefault();e.stopPropagation?.();stop();start();setTick(e.key==='Home'?0:e.key==='End'?maxTick:tickValue()+(['ArrowUp','ArrowRight'].includes(e.key)?1:-1));stop();
  });
  handle.setAttribute('role','spinbutton');handle.setAttribute("tabindex","0");
  handle.setAttribute('aria-valuemin',String(min));handle.setAttribute('aria-valuemax',String(max));
