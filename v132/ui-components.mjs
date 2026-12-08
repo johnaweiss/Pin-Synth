@@ -142,6 +142,16 @@ export function mountConsoleToolbar(root){
   new ResizeObserver(update).observe(header);
  }
 }
+/** Reusable toolbar dropdown. A separate primary button remains a normal action. */
+export function bindConsoleDropdown(toggle,menu,{doc=globalThis.document}={}){
+ const setOpen=open=>{menu.hidden=!open;toggle.setAttribute('aria-expanded',String(open));};
+ const close=()=>setOpen(false);
+ setOpen(false);
+ toggle.addEventListener('click',()=>setOpen(menu.hidden));
+ doc?.addEventListener('pointerdown',e=>{if(!menu.hidden&&!menu.contains(e.target)&&!toggle.contains(e.target))close();});
+ doc?.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menu.hidden){close();toggle.focus?.();e.preventDefault();}});
+ return {close};
+}
 /** Icon geometry and visual presentation are entirely in shared CSS. */
 export function setTransportIcon(button,icon,label){
  button.classList.add('icon-button');

@@ -1,24 +1,24 @@
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
-import {bindNumberSpinner} from '../v131/ui-components.mjs';
-import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v131/model.mjs';
-import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v131/frequency-envelope.mjs';
-import {clampEnvelopeTimes,envelopeDuration} from '../v131/envelope-time.mjs';
-import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,fitFrequencyViewport} from '../v131/envelope-graph.mjs';
-import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v131/modulation-demos.mjs';
-import {createTopology,topologyStamp} from '../v131/topology-v103.mjs';
-import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v131/envelope-profiles.mjs';
-import {DiagnosticSession} from '../v131/diagnostic-archive.mjs';
+import {bindNumberSpinner} from '../v132/ui-components.mjs';
+import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v132/model.mjs';
+import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v132/frequency-envelope.mjs';
+import {clampEnvelopeTimes,envelopeDuration} from '../v132/envelope-time.mjs';
+import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,fitFrequencyViewport} from '../v132/envelope-graph.mjs';
+import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v132/modulation-demos.mjs';
+import {createTopology,topologyStamp} from '../v132/topology-v103.mjs';
+import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v132/envelope-profiles.mjs';
+import {DiagnosticSession} from '../v132/diagnostic-archive.mjs';
 import {inflateRawSync} from 'node:zlib';
 
-const config=parseIni(readFileSync(new URL('../v131/config-v131.ini',import.meta.url),'utf8'));
+const config=parseIni(readFileSync(new URL('../v132/config-v132.ini',import.meta.url),'utf8'));
 const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:0,level:1,release:1,endLevel:0,enabled:true};
 let checks=0;
 function check(condition,label){assert.ok(condition,label);checks++;console.log('PASS',label);}
 
 // Import the actual editor's functions without booting its browser UI. This adapter
 // is test-only; production has no test hooks or extra call path.
-const appURL=new URL('../v131/app.mjs',import.meta.url);
+const appURL=new URL('../v132/app.mjs',import.meta.url);
 const appText=readFileSync(appURL,'utf8');
 const appAdapter=appText.replace(/from\s+(['"])(\.\/[^'"]+)\1/g,(_m,q,p)=>'from '+q+new URL(p,appURL).href+q).replace(/\bboot\(\);\s*$/,`
 export function testSequenceSpinners(c,tempoEl,pitchEl){
@@ -31,6 +31,39 @@ export function testSequenceSpinners(c,tempoEl,pitchEl){
  renderNoteStatus=()=>{};
  setupSequenceNumberControls();
  return {edits,updates,completed,refresh:()=>{sequence.tempo=98.25;sequence.masterPitch=-7;renderSequenceNumberControls();},snapshot:()=>clone(sequence),cleanup:()=>{stopSequenceNumberControls();sequenceNumberControls.clear();sequence=null;[globalThis.document,beginSequenceChange,finishSequenceChange,updateSequence,renderNoteStatus]=old;}};
+}
+export function testSequenceSave(){
+ const picker={value:''},old=[globalThis.document,sequenceSnapshot,finishSliderEdit,persistSavedSequences,renderSequenceHistory,renderSavedSequences,savedSequences,sequenceHistory,sequenceGesture,presets,undoSerial];
+ globalThis.document={getElementById:id=>picker};
+ let tempo=120;sequenceSnapshot=()=>({performanceData:{tempo,mode:'forward'},steps:[{patch:'current',pitch:0}]});
+ finishSliderEdit=persistSavedSequences=renderSequenceHistory=renderSavedSequences=()=>{};
+ savedSequences=[];sequenceHistory=[];presets=[];sequenceGesture=null;
+ try{
+  const first=saveSequence(),initial=clone(savedSequences),firstUndo=sequenceHistory.length;
+  tempo=125;const overwritten=saveSequence(),afterOverwrite=clone(savedSequences),overwriteUndo=clone(sequenceHistory.at(-1));
+  const noChange=saveSequence(),unchangedUndo=sequenceHistory.length;
+  const newName=saveSequence(true),afterSaveAs=clone(savedSequences),asUndo=clone(sequenceHistory.at(-1));
+  return {first,initial,firstUndo,overwritten,afterOverwrite,overwriteUndo,noChange,unchangedUndo,newName,afterSaveAs,asUndo,selected:picker.value};
+ }finally{[globalThis.document,sequenceSnapshot,finishSliderEdit,persistSavedSequences,renderSequenceHistory,renderSavedSequences,savedSequences,sequenceHistory,sequenceGesture,presets,undoSerial]=old;}
+}
+export function testPalettePersistence(){
+ const elements=new Map();
+ const el=id=>{if(!elements.has(id))elements.set(id,{hidden:false,query:'search',scrollTop:123,attrs:{},setAttribute(k,v){this.attrs[k]=v;}});return elements.get(id);};
+ const old=[globalThis.document,activePalette,seqMore,seqExplicitEdit,stepPaneIndex,seqSelected,stopEnvelopeGestures,finishSequenceChange,setAddMenu,clearPinDrag,cancelPointerDrag,stopDragScroll,clearStepPreview,syncMatrixControls,renderEnvelopeUI,renderAudioDiagnostics,renderSequenceView,syncSequenceRowSize,scheduleSequenceFollow,renderStepPane,renderSavedPatchList,closeSavedPatchList,closeSequenceMenu,closeStepPane];
+ globalThis.document={getElementById:el};
+ activePalette='matrix-palette';seqMore=true;seqExplicitEdit=false;stepPaneIndex=2;seqSelected=2;
+ [stopEnvelopeGestures,finishSequenceChange,setAddMenu,clearPinDrag,cancelPointerDrag,stopDragScroll,clearStepPreview,syncMatrixControls,renderEnvelopeUI,renderAudioDiagnostics,renderSequenceView,syncSequenceRowSize,scheduleSequenceFollow,renderStepPane,renderSavedPatchList]=Array(15).fill(()=>{});
+ const closeCalls=[];
+ closeSavedPatchList=()=>{closeCalls.push('patch');el('saved-patch-pane').hidden=true;};
+ closeSequenceMenu=()=>{closeCalls.push('sequence');el('sequence-more').hidden=true;seqMore=false;};
+ closeStepPane=()=>{closeCalls.push('step');el('step-pane').hidden=true;stepPaneIndex=-1;};
+ try{
+  switchPalette('sequencer-panel');switchPalette('output-palette');switchPalette('matrix-palette');
+  const preserved=['saved-patch-pane','sequence-more','step-pane'].every(id=>!el(id).hidden&&el(id).query==='search'&&el(id).scrollTop===123);
+  const menu=el('global-matrix').attrs['aria-current']==='page'&&el('global-output').attrs['aria-current']==='false';
+  el('saved-patch-pane').hidden=true;toggleSavedPatchList();
+  return {preserved,menu,seqMore,stepPaneIndex,closeCalls};
+ }finally{[globalThis.document,activePalette,seqMore,seqExplicitEdit,stepPaneIndex,seqSelected,stopEnvelopeGestures,finishSequenceChange,setAddMenu,clearPinDrag,cancelPointerDrag,stopDragScroll,clearStepPreview,syncMatrixControls,renderEnvelopeUI,renderAudioDiagnostics,renderSequenceView,syncSequenceRowSize,scheduleSequenceFollow,renderStepPane,renderSavedPatchList,closeSavedPatchList,closeSequenceMenu,closeStepPane]=old;}
 }
 export function setTestState(c,kind,all,capped){
  config=c;matrixAllMode=all;selectedMaster=!all&&kind==='amp';selectedSource=!all&&kind==='freq'?0:null;selectedPin=null;newRandomMode=false;
@@ -123,6 +156,17 @@ export function testActual(kind,field){return envelopeTargets(kind).map(k=>getEn
 `);
 const app=await import('data:text/javascript;base64,'+Buffer.from(appAdapter).toString('base64'));
 
+{
+ const result=app.testPalettePersistence();
+ check(result.preserved&&result.menu&&result.seqMore&&result.stepPaneIndex===2&&result.closeCalls.length===0,'screen switches and opening another screen picker preserve hidden dialog state');
+}
+{
+ const result=app.testSequenceSave();
+ check(result.first===result.initial[0].name&&result.firstUndo===1&&result.initial.length===1,'unnamed sequence Save creates and selects a name');
+ check(result.overwritten===result.first&&result.afterOverwrite.length===1&&result.afterOverwrite[0].sequence.performanceData.tempo===125&&result.afterOverwrite[0].createdAt===result.initial[0].createdAt,'named sequence Save overwrites exact active name instead of creating another');
+ check(result.noChange===result.first&&result.unchangedUndo===2&&result.overwriteUndo.saved[0].sequence.performanceData.tempo===120,'identical Save adds no Undo; overwritten snapshot retained in Undo');
+ check(result.newName!==result.first&&result.afterSaveAs.length===2&&result.selected===result.newName&&result.asUndo.selectedSequence===result.first&&JSON.stringify(result.afterSaveAs[0].sequence)===JSON.stringify(result.afterSaveAs[1].sequence),'Save As creates independent named entry even for identical sequence, preserves original and selection in Undo');
+}
 // Deterministic pointer events and animation clock; the browser integration is
 // exercised separately using real mouse drags.
 let clock=0,seq=0,raf=new Map();
@@ -275,7 +319,7 @@ globalThis.sampleRate=48000;globalThis.currentFrame=0;
 const processors={};
 globalThis.AudioWorkletProcessor=class{constructor(){this.messages=[];this.port={postMessage:m=>this.messages.push(m),onmessage:null};}};
 globalThis.registerProcessor=(name,cls)=>processors[name]=cls;
-await import('../v131/engine-v131.mjs');
+await import('../v132/engine-v132.mjs');
 const Engine=processors['patch-matrix'],Probe=processors['patch-output-probe'];
 const held={...env,startLevel:1,sustain:0,release:null};
 const freq={...env,startLevel:1,level:1,endLevel:1};
@@ -325,7 +369,7 @@ check(energy[0]>0&&releasing[0]>0&&render(hold,30,19200).every(x=>x===0)&&hold.m
 
 function unzipLocal(zip){const data=Buffer.from(zip),out=new Map();let offset=0;while(data.readUInt32LE(offset)===0x04034b50){const m=data.readUInt16LE(offset+8),len=data.readUInt32LE(offset+18),nameLen=data.readUInt16LE(offset+26),extra=data.readUInt16LE(offset+28),name=data.subarray(offset+30,offset+30+nameLen).toString(),start=offset+30+nameLen+extra,bytes=data.subarray(start,start+len);out.set(name,(m===8?inflateRawSync(bytes):bytes).toString());offset=start+len;}return out;}
 for(const mode of ['light','heavy']){
- const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:131});
+ const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:132});
  render(e,110,0,probe);session.markStop(110*128/sampleRate);e.port.onmessage({data:{type:'source',on:false,id:1}});
  probe.port.onmessage({data:{type:'diagnostic-postroll',seconds:1}});
  render(e,380,110*128,probe);e.port.onmessage({data:{type:'diagnostic-flush',flushId:'test'}});
@@ -354,6 +398,6 @@ check(app.testRandomEnabled(config),'actual editor random generation preserves m
 const root=new URL('../',import.meta.url);
 const sw=readFileSync(new URL('sw.js',root),'utf8');
 check([...sw.matchAll(/"\.\/([^"]*)"/g)].every(m=>!m[1]||existsSync(new URL(m[1],root))),'all service-worker asset paths resolve');
-const dir=new URL('v131/',root);
+const dir=new URL('v132/',root);
 check(readdirSync(dir).filter(x=>x.endsWith('.mjs')).every(f=>[...readFileSync(new URL(f,dir),'utf8').matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)].every(m=>existsSync(new URL(m[1],dir)))),'all static imports resolve');
 console.log(checks+' regression checks passed');
