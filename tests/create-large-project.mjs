@@ -2,8 +2,8 @@
 // Usage: node tests/create-large-project.mjs /path/to/Large-test.project.msgpack
 import {writeFile} from 'node:fs/promises';
 import {fixture} from './project-fixture.mjs';
-import {encodeArchive,decodeArchive} from '../v147/archive-codec.mjs';
-import {projectExport,decodeProjects} from '../v147/projects.mjs';
+import {encodeArchive,decodeArchive} from '../v148/archive-codec.mjs';
+import {projectExport,decodeProjects} from '../v148/projects.mjs';
 const filename=process.argv[2]??'Large-test.project.msgpack';
 const project=fixture('Large Project',2000,60,1000,12000);
 const binary=encodeArchive(projectExport([project]));
