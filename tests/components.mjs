@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
-import {createUpdateChecker,claimStartupUpdate} from '../v150/update-checker.mjs';
+import {createUpdateChecker,claimStartupUpdate} from '../v151/update-checker.mjs';
 import {readFileSync} from 'node:fs';
-import {mountEnvelopeEditors,octaveSemitoneText,bindConsoleDropdown,mountSaveControl,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../v150/ui-components.mjs';
-import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v150/popup-panel.mjs';
-import {ScopeComparison} from '../v150/scope-comparison.mjs';
-import {VanillaScope,vanillaWindow,vanillaRange,drawVanillaScope} from '../v150/vanilla-scope.mjs';
-import Oscilloscope,{MathiasScope,mathiasWindow,mathiasRange} from '../v150/vendor/oscilloscope.mjs';
-import {CurrentScope,scopeWindow,scopeWindows,scopeAmplitudeRange,autoScopeMilliseconds,drawOriginalTrace,resizeScopeCanvas,scopePixelRatio} from '../v150/output-scope.mjs';
-import {bindPowerList} from '../v150/plist.mjs';
-import {createTopology,matrixSourceOrder} from '../v150/topology-v103.mjs';
-import {PinScope} from '../v150/pin-scope.mjs';
+import {mountEnvelopeEditors,octaveSemitoneText,bindConsoleDropdown,mountSaveControl,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../v151/ui-components.mjs';
+import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v151/popup-panel.mjs';
+import {ScopeComparison} from '../v151/scope-comparison.mjs';
+import {VanillaScope,vanillaWindow,vanillaRange,drawVanillaScope} from '../v151/vanilla-scope.mjs';
+import Oscilloscope,{MathiasScope,mathiasWindow,mathiasRange} from '../v151/vendor/oscilloscope.mjs';
+import {CurrentScope,scopeWindow,scopeWindows,scopeAmplitudeRange,autoScopeMilliseconds,drawOriginalTrace,resizeScopeCanvas,scopePixelRatio} from '../v151/output-scope.mjs';
+import {bindPowerList} from '../v151/plist.mjs';
+import {createTopology,matrixSourceOrder} from '../v151/topology-v103.mjs';
+import {PinScope} from '../v151/pin-scope.mjs';
 let checks=0;
 function check(value,label){assert.ok(value,label);checks++;console.log('PASS',label);}
 class El{
@@ -166,8 +166,8 @@ check(popupOffset({left:20,right:340,top:20,bottom:170},{left:4,right:596,top:4,
 const a={sampleRate:48000,createAnalyser(){return new AnalyserNode(this);},createChannelSplitter(){return new AudioNode(this);}};
 const source=new AudioNode(a),destination=new AudioNode(a);source.connect(destination);
 const canvas=new El(),modeSelect=Object.assign(new El(),{value:'original'}),freeze=new El(),windowSelect=Object.assign(new El(),{value:'auto'});
-const active=[],refreshSelect=Object.assign(new El(),{value:'20'}),resolutionSelect=Object.assign(new El(),{value:'native'});
-const comparison=new ScopeComparison({modeSelect,refreshSelect,resolutionSelect,canvas,freeze,windowSelect,rangeSelect:Object.assign(new El(),{value:'auto'}),edgeSelect:Object.assign(new El(),{value:'rising'}),independent:new El(),rangeLabel:new El(),status:new El(),onAutoActive:enabled=>active.push(enabled)});
+const active=[],refreshSelect=Object.assign(new El(),{value:'20'}),resolutionSelect=Object.assign(new El(),{value:'native'}),lineWidthSelect=Object.assign(new El(),{value:'1'});
+const comparison=new ScopeComparison({modeSelect,refreshSelect,resolutionSelect,lineWidthSelect,canvas,freeze,windowSelect,rangeSelect:Object.assign(new El(),{value:'auto'}),edgeSelect:Object.assign(new El(),{value:'rising'}),independent:new El(),rangeLabel:new El(),status:new El(),onAutoActive:enabled=>active.push(enabled)});
 comparison.observer.callback([{isIntersecting:true}]);
 comparison.setGraph(a,source,1);
 check(source.connections.size===2&&source.lastConnectedOutput===1&&raf.size===1&&comparison.analysers.length===2,'scope attaches only one stereo pre-effects branch');
@@ -256,6 +256,11 @@ for(const [mode,Constructor] of [['original',CurrentScope],['vanilla',VanillaSco
  comparison.rangeSelect.value='auto';comparison.rangeSelect.emit('change');draw();
  check(comparison.lastResult.ranges.every(x=>Math.abs(x-.7)<1e-6),mode+' automatic amplitude range fits the real peak');
  check(canvas.width===960&&canvas.height===300&&canvas.clientWidth===320&&canvas.clientHeight===150&&comparison.status.textContent.includes('960×300 px')&&comparison.analysers.every((a,i)=>a===analysers[i]),mode+' fixed 960×300 and unchanged observation graph');
+ for(const multiplier of [.5,.75,1,1.25,1.5,2,2.5]){
+  lineWidthSelect.value=String(multiplier);lineWidthSelect.emit('change');draw();
+  check(canvas.ctx.lineWidth===1.5*multiplier&&comparison.analysers.every((a,i)=>a===analysers[i]),mode+' '+multiplier+'× trace width changes the actual Canvas stroke without reconnecting observation');
+ }
+ lineWidthSelect.value='1';lineWidthSelect.emit('change');
  for(let fps=3;fps<=24;fps++){
   refreshSelect.value=String(fps);refreshSelect.emit('change');comparison.resetFrameMeter();
   let rendered=0;for(let i=0;i<120;i++){const before=comparison.last;frame(time+i*1000/60);if(comparison.last!==before)rendered++;}
@@ -297,14 +302,14 @@ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const rateMarkup=html.match(/<select id="scope-refresh-rate"[^>]*>(.*?)<\/select>/s)?.[1]??'';check([...rateMarkup.matchAll(/<option value="(\d+)"/g)].map(x=>Number(x[1])).join(',')===Array.from({length:22},(_,i)=>i+3).join(',')&&rateMarkup.includes('value="20" selected'),'scope refresh selector includes all integers 3–24 FPS with default 20');
 check((html.match(/class="popup-panel /g)||[]).length===11&&!html.includes('class="popup-grip"'),'all eleven popups use shared generated chrome');
 check(html.indexOf('id="matrix-tuners"')<html.indexOf('id="matrix-envelope-drawer"')&&html.indexOf('id="pin-pan-control"')<html.indexOf('id="pin-editor"')&&html.indexOf('id="pin-editor"')<html.indexOf('id="frequency-editor"'),'shared matrix tuner section above envelopes in pan/amplitude/frequency order');
-check((html.match(/src="v150\/logo.svg"/g)||[]).length===4&&html.indexOf('id="output-stop-audio"')>html.indexOf('id="output-screen-header"'),'shared logo on all four screens and stop-audio in Output');
+check((html.match(/src="v151\/logo.svg"/g)||[]).length===4&&html.indexOf('id="output-stop-audio"')>html.indexOf('id="output-screen-header"'),'shared logo on all four screens and stop-audio in Output');
 check(html.includes('class="scope-trigger-controls"><label>Trigger')&&html.includes('checked> Independent</label></div><label>Window'),'trigger and Independent checkbox share layout group');
 check((html.match(/<header class="palette-screen-header"/g)||[]).length===4&&html.includes('<h2>Output</h2>'),'uniform headers and Output title');
 check(/id="sequence-stop"[^>]*><\/button><button id="sequence-play-mode"[^>]*><\/button><button[^>]*id="sequence-play"/.test(html),'loop/once immediately precedes play/pause, with stop to its left');
 check(html.includes('id="matrix-step-indicator"')&&html.includes('id="matrix-return-step"')&&(html.match(/>Random Pitches<\/button>/g)||[]).length===2,'explicit step-edit indicator, return button and both Random Pitches labels');
 check(html.includes('id="scope-independent"')&&html.includes('<h2>Frequency Offset</h2>'),'independent trigger control and new frequency heading');
-const sharedCSS=readFileSync(new URL('../v150/components.css',import.meta.url),'utf8');
-const screenCSS=readFileSync(new URL('../v150/screens.css',import.meta.url),'utf8');
+const sharedCSS=readFileSync(new URL('../v151/components.css',import.meta.url),'utf8');
+const screenCSS=readFileSync(new URL('../v151/screens.css',import.meta.url),'utf8');
 check(/\.popup-resizable \.step-listbox\s*\{[^}]*flex:1 1 calc\(var\(--list-visible-lines,8\)\*var\(--list-row-height\)\);[^}]*max-height:none/s.test(sharedCSS),'resizable shared list grows beyond preferred line count and can shrink');
 check(html.includes('data-popup-close-id="global-menu-close"')&&html.includes('data-popup-close-label="Close main menu"')&&!html.includes('<h2>Menu</h2>')&&!html.includes('class="popup-close"'),'main menu has shared close button');
 check((html.match(/<canvas class="scope-canvas"/g)||[]).length===2&&/\.scope-canvas\{[^}]*border:1px solid #000/.test(sharedCSS),'both pin and all output scope renderers share the one-pixel black frame');

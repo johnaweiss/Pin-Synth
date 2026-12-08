@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {CurrentScope,scopeWindow,scopeAmplitudeRange} from '../v150/output-scope.mjs';
-import {VanillaScope,vanillaWindow,vanillaRange} from '../v150/vanilla-scope.mjs';
-import {MathiasScope,mathiasWindow,mathiasRange} from '../v150/vendor/oscilloscope.mjs';
-import {ScopeComparison} from '../v150/scope-comparison.mjs';
+import {CurrentScope,scopeWindow,scopeAmplitudeRange} from '../v151/output-scope.mjs';
+import {VanillaScope,vanillaWindow,vanillaRange} from '../v151/vanilla-scope.mjs';
+import {MathiasScope,mathiasWindow,mathiasRange} from '../v151/vendor/oscilloscope.mjs';
+import {ScopeComparison} from '../v151/scope-comparison.mjs';
 const {createCanvas}=createRequire(import.meta.url)('@napi-rs/canvas');
 class Node{connect(){}disconnect(){}}
 let signals=[],channel=0;
@@ -31,6 +31,11 @@ for(const [C,find,range] of [[CurrentScope,scopeWindow,scopeAmplitudeRange],[Van
   assert.ok(pts.length<=960);
   const dx=959/(w.span??(w.count-1));
   for(const [x,y] of pts){const i=Math.round(x/dx+(w.offset??0));assert.ok(i>=0&&i<w.count);assert.ok(Math.abs(x-(i-(w.offset??0))*dx)<1e-7);assert.ok(Math.abs(y-(150-raw[w.from+i]*148/r))<1e-7);}
+  const reference=pts.slice();assert.equal(ctx.lineWidth,1.5);
+  for(const multiplier of [.5,.75,1,1.25,1.5,2,2.5]){
+   pts.length=0;scope.drawTrace(ctx,raw,w,r,multiplier);
+   assert.equal(ctx.lineWidth,1.5*multiplier);assert.deepEqual(pts,reference);checks++;
+  }
   checks++;
  }
  // Exact silence and a real DC signal must replace a previous sound,
@@ -48,6 +53,18 @@ for(const [C,find,range] of [[CurrentScope,scopeWindow,scopeAmplitudeRange],[Van
   assert.notDeepEqual(pixels(g),target);
   signals=[tone,dc];render(mode);assert.deepEqual(pixels(g),target, C.name+' '+mode+' must completely replace old pixels');
   checks++;
+ }
+ // Real native raster confirms each multiplier changes visible width only,
+ // with identical signal result and completed images across presentation methods.
+ signals=[tone,dc];const baseline=render('direct'),defaultPixels=pixels(g);
+ for(const multiplier of [.5,.75,1,1.25,1.5,2,2.5]){
+  const options={...settings,lineWidthMultiplier:multiplier};
+  assert.deepEqual(render('direct',options),baseline);
+  const ref=pixels(g);
+  if(multiplier===1)assert.deepEqual(ref,defaultPixels);else assert.notDeepEqual(ref,defaultPixels);
+  for(const method of ['buffer','clear','opaque']){
+   assert.deepEqual(render(method,options),baseline);assert.deepEqual(pixels(g),ref);checks++;
+  }
  }
  present.releaseBackBuffer();scope.dispose();assert.equal(scope.buffers.length,0);
  // An omitted narrow peak still informs auto range, not geometry.

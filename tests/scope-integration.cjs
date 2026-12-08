@@ -55,9 +55,26 @@ const server=createServer(async(req,res)=>{
   await page.locator('#scope-window').selectOption('500');
   await page.locator('#scope-edge').selectOption('rising');
   for(const mode of ['original','vanilla','library']){
-   console.log('Testing '+mode);await page.locator('#scope-implementation').selectOption(mode);
+   console.log('Testing '+mode);
+   await page.locator('#scope-implementation').scrollIntoViewIfNeeded();
+   // Monitor every visible refresh while replacing the analyser and footer.
+   const positions=await page.evaluate(async mode=>{
+    const select=document.querySelector('#scope-implementation'),canvas=document.querySelector('#scope-canvas'),footer=document.querySelector('#scope-diag-channels');
+    const coordinates=()=>[canvas.getBoundingClientRect().top,footer.getBoundingClientRect().top,footer.getBoundingClientRect().height];
+    const before=coordinates(),samples=[];
+    select.value=mode;select.dispatchEvent(new Event('change'));
+    const start=performance.now();
+    while(performance.now()-start<750){await new Promise(requestAnimationFrame);samples.push(coordinates());}
+    return {before,samples};
+   },mode);
+   for(const entry of positions.samples)assert.deepEqual(entry,positions.before,mode+' switching must not shift canvas or diagnostic footer');
    await page.waitForFunction(()=>{const c=document.querySelector('#scope-canvas');return c.width===960&&c.height===300&&document.querySelector('#scope-status').textContent.includes('960×300 px')});
    assert.equal(await page.locator('#scope-resolution').count(),0);
+   for(const width of ['0.5','1','2.5']){
+    await page.locator('#scope-line-width').selectOption(width);
+    await page.waitForFunction(width=>document.querySelector('#scope-canvas').getContext('2d').lineWidth===1.5*Number(width),width);
+   }
+   await page.locator('#scope-line-width').selectOption('1');
    const actual=await dims();assert.equal(actual.cw,native.cw);assert.equal(actual.ch,native.ch);
    await page.waitForFunction(()=>{const n=scopeTraceVertices.at(-1);return n>=2&&n<=960;});
    assert.ok((await page.evaluate(()=>scopeTraceVertices.at(-1)))<=960);console.log('  fixed 960x300 path count verified');

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {ScopeComparison} from '../v150/scope-comparison.mjs';
-import {autoScopeMilliseconds,CurrentScope} from '../v150/output-scope.mjs';
-import {VanillaScope} from '../v150/vanilla-scope.mjs';
-import {MathiasScope} from '../v150/vendor/oscilloscope.mjs';
+import {ScopeComparison} from '../v151/scope-comparison.mjs';
+import {autoScopeMilliseconds,CurrentScope} from '../v151/output-scope.mjs';
+import {VanillaScope} from '../v151/vanilla-scope.mjs';
+import {MathiasScope} from '../v151/vendor/oscilloscope.mjs';
 const {createCanvas}=createRequire(import.meta.url)('@napi-rs/canvas');
 class Node{connect(){}disconnect(){}}
 let channel=0;
@@ -27,8 +27,18 @@ for(const Mode of [CurrentScope,VanillaScope,MathiasScope]){
  c.blackVisible=false;assert.deepEqual(c.renderFrame(settings),r);assert.deepEqual(image(g),reference);
  c.blackDuration.value='100';c.paintBlack(20);assert.deepEqual(c.renderFrame(settings),r);assert.deepEqual(c.renderFrame(settings),r);black(g);assert.deepEqual(image(c.backContext),reference);
  c.blackDuration.value='0';c.blackVisible=false;c.releaseBackBuffer();assert.deepEqual(c.renderFrame(settings),r);assert.deepEqual(image(g),reference);
+ for(const multiplier of [.5,.75,1,1.25,1.5,2,2.5]){
+  const options={...settings,lineWidthMultiplier:multiplier};
+  c.presentation='direct';const expected=c.renderFrame(options),trace=image(g);
+  assert.equal(g.lineWidth,1.5*multiplier);
+  c.presentation='black';c.paintBlack(30);black(g);
+  c.blackVisible=false;assert.deepEqual(c.renderFrame(options),expected);assert.deepEqual(image(g),trace);
+  c.blackDuration.value='100';c.paintBlack(40);
+  assert.deepEqual(c.renderFrame(options),expected);black(g);assert.deepEqual(image(c.backContext),trace);
+  c.blackDuration.value='0';c.blackVisible=false;c.releaseBackBuffer();
+ }
  c.implementation.dispose();
- console.log('PASS',Mode.name,'true opaque blank, identical next waveform; full black renders matching waveform offscreen');
+ console.log('PASS',Mode.name,'true opaque blank, identical next waveform; full black renders matching waveform offscreen at every trace width');
 }
 function run(rate,hz,percent,presentation,{gap=false,jitter=false}={}){
  const drawn=[],blanks=[],events=[];
