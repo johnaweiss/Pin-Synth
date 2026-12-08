@@ -1,0 +1,92 @@
+// Restored v121 Vanilla Canvas drawing loop: one vertex per input sample at sample-resolved zoom,
+// with the original incremental horizontal coordinate. Float32 input avoids
+// byte quantization. This module does not import the Current or Mathias code.
+import {scopePixelRatio} from './scope-canvas.mjs';
+export function drawVanillaScope(ctx,data,from=0,count=data.length,range=1){
+ const {width,height}=ctx.canvas,scale=scopePixelRatio(ctx);
+ const sliceWidth=(width-1)/Math.max(1,count-1),half=height/2,amplitude=(half-2*scale)/range;
+ ctx.lineWidth=1.5*scale;ctx.lineCap='round';ctx.lineJoin=count>width?'bevel':'round';
+ ctx.beginPath();
+ const vertices=Math.min(count,Math.max(1,Math.floor(width))),sampleStep=(count-1)/Math.max(1,vertices-1);
+ for(let point=0;point<vertices;point++){
+  const i=Math.round(point*sampleStep),x=i*sliceWidth,y=half-data[from+i]*amplitude;
+  if(point===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+ }
+ ctx.stroke();
+}
+// Independent forward scan: latest adaptive-level crossing or strongest
+// directional change. Same trigger policy, not a call into Pin Synth's finder.
+export function vanillaWindow(data,rate,ms,edge){
+ const reserve=edge==='free'?0:Math.min(Math.trunc(data.length/4),Math.max(1,Math.round(rate*0.03)));
+ const count=Math.max(2,Math.min(data.length-reserve,Math.round(ms*rate/1000))),latest=data.length-count;
+ if(edge==='free')return {from:latest,count,triggered:true};
+ const first=Math.max(1,latest-Math.max(count,Math.round(rate*0.03))),direction=edge==='falling'?-1:1;
+ let min=Infinity,max=-Infinity,best=latest,bestRise=0;
+ for(let i=first;i<=latest;i++){
+  const before=data[i-1],after=data[i];if(!Number.isFinite(before)||!Number.isFinite(after))continue;
+  min=Math.min(min,before,after);max=Math.max(max,before,after);
+  const change=direction*(after-before);
+  if(change>0&&change>=bestRise){best=i;bestRise=change;}
+ }
+ if(bestRise===0)return {from:latest,count,triggered:false};
+ const middle=min+(max-min)/2;
+ let from=best;
+ for(let i=first;i<=latest;i++)if(direction*(data[i-1]-middle)<=0&&direction*(data[i]-middle)>0)from=i;
+ return {from,count,triggered:true};
+}
+export function vanillaRange(data,w,setting='auto'){
+ if(setting!=='auto')return Math.max(.001,Number(setting)||1);
+ let peak=0;
+ for(let i=w.from+w.count-1;i>=w.from;i--)peak=Math.max(peak,Math.abs(data[i]));
+ return peak>1e-12?peak:1;
+}
+export class VanillaScope {
+ constructor(audio,source,output){
+  this.audio=audio;this.source=source;this.output=output;this.splitter=audio.createChannelSplitter(2);
+  this.analysers=[];this.buffers=[];this.heldBuffers=[];this.heldWindows=[];
+  try{source.connect(this.splitter,output);for(let channel=0;channel<2;channel++){const meter=audio.createAnalyser();this.analysers.push(meter);this.splitter.connect(meter,channel);}}
+  catch(error){this.dispose();throw error;}
+ }
+ resize(ms){
+  const rate=this.audio.sampleRate,needed=Math.max(2,Math.ceil(ms*rate/1000));let length=512;
+  const history=needed+Math.max(needed,Math.ceil(rate*.03));
+  while(length<history&&length<32768)length*=2;
+  if(this.buffers[0]?.length===length)return;
+  this.buffers=[];this.clearHold();
+  for(const analyser of this.analysers){analyser.fftSize=length;this.buffers.push(new Float32Array(length));}
+ }
+ clearHold(){this.heldWindows=[];this.heldBuffers=[];}
+ clear(ctx){ctx.fillStyle='#000';ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);}
+ drawTrace(ctx,data,w,range){drawVanillaScope(ctx,data,w.from,w.count,range);}
+ render(ctx,settings){
+  this.resize(settings.ms);
+  const {ms,edge,independent,triggerChannel,range,colors}=settings,rate=this.audio.sampleRate,raw=this.buffers;
+  this.analysers[0].getFloatTimeDomainData(raw[0]);this.analysers[1].getFloatTimeDomainData(raw[1]);
+  const linked=independent||edge==='free'?null:vanillaWindow(raw[triggerChannel]||raw[0],rate,ms,edge);
+  const windows=[],fresh=[],ranges=[];
+  if(edge==='free'&&this.heldBuffers.length)this.clearHold();
+  this.clear(ctx);
+  for(let channel=0;channel<2;channel++){
+   let w=linked||vanillaWindow(raw[channel],rate,ms,edge),data=raw[channel];
+   fresh.push(w.triggered);
+   if(edge!=='free'){
+    const prior=this.heldWindows[channel];
+    if(w.triggered||!prior?.triggered||prior.count!==w.count){
+     let saved=this.heldBuffers[channel];
+     if(saved?.length!==w.count)saved=this.heldBuffers[channel]=new Float32Array(w.count);
+     saved.set(data.subarray(w.from,w.from+w.count));
+     this.heldWindows[channel]={from:0,count:w.count,triggered:w.triggered};
+    }
+    data=this.heldBuffers[channel];w=this.heldWindows[channel];
+   }
+   const gain=vanillaRange(data,w,range);windows.push(w);ranges.push(gain);
+   ctx.strokeStyle=colors[channel];this.drawTrace(ctx,data,w,gain);
+  }
+  return {windows,fresh,ranges,fftSize:raw[0].length,trace:windows[0].count>ctx.canvas.width?'Reduced samples':'All samples'};
+ }
+ dispose(){
+  try{this.source.disconnect(this.splitter,this.output);}catch{}
+  try{this.splitter.disconnect();}catch{}
+  this.analysers=[];this.buffers=[];this.clearHold();this.splitter=null;
+ }
+}

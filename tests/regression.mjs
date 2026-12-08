@@ -1,25 +1,25 @@
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
-import {bindNumberSpinner} from '../v146/ui-components.mjs';
-import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v146/model.mjs';
-import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v146/frequency-envelope.mjs';
-import {clampEnvelopeTimes,envelopeDuration} from '../v146/envelope-time.mjs';
-import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,mixedEnvelopeIndicators,fitFrequencyViewport} from '../v146/envelope-graph.mjs';
-import {projectRecord,uniqueProjectName,factoryDemoProject,projectExport,decodeProjects} from '../v146/projects.mjs';
-import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v146/modulation-demos.mjs';
-import {createTopology,topologyStamp} from '../v146/topology-v103.mjs';
-import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v146/envelope-profiles.mjs';
-import {DiagnosticSession} from '../v146/diagnostic-archive.mjs';
+import {bindNumberSpinner} from '../v147/ui-components.mjs';
+import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v147/model.mjs';
+import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v147/frequency-envelope.mjs';
+import {clampEnvelopeTimes,envelopeDuration} from '../v147/envelope-time.mjs';
+import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,mixedEnvelopeIndicators,fitFrequencyViewport} from '../v147/envelope-graph.mjs';
+import {projectRecord,uniqueProjectName,factoryDemoProject,projectExport,decodeProjects} from '../v147/projects.mjs';
+import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v147/modulation-demos.mjs';
+import {createTopology,topologyStamp} from '../v147/topology-v103.mjs';
+import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v147/envelope-profiles.mjs';
+import {DiagnosticSession} from '../v147/diagnostic-archive.mjs';
 import {inflateRawSync} from 'node:zlib';
 
-const config=parseIni(readFileSync(new URL('../v146/config-v146.ini',import.meta.url),'utf8'));
+const config=parseIni(readFileSync(new URL('../v147/config-v147.ini',import.meta.url),'utf8'));
 const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:0,level:1,release:1,endLevel:0,enabled:true};
 let checks=0;
 function check(condition,label){assert.ok(condition,label);checks++;console.log('PASS',label);}
 
 // Import the actual editor's functions without booting its browser UI. This adapter
 // is test-only; production has no test hooks or extra call path.
-const appURL=new URL('../v146/app.mjs',import.meta.url);
+const appURL=new URL('../v147/app.mjs',import.meta.url);
 const appText=readFileSync(appURL,'utf8');
 const appAdapter=appText.replace("const nameAllocator=createNameAllocator();","const nameAllocator={next:async(_names,count)=>Array.from({length:count},()=>['Amber','Reef','Grove','Fern','Moss','Iris','Cedar','Aspen','Birch','Willow','Spruce','Pine'][testNameIndex++]),reserveExisting:async()=>{}};let testNameIndex=0;").replace(/from\s+(['"])(\.\/[^'"]+)\1/g,(_m,q,p)=>'from '+q+new URL(p,appURL).href+q).replace(/\bboot\(\);\s*$/,`
 export function testSequenceSpinners(c,tempoEl,pitchEl){
@@ -219,7 +219,7 @@ export async function testSaveOverwrite(p,c){
  config=c;const before=clone(p),voice='saved:'+p.name,step={pitch:5,volume:.42,patch:voice,drafts:{[voice]:clone(p)}};
  const old=[stopEnvelopeGestures,matrixSaveSnapshot,renderPresets,persistPresets,persistState,showSavedPatchName,persistSavedSequences,persistSequence,error];
  let notice='',message='';
- stopEnvelopeGestures=()=>{};matrixSaveSnapshot=name=>({...p,name,volume:.22});renderPresets=persistPresets=persistState=persistSavedSequences=persistSequence=()=>{};showSavedPatchName=name=>notice=name;error=m=>message=m;
+ stopEnvelopeGestures=()=>{};matrixSaveSnapshot=name=>({...normalizeNative(p),name,centerScalePercent:22});renderPresets=persistPresets=persistState=persistSavedSequences=persistSequence=()=>{};showSavedPatchName=name=>notice=name;error=m=>message=m;
  seqSelected=-1;seqRunning=false;seqPreviewPending=false;reverbUnlocked=false;presets=[before];workingPresetName=p.name;
  sequence={steps:[clone(step)],voiceDrafts:{[voice]:clone(p)}};savedSequences=[{name:'Test sequence',sequence:clone(sequence)}];
  try{
@@ -282,7 +282,7 @@ export function testSequenceRedo(c){
 }
 
 export async function testProjectSwitch(c,raw){
- config=c;const p=normalizePreset(raw,topology),q={...clone(p),name:'Second',frequency:[...p.frequency]};q.frequency[0]=c.osc1.max;
+ config=c;const p={...normalizePreset(raw,topology),centerScalePercent:40},q={...clone(p),name:'Second',centerScalePercent:80,frequency:[...p.frequency]};q.frequency[0]=c.osc1.max;
  sequence={tempo:113,masterPitch:5,mode:'forward',playMode:'loop',steps:[{patch:'saved:'+p.name,pitch:2}],voiceDrafts:{},currentPatch:clone(p)};
  seqWorkingPatch=clone(p);presets=[p];savedSequences=[{name:'First Sequence',sequence:sequenceSnapshot()}];workingPresetName=p.name;unsupportedPresets=[];unsupportedSequences=[];
  seqSelected=-1;seqRunning=false;seqStarting=false;namedStepEdit=null;reverbUnlocked=false;history=[];sequenceHistory=[];
@@ -292,16 +292,21 @@ export async function testProjectSwitch(c,raw){
  globalThis.document={getElementById:el};
  [updatePins,updateFrequencyUI,renderOutput,renderEnvelopeUI,updateBack,updateSaveButton,renderPresets,renderSavedSequences,renderSequenceHistory,renderSequenceSettings,renderSequenceTransport,renderProjects,transport,stopEnvelopeGestures,stopSequenceNumberControls,shutdownForEdit,closeSavedPatchList,closeSequenceMenu,closeStepPane,updateSequence,renderRowActions,renderNoteStatus,syncEditedLibrary]=Array(23).fill(()=>{});
  try{
-  restorePreset(p,false,false,false,true);
+  restorePreset(p,false,false,false,true);setOutputLevel(.43);restoreProjectOutput({wet:.11,decay:1.75,reverbUnlocked:false});randomDistributionEnabled={amp:false,freq:true};
+  editorSelectionPreference={mode:'master',keys:[],source:null};
   const original=clone(currentPreset('Current'));const firstSequence=clone(sequenceSnapshot());
   initializeProjectCatalog();const fresh=projects.length===1&&projects[0].name==='Demo'&&activeProjectName===null&&unnamedProject.patches.length===0;
   // In-memory fixture for the otherwise worker-backed project index.
   unnamedProject=projectRecord(null,presets,savedSequences);
   projects=[projectRecord('First',presets,savedSequences),projectRecord('Second',[q],[{name:'Second Sequence',sequence:{performanceData:{tempo:90,masterPitch:-2,mode:'forward'},steps:[{patch:'saved:Second',pitch:1}],currentPatch:q,voiceDrafts:{}}}])];activeProjectName='First';projectsReady=true;projectSwitchBusy=false;
+  projects[1].workspace={state:{projectOutput:{wet:.21,decay:2.1,reverbUnlocked:true},randomDistributionEnabled:{amp:true,freq:false}}};
   frequency[0]=c.osc1.min;sequence.tempo=145;pushPatchUndo({editor:original,action:'unsaved change'});const unsaved=frequency[0];
   const switched=await loadProject('Second');
   const isolated=presets.length===1&&presets[0].name==='Second'&&sequence.steps[0].patch==='saved:Second'&&sequence.tempo===90&&picker.value==='Second Sequence'&&history.length===0;
+  const nextOwnership=centerScalePercent===80&&volume===.43&&wet===.21&&Math.abs(decay-2.1)<1e-9&&reverbUnlocked&&randomDistributionEnabled.amp&&!randomDistributionEnabled.freq&&selectedMaster;
   const back=await loadProject('First');
+  const priorOwnership=centerScalePercent===40&&volume===.43&&wet===.11&&decay===1.75&&!reverbUnlocked&&!randomDistributionEnabled.amp&&randomDistributionEnabled.freq&&selectedMaster;
+  const ownerPatch=currentPreset('Check'),ownerState=storage.read(stateKey,null),ownership=nextOwnership&&priorOwnership&&ownerPatch.centerScalePercent===40&&!['volume','wet','decay','randomDistributionEnabled','randomTemplates'].some(k=>Object.hasOwn(ownerPatch,k))&&ownerState.projectOutput.wet===.11&&!Object.hasOwn(ownerState.projectOutput,'volume')&&!Object.hasOwn(ownerState,'editorSelection');
   const retained=presets.length===1&&presets[0].name===p.name&&sequence.tempo===145&&sequence.masterPitch===5&&frequency[0]===unsaved&&picker.value==='First Sequence'&&history.length===1;
   const originalSaved=projects[0].sequences[0].sequence.performanceData.tempo===firstSequence.performanceData.tempo;
   // Stage membership edits without overwriting saved project JSON. Save
@@ -313,10 +318,10 @@ export async function testProjectSwitch(c,raw){
   presets.pop();syncActiveProjectLibraries();const overwritten=(await saveProject(false))===newName&&copy.patches.length===1&&!copy.draft;
   const unnamed=await loadProject(null),legacyRetained=unnamed&&presets.length===1&&presets[0].name===p.name&&activeProjectName===null;
   const savedUnnamed=await saveProject(false),named=!!savedUnnamed&&activeProjectName===savedUnnamed&&unnamedProject===null&&projects.find(x=>x.name===savedUnnamed)?.patches.length===1;
-  return {switched,isolated,back,retained,originalSaved,fresh,draftOnly,independent,overwritten,legacyRetained,named};
+  return {switched,isolated,back,retained,originalSaved,fresh,draftOnly,independent,overwritten,legacyRetained,named,ownership};
  }finally{
   [globalThis.document,updatePins,updateFrequencyUI,renderOutput,renderEnvelopeUI,updateBack,updateSaveButton,renderPresets,renderSavedSequences,renderSequenceHistory,renderSequenceSettings,renderSequenceTransport,renderProjects,transport,stopEnvelopeGestures,stopSequenceNumberControls,shutdownForEdit,closeSavedPatchList,closeSequenceMenu,closeStepPane,updateSequence,renderRowActions,renderNoteStatus,syncEditedLibrary,persistProjectCatalog]=old;
-  projectsReady=false;projects=[];activeProjectName=null;unnamedProject=null;projectSwitchBusy=false;sequence=null;presets=[];savedSequences=[];history=[];sequenceHistory=[];
+  projectsReady=false;projects=[];activeProjectName=null;unnamedProject=null;projectSwitchBusy=false;sequence=null;presets=[];savedSequences=[];history=[];sequenceHistory=[];editorSelectionPreference=null;
  }
 }
 export function testRead(kind,field){return envelopeControlValue(kind,field,envelopeReadFields(kind,envelopeTargets(kind)));}
@@ -467,7 +472,7 @@ for(const field of ['delay','sustain','startLevel','endLevel']){
  check(restored[0].gain===.8&&Math.abs(restored[1].gain-.3)<1e-12&&restored[2].gain===0&&restored[3].gain===.7,'zero to positive preserves modulation ratios after serialization');
  const p={name:'Relative test',topology:topologyStamp(t),frequency:[440,800,1,2],pins:routes,sourceEnvs:t.oscillators.map(()=>({...env})),masterEnv:env,volume:.6,wet:.2,decay:2};
  const edited=app.testActualModEdit(p,config,.13);
- check(edited.pins[0].gain===.13&&Math.abs(edited.pins[1].gain-.04875)<1e-12&&edited.pins[3].gain===.7&&edited.volume===.6&&edited.wet===.2&&edited.decay===2,'actual matrix global gain edit preserves OUT and master/reverb controls');
+ check(edited.pins[0].gain===.13&&Math.abs(edited.pins[1].gain-.04875)<1e-12&&edited.pins[3].gain===.7&&!Object.hasOwn(edited,'volume')&&!Object.hasOwn(edited,'wet')&&!Object.hasOwn(edited,'decay'),'actual matrix global gain edit preserves OUT and excludes output preferences from patch');
  for(const options of [{},{assignment:'random',scope:'same'},{sourceSelected:true},{scope:'all'},{playing:false,voice:null,assignment:'current'}]){
   const result=await app.testSequenceEdits(p,config,options),voice=options.voice===null?'current':'saved:'+p.name;
   const draft=options.voice===null?result.shared:result.drafts[0][voice];
@@ -510,7 +515,7 @@ for(const field of ['delay','sustain','startLevel','endLevel']){
  const raised=app.testActualModEdit(app.testNormalize(JSON.parse(JSON.stringify(zero)),config),config,.8);
  check(Math.abs(raised.pins[1].gain-.3)<1e-12&&raised.pins[2].gain===0&&raised.pins[3].gain===.7,'actual editor restores exact original balance after zero, persistence and recall');
  const result=await app.testSaveOverwrite(p,config);
- check(result.success&&result.edited.length===1&&result.edited[0].name===p.name&&result.edited[0].volume===.22,'Save overwrites the active named patch without prompting or creating a new name');
+ check(result.success&&result.edited.length===1&&result.edited[0].name===p.name&&result.edited[0].centerScalePercent===22,'Save overwrites the active named patch without prompting or creating a new name');
  check(result.seq.steps[0].patch==='saved:'+p.name&&result.seq.steps[0].pitch===5&&result.seq.steps[0].volume===.42&&!result.seq.steps[0].drafts&&Object.keys(result.saved[0].sequence.voiceDrafts).length===0,'Save updates current and saved sequence references and preserves performance data');
  check(result.noName&&result.afterNoName===2&&result.newName!==null&&result.newName!==p.name&&result.saveAs&&result.afterNew===3,'Save names unnamed patch; Save As creates another independent patch');
 }
@@ -544,7 +549,7 @@ globalThis.sampleRate=48000;globalThis.currentFrame=0;
 const processors={};
 globalThis.AudioWorkletProcessor=class{constructor(){this.messages=[];this.port={postMessage:m=>this.messages.push(m),onmessage:null};}};
 globalThis.registerProcessor=(name,cls)=>processors[name]=cls;
-await import('../v146/engine-v146.mjs');
+await import('../v147/engine-v147.mjs');
 const Engine=processors['patch-matrix'],Probe=processors['patch-output-probe'];
 const held={...env,startLevel:1,sustain:0,release:null};
 const freq={...env,startLevel:1,level:1,endLevel:1};
@@ -672,7 +677,7 @@ check(energy[0]>0&&releasing[0]>0&&render(hold,30,19200).every(x=>x===0)&&hold.m
 
 function unzipLocal(zip){const data=Buffer.from(zip),out=new Map();let offset=0;while(data.readUInt32LE(offset)===0x04034b50){const m=data.readUInt16LE(offset+8),len=data.readUInt32LE(offset+18),nameLen=data.readUInt16LE(offset+26),extra=data.readUInt16LE(offset+28),name=data.subarray(offset+30,offset+30+nameLen).toString(),start=offset+30+nameLen+extra,bytes=data.subarray(start,start+len);out.set(name,(m===8?inflateRawSync(bytes):bytes).toString());offset=start+len;}return out;}
 for(const mode of ['light','heavy']){
- const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:146});
+ const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:147});
  render(e,110,0,probe);session.markStop(110*128/sampleRate);e.port.onmessage({data:{type:'source',on:false,id:1}});
  probe.port.onmessage({data:{type:'diagnostic-postroll',seconds:1}});
  render(e,380,110*128,probe);e.port.onmessage({data:{type:'diagnostic-flush',flushId:'test'}});
@@ -727,6 +732,7 @@ check(good&&pans.size>10,'400 random patches have contiguous used oscillators, e
  check((()=>{try{decodeProjects(invalid);return false;}catch{return true;}})(),'invalid project rejected before switching libraries');
  const r=await app.testProjectSwitch(config,demoProject.patches[0]);
  check(r.switched&&r.isolated&&r.back&&r.retained&&r.originalSaved,'project switching isolates libraries and restores unsaved patch, sequence, selection and undo history');
+ check(r.ownership,'project switching recalls patch center, project reverb/distributions and retains user output and editor selection');
  check(r.fresh&&r.legacyRetained&&r.named,'fresh catalog has only Demo; unnamed workspace can be saved');
  check(r.draftOnly&&r.independent&&r.overwritten,'Project Save commits named snapshot; Save As creates independent project without overwriting original');
 }
@@ -734,6 +740,6 @@ check(app.testRandomEnabled(config),'actual editor random generation preserves m
 const root=new URL('../',import.meta.url);
 const sw=readFileSync(new URL('sw.js',root),'utf8');
 check([...sw.matchAll(/"\.\/([^"]*)"/g)].every(m=>!m[1]||existsSync(new URL(m[1],root))),'all service-worker asset paths resolve');
-const dir=new URL('v146/',root);
+const dir=new URL('v147/',root);
 check(readdirSync(dir).filter(x=>x.endsWith('.mjs')).every(f=>[...readFileSync(new URL(f,dir),'utf8').matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)].every(m=>existsSync(new URL(m[1],dir)))),'all static imports resolve');
 console.log(checks+' regression checks passed');

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {parseIni,configureModelTopology} from '../v146/model.mjs';
-import {createTopology,topologyStamp} from '../v146/topology-v103.mjs';
-const cfg=parseIni(readFileSync(new URL('../v146/config-v146.ini',import.meta.url),'utf8'));
-const appURL=new URL('../v146/app.mjs',import.meta.url);
+import {parseIni,configureModelTopology} from '../v147/model.mjs';
+import {createTopology,topologyStamp} from '../v147/topology-v103.mjs';
+const cfg=parseIni(readFileSync(new URL('../v147/config-v147.ini',import.meta.url),'utf8'));
+const appURL=new URL('../v147/app.mjs',import.meta.url);
 const code=readFileSync(appURL,'utf8').replace(/from\s+(['"])(\.\/[^'"]+)\1/g,(_m,q,p)=>'from '+q+new URL(p,appURL).href+q).replace(/\bboot\(\);\s*$/, `
 export function test(p,c,t){
  config=c;reverbUnlocked=false;seqRunning=false;seqSelected=-1;
@@ -13,10 +13,10 @@ export function test(p,c,t){
  const matches=v=>!!matchingSavedPatch(v);
  const changed=fn=>{const q=clone(fitted);fn(q);return !matches(q);};
  const recalled=matches(fitted),diagnostic=diagnosticPatchSnapshot(fitted).identity;
- const pin=changed(q=>q.pins[0].gain=.5),pan=changed(q=>q.pins[0].pan=.5),freq=changed(q=>q.frequency[0]=500),env=changed(q=>q.pins[0].ampEnv.level=.5),master=changed(q=>q.masterEnv.level=.5);
+ const offset=changed(q=>q.centerScalePercent=25),pin=changed(q=>q.pins[0].gain=.5),pan=changed(q=>q.pins[0].pan=.5),freq=changed(q=>q.frequency[0]=500),env=changed(q=>q.pins[0].ampEnv.level=.5),master=changed(q=>q.masterEnv.level=.5);
  const extra=t.oscillators.length>p.frequency.length?changed(q=>q.frequency[t.oscillators.length-1]*=1.5):true;
  const remove=t.audioCount<p.topology.audioCount||t.lfoCount<p.topology.lfoCount;
- return {recalled,diagnostic,pin,pan,freq,env,master,extra,remove};
+ return {recalled,diagnostic,offset,pin,pan,freq,env,master,extra,remove};
 }`);
 const app=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 const t=createTopology(2,0),hold=()=>({delay:0,attack:0,sustain:0,startLevel:1,level:1,release:null,endLevel:1,enabled:false});
@@ -27,7 +27,7 @@ for(const [a,l] of [[2,0],[2,2],[3,2],[10,10],[1,0]]){
  const v=app.test(p,cfg,createTopology(a,l));
  assert.equal(v.recalled,!v.remove);
  assert.equal(v.diagnostic.modified,v.remove);
- assert.ok(v.pin&&v.pan&&v.freq&&v.env&&v.master&&v.extra);
- console.log('PASS',a+' audio / '+l+' LFO: unedited fitted recall is saved, real edits distinguished');checks+=7;
+ assert.ok(v.offset&&v.pin&&v.pan&&v.freq&&v.env&&v.master&&v.extra);
+ console.log('PASS',a+' audio / '+l+' LFO: unedited fitted recall is saved, real edits distinguished');checks+=8;
 }
 console.log(checks+' recall checks passed');

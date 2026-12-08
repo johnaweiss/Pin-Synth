@@ -19,13 +19,13 @@ Run the Chromium storage integration and performance workload with Playwright in
 LARGE_PROJECT_TEST=1 node tests/project-storage.cjs
 ```
 
-For the actual v145-to-v146 retention check, set `PREVIOUS_APP_ROOT` to an extracted
-v145 source tree; the test saves in v145, then loads v146 at the same origin.
+For the actual v145-to-v147 retention check, set `PREVIOUS_APP_ROOT` to an extracted
+v145 source tree; the test saves in v145, then loads v147 at the same origin.
 
 
 ## Oscilloscope comparison
 
-The three scopes independently own their sample read, trigger, hold, range and drawing code. Only console controls, visibility, time window setting, physical resolution and the selected 3–24 FPS deadline policy (default 20) are shared. Current uses ordered peak extrema in dense windows; Vanilla uses its original per-sample Canvas path; Mathiasvr uses the restored native alternate-sample loop for dense windows and all samples at sample-resolved zoom. The status identifies the actual active drawing strategy. Each draws real Float32 samples without manufactured points; Mathiasvr can omit isolated peaks at long windows. The resolution picker selects Native (device pixels), 320×150, 960×300 or 1920×600 backing pixels; it does not alter CSS size or sample rate. The scope taps the engine’s dry stereo output after master and before reverb/effects. Rising/falling trigger uses the observed signal mid-level, with a real directional-slope fallback; no zero-crossing requirement.
+The three scopes independently own sampling, trigger, hold, range and drawing code. Each renders at most one real sample per horizontal backing pixel. Skipped peaks inform automatic amplitude range only, not drawing geometry. Console controls, time window, physical resolution and the 3–24 FPS deadline policy are shared. Native, 320×150, 960×300 and 1920×600 resolutions do not alter CSS size or sample rate. The scope observes dry stereo after master, before reverb/effects. Rising/falling trigger uses real directional changes without requiring a zero crossing.
 
 Run the real app browser integration check with Playwright and Chromium:
 
@@ -36,7 +36,7 @@ Reproduce the triggered-mode benchmark using the same 48 kHz stereo signal,
 500 ms auto-range window, canvas backing resolution and cadence for all modes:
 
 ```sh
-MATRIX=1 EQUAL_FPS=1 WORKLOADS=dense-auto RATES=3,12,24 TRIALS=1 MS=2200 node tests/scope-benchmark.cjs v146
+MATRIX=1 EQUAL_FPS=1 WORKLOADS=dense-auto RATES=3,12,24 TRIALS=1 MS=2200 node tests/scope-benchmark.cjs v147
 ```
 
 The matrix mode measures all three renderers at 320×150, 960×300, and
@@ -51,5 +51,5 @@ assumed from the requested cap. Physical audio-device underruns are not measured
 Current waveform-coordinate regression against the previous version, and retained-sample fidelity tests for all three independent modes:
 
 ```sh
-node tests/scope-fidelity.mjs /path/to/v145 v146
+node tests/scope-fidelity.mjs /path/to/v146 v147
 ```

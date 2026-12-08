@@ -12,7 +12,7 @@ function ctx(w,h){return {canvas:{width:w,height:h},points:[],beginPath(){this.p
 let checks=0,max=0,baselineChecks=0;
 for(const [w,h] of [[320,150],[960,300],[1920,600]])for(const count of [2,240,640,24000])for(const range of [.05,.2,1,3])for(const mode of ['original','vanilla','library']){
  const from=13,data=Float32Array.from({length:count+from},(_,i)=>.51*Math.sin(i*.73)+.44*Math.cos(i*.197)+(i%737===0?2.1:0)-(i%253===0?1.3:0));const a=ctx(w,h),b=ctx(w,h),samples=data.slice(from);
- if(mode==='original'){bo.drawOriginalTrace(a,data,{from,count},range);ao.drawOriginalTrace(b,samples,{from:0,count},range);assert.equal(a.points.length,b.points.length);for(let i=0;i<a.points.length;i++)for(let j=0;j<2;j++)assert.ok(Math.abs(a.points[i][j]-b.points[i][j])<1e-7);baselineChecks++;}
+ if(mode==='original'){ao.drawOriginalTrace(b,samples,{from:0,count},range);if(count<=w){bo.drawOriginalTrace(a,data,{from,count},range);assert.equal(a.points.length,b.points.length);for(let i=0;i<a.points.length;i++)for(let j=0;j<2;j++)assert.ok(Math.abs(a.points[i][j]-b.points[i][j])<1e-7);baselineChecks++;}}
  else if(mode==='vanilla')av(b,samples,0,count,range);
  else{const r=Object.create(AL.prototype);r.timeDomain=samples;r.drawWindow(b,0,0,w,h,0,count,range);}
  const indices=new Set();let previous=-1;
@@ -22,11 +22,10 @@ for(const [w,h] of [[320,150],[960,300],[1920,600]])for(const count of [2,240,64
   assert.ok(dx<1e-7&&dy<1e-7,'Retained vertices must be truthful sample coordinates: '+mode);max=Math.max(max,dx,dy);
  }
  assert.ok(indices.has(0)&&indices.has(count-1));
- if(mode==='vanilla'||count<=w*2)assert.equal(indices.size,count);
- else if(mode==='library'){assert.equal(indices.size,Math.ceil(count/2)+(count%2===0?1:0));for(let i=0;i<count-1;i++)assert.equal(indices.has(i),i%2===0);}
- else{
-  for(let x=0;x<w;x++){const start=Math.floor(x*count/w),end=Math.floor((x+1)*count/w);let lo=start,hi=start;for(let j=start+1;j<end;j++){if(samples[j]<samples[lo])lo=j;if(samples[j]>samples[hi])hi=j;}assert.ok(indices.has(lo)&&indices.has(hi));}
- }
+ assert.ok(indices.size<=w&&b.points.length<=w);
+ if(count<=w)assert.equal(indices.size,count);
+ else if(mode==='library'){const step=Math.ceil((count-1)/(w-1));for(let i=0;i<count-1;i++)assert.equal(indices.has(i),i%step===0);}
+ else{assert.equal(indices.size,w);for(let j=0;j<w;j++)assert.ok(indices.has(Math.round(j*(count-1)/(w-1))));}
  checks++;
 }
 console.log(JSON.stringify({checks,baselineChecks,maxCoordinateDifferencePx:max}));

@@ -50,7 +50,7 @@ const server=createServer(async(req,res)=>{
   await page.waitForFunction(()=>document.querySelector('#scope-status').textContent.includes('samples'));
   const dims=()=>page.locator('#scope-canvas').evaluate(c=>({w:c.width,h:c.height,cw:c.clientWidth,ch:c.clientHeight,dpr:devicePixelRatio}));
   const native=await dims(),rate=await page.evaluate(()=>scopeTestNode.context.sampleRate);
-  const denseSamples=Math.min(Math.round(rate*.5),32768-Math.min(8192,Math.max(1,Math.round(rate*.03)))),mathiasSamples=Math.ceil(denseSamples/2)+(denseSamples%2===0?1:0),shortMs=Number((Math.round(rate*.005)*1000/rate).toPrecision(3));
+  const denseSamples=Math.min(Math.round(rate*.5),32768-Math.min(8192,Math.max(1,Math.round(rate*.03)))),shortMs=Number((Math.round(rate*.005)*1000/rate).toPrecision(3));
   await page.locator('#scope-refresh-rate').selectOption('3');
   await page.locator('#scope-window').selectOption('500');
   await page.locator('#scope-edge').selectOption('rising');
@@ -60,8 +60,8 @@ const server=createServer(async(req,res)=>{
     await page.locator('#scope-resolution').selectOption(resolution);
     await page.waitForFunction(([w,h])=>{const c=document.querySelector('#scope-canvas');return c.width===w&&c.height===h&&document.querySelector('#scope-status').textContent.includes(w+'×'+h+' px')},[w,h]);
     const actual=await dims();assert.equal(actual.cw,native.cw);assert.equal(actual.ch,native.ch);
-    const expect=mode==='original'?n=>n>=2&&n<=2*w+2:mode==='vanilla'?n=>n===denseSamples:n=>n===mathiasSamples;
-    await page.waitForFunction(({mode,w,denseSamples,mathiasSamples})=>{const n=scopeTraceVertices.at(-1);return mode==='original'?n>=2&&n<=2*w+2:mode==='vanilla'?n===denseSamples:n===mathiasSamples;},{mode,w,denseSamples,mathiasSamples});
+    const expect=n=>n>=2&&n<=Math.min(w,denseSamples);
+    await page.waitForFunction(({w,denseSamples})=>{const n=scopeTraceVertices.at(-1);return n>=2&&n<=Math.min(w,denseSamples);},{w,denseSamples});
     assert.ok(expect(await page.evaluate(()=>scopeTraceVertices.at(-1))));console.log('  '+resolution+' path count verified');
 
    }

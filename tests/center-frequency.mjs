@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {parseIni} from '../v146/model.mjs';
-import {createTopology,topologyStamp} from '../v146/topology-v103.mjs';
-import {effectiveAudioCenter} from '../v146/frequency-envelope.mjs';
-const cfg=parseIni(readFileSync(new URL('../v146/config-v146.ini',import.meta.url),'utf8'));
+import {parseIni} from '../v147/model.mjs';
+import {createTopology,topologyStamp} from '../v147/topology-v103.mjs';
+import {effectiveAudioCenter} from '../v147/frequency-envelope.mjs';
+const cfg=parseIni(readFileSync(new URL('../v147/config-v147.ini',import.meta.url),'utf8'));
 globalThis.sampleRate=48000;globalThis.currentFrame=0;
 let Engine;
 globalThis.AudioWorkletProcessor=class{constructor(){this.port={postMessage(){},onmessage:null};}};
 globalThis.registerProcessor=(name,cl)=>{if(name==='patch-matrix')Engine=cl;};
-await import('../v146/engine-v146.mjs');
+await import('../v147/engine-v147.mjs');
 const t=createTopology(2,2),hold=(v=1)=>({delay:0,attack:0,sustain:0,startLevel:v,level:v,release:null,endLevel:v,enabled:true});
 const pins=[{source:0,row:t.output,gain:1,pan:-1,ampEnv:hold()},{source:4,row:t.output,gain:1,pan:1,ampEnv:hold()}];
-const patch={name:'Center limit',topology:topologyStamp(t),frequency:[250,250,.5,1.5],pins,sourceEnvs:t.oscillators.map(()=>hold()),masterEnv:hold(),volume:.25,wet:0,decay:1.2};
+const patch={name:'Center limit',centerScalePercent:3,topology:topologyStamp(t),frequency:[250,250,.5,1.5],pins,sourceEnvs:t.oscillators.map(()=>hold()),masterEnv:hold(),volume:.25,wet:0,decay:1.2};
 assert.equal(effectiveAudioCenter(250,.03),20);assert.equal(effectiveAudioCenter(250,.03,4),30);assert.equal(effectiveAudioCenter(250,1,.03),20);assert.equal(effectiveAudioCenter(250,1),250);
 function make(factor,changes={}){
  const p={...patch,...changes};globalThis.currentFrame=0;
