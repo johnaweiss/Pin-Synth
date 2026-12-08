@@ -1,18 +1,18 @@
 <!doctype html>
-<html lang="en" data-version="129">
+<html lang="en" data-version="130">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#15191c">
-<title>Pin Synth v129</title>
+<title>Pin Synth v130</title>
 <link rel="manifest" href="/Pin-Synth/manifest.webmanifest?v=3">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="icon" href="./icon-192.png" type="image/png">
-<link rel="stylesheet" href="v129/style.css">
-<link rel="stylesheet" href="v129/palettes.css">
-<link rel="stylesheet" href="v129/editing.css">
-<link rel="stylesheet" href="v129/screens.css">
-<link rel="stylesheet" href="v129/components.css">
+<link rel="stylesheet" href="v130/style.css">
+<link rel="stylesheet" href="v130/palettes.css">
+<link rel="stylesheet" href="v130/editing.css">
+<link rel="stylesheet" href="v130/screens.css">
+<link rel="stylesheet" href="v130/components.css">
 </head>
 <body>
 <div class="global-menu-anchor">
@@ -20,7 +20,7 @@
  <nav id="global-menu" class="popup-panel global-menu" aria-label="Global drawer" hidden>
   <div class="drawer-heading">Consoles</div>
   <button id="global-matrix" type="button">Patch matrix</button>
-  <button id="global-output" type="button">Output &amp; reverb</button>
+  <button id="global-output" type="button">Output</button>
   <button id="global-sequencer" type="button">Sequencer</button>
   <div class="drawer-heading" id="global-edit-heading">Edit sequence</div>
   <div class="drawer-actions"><button id="global-cut" type="button">Cut</button><button id="global-copy" type="button">Copy</button><button id="global-paste" type="button" hidden>Paste</button><button id="global-insert" type="button" hidden>Insert</button><button id="global-clear-clipboard" type="button" hidden>Clear clipboard</button></div>
@@ -37,9 +37,10 @@
 <dialog id="envelope-profile-dialog" class="popup-panel duplicate-dialog profile-dialog"><div class="popup-header"><h2 id="envelope-profile-heading">Envelope profiles</h2><button class="popup-close" id="envelope-profile-close" type="button" aria-label="Close envelope profiles">×</button></div><input class="patch-search" id="envelope-profile-search" type="search" autocomplete="off" placeholder="Find profile… (* wildcard)" aria-label="Search envelope profiles"><synth-listbox class="step-listbox" id="envelope-profile-list" role="listbox" aria-label="Envelope profiles"></synth-listbox><div class="library-list-actions" id="envelope-profile-list-actions"></div><input id="envelope-profile-file" type="file" accept=".json,.txt,application/json,text/plain" hidden></dialog>
 <main class="instrument" id="instrument">
  <section class="palette matrix-palette" id="matrix-palette" aria-label="Matrix synthesizer">
- <header class="top palette-screen-header" id="matrix-screen-header">
-  <h1 class="console-brand" data-app-brand><img src="v129/logo.svg" alt="Pin Synth" width="832" height="251"></h1>
+ <header class="palette-screen-header" id="matrix-screen-header">
+  <div class="console-heading"><h1 class="console-brand" data-app-brand><img src="v130/logo.svg" alt="Pin Synth" width="832" height="251"></h1><span class="console-context" id="matrix-step-indicator" role="status" hidden></span></div>
   <div class="matrix-toolbar console-actions" aria-label="Matrix toolbar">
+<button id="matrix-return-step" class="save-button" type="button" hidden>Return to step</button>
 <div class="saved-patch-anchor"><button id="saved-patches" class="patch-picker" data-picker-kind="Patch" type="button" aria-label="Saved patches — select to play or retrigger" aria-expanded="false" aria-controls="saved-patch-pane" disabled>Patches (0)</button>
 <div id="saved-patch-pane" class="popup-panel saved-patch-pane" role="dialog" aria-label="Saved patches" hidden><div class="popup-header"><h4>Saved patches</h4><button class="popup-close" id="saved-patch-close" type="button" aria-label="Close saved patches">×</button></div><input class="patch-search" id="saved-patch-search" type="search" autocomplete="off" placeholder="Find patch… (* wildcard)" title="* matches one or more characters" aria-label="Search saved patches"><synth-listbox class="step-listbox" id="saved-patch-list" visible-lines="8" role="listbox" aria-label="Saved patches"></synth-listbox><div class="library-list-actions" id="saved-patch-list-actions"></div><details><summary>Help</summary><p>Tap a matrix pin to connect or select it. Tap a singly selected yellow pin again to disconnect it. Ctrl-click adds or removes pins from a multi-selection without changing connections. Drag a connected pin onto another socket, or use Copy and Paste in the global menu or Ctrl+C / Ctrl+V, to copy gain and amplitude envelope after confirmation. Source frequency and frequency envelopes are not copied. Global toggles between the selected pin and all connected pins; Esc switches to All, then clears selection. Select a waveform on the left or an oscillator heading at the top to tune it. Remove deletes the selected instrument and its connections after confirmation; a selected pin identifies its source. The shared controls follow the selection automatically. With no selection, edit all connected pins and sources.</p><p>Audio-rate patching · Select an OUT pin to adjust its stereo pan; All mode adjusts all OUT pins.</p></details></div></div><button class="save-button" id="reset" disabled>New</button><div class="patch-save-anchor"><button class="save-button" id="save" title="Overwrite the active saved patch" disabled>Save</button><button class="save-button" id="save-new" title="Save as a new named patch" disabled>Save As</button><span id="patch-save-notice" class="patch-save-notice" role="status" aria-live="polite" aria-atomic="true"></span></div>  <button class="seq-tool" id="matrix-remove-instrument" type="button" disabled>Remove</button><button class="seq-tool" id="matrix-add-toggle" type="button" aria-controls="matrix-add-menu" aria-expanded="false">Add ▾</button>
   <button class="random-button" id="random" disabled>Random Patch</button><button class="random-button" id="random-envelopes" type="button" disabled>Random Envelopes</button><button class="save-button" id="back" aria-label="Undo patch change" title="Undo previous patch change" disabled>Undo</button>  <div id="matrix-add-menu" class="popup-panel matrix-more" role="group" aria-label="Add instrument" hidden><button class="save-button" id="matrix-add-osc" type="button">Oscillator</button><button class="save-button" id="matrix-add-lfo" type="button">LFO</button><p id="matrix-add-reason" class="envelope-caption" hidden></p></div><input id="patch-file" type="file" accept=".json,.txt,application/json,text/plain" hidden>
@@ -93,7 +94,7 @@
 
  </section>
  <section class="panel palette output-panel" id="output-palette" hidden>
-  <header class="palette-screen-header" id="output-screen-header"><h1 class="console-brand" data-app-brand><img src="v129/logo.svg" alt="Pin Synth" width="832" height="251"></h1><h2>Output &amp; reverb</h2><div class="console-actions"><button id="output-stop-audio" type="button" class="save-button icon-button" data-icon="stop" aria-label="Stop audio after reverb" title="Stop audio after reverb" disabled></button><button type="button" class="reverb-unlock" id="reverb-unlock" aria-pressed="false" aria-label="Unlock reverb" disabled>Unlock</button></div></header>
+  <header class="palette-screen-header" id="output-screen-header"><div class="console-heading"><h1 class="console-brand" data-app-brand><img src="v130/logo.svg" alt="Pin Synth" width="832" height="251"></h1><h2>Output</h2></div><div class="console-actions"><button id="output-stop-audio" type="button" class="save-button icon-button" data-icon="stop" aria-label="Stop audio after reverb" title="Stop audio after reverb" disabled></button><button type="button" class="reverb-unlock" id="reverb-unlock" aria-pressed="false" aria-label="Unlock reverb" disabled>Unlock</button></div></header>
   <div class="output-scroll" id="output-scroll"><div class="output-controls">
    <div class="control"><label for="output-volume">Output volume <output id="output-value"></output></label><input type="range" id="output-volume" disabled></div>
    <div class="control"><label for="wet">Reverb wet <output id="wet-value"></output></label><input type="range" id="wet" disabled></div>
@@ -118,19 +119,19 @@
  </section>
 
  <section class="panel palette sequencer-panel" id="sequencer-panel" aria-label="Step sequencer" hidden>
-  <header class="palette-screen-header" id="sequence-screen-header"><div class="console-heading"><h1 class="console-brand" data-app-brand><img src="v129/logo.svg" alt="Pin Synth" width="832" height="251"></h1><h2>Sequencer</h2></div><div class="seq-toolbar console-actions" aria-label="Sequencer toolbar">
+  <header class="palette-screen-header" id="sequence-screen-header"><div class="console-heading"><h1 class="console-brand" data-app-brand><img src="v130/logo.svg" alt="Pin Synth" width="832" height="251"></h1><h2>Sequencer</h2></div><div class="seq-toolbar console-actions" aria-label="Sequencer toolbar">
    <button class="patch-picker" id="sequence-more-toggle" data-picker-kind="Sequence" type="button" aria-expanded="false" aria-controls="sequence-more">Sequence · Unsaved</button>
-<button class="save-button" id="sequence-clear" type="button" disabled>Reset</button><button class="save-button" id="sequence-add-row" type="button" disabled>Add row</button><button class="save-button" id="save-sequence" type="button" disabled>Save New</button><button id="sequence-play-mode" class="save-button icon-button" data-icon="loop" type="button" title="Switch between Loop and Once" aria-label="Loop"></button><input id="saved-sequences" type="hidden" value=""><button class="seq-tool" id="sequence-random-pitch" type="button" aria-pressed="false" title="Randomize sequence pitch">Random Pitch</button>
+<button class="save-button" id="sequence-clear" type="button" disabled>Reset</button><button class="save-button" id="sequence-add-row" type="button" disabled>Add row</button><button class="save-button" id="save-sequence" type="button" disabled>Save New</button><input id="saved-sequences" type="hidden" value=""><button class="seq-tool" id="sequence-random-pitch" type="button" aria-pressed="false" title="Randomize sequence pitch">Random Pitches</button>
    <button class="seq-tool" id="sequence-follow" type="button" aria-pressed="false" title="Center the playing row automatically">Follow</button>
    <button class="seq-tool" id="sequence-row-mode" type="button" aria-pressed="false" title="Zoom out to see more rows">Zoom out</button>
    <button class="save-button" id="sequence-undo" type="button" disabled>Undo</button>
-   <button class="save-button icon-button" data-icon="stop" aria-label="Stop sequence" id="sequence-stop" type="button" title="Stop and return to the first step" disabled></button><button class="play seq-play icon-button" data-icon="play" id="sequence-play" type="button" disabled aria-label="Play sequence"></button>
+   <button class="save-button icon-button" data-icon="stop" aria-label="Stop sequence" id="sequence-stop" type="button" title="Stop and return to the first step" disabled></button><button id="sequence-play-mode" class="save-button icon-button" data-icon="loop" type="button" title="Switch between Loop and Once" aria-label="Loop"></button><button class="play seq-play icon-button" data-icon="play" id="sequence-play" type="button" disabled aria-label="Play sequence"></button>
    <div class="popup-panel step-pane" id="step-pane" role="dialog" aria-labelledby="step-pane-title" hidden>
     <div class="popup-header step-pane-header"><button class="step-pane-title" id="step-pane-title" type="button" title="Close step pane">Step</button><button id="step-edit-patch" class="save-button" type="button" title="Open the selected patch in the matrix for editing">Edit patch</button><button id="step-duplicate" class="save-button" type="button" title="Duplicate selected steps">Duplicate</button><button class="popup-close" id="step-pane-close" type="button" aria-label="Close step pane">×</button></div>
     <div class="step-pane-controls">
      <div class="step-control-row" role="group" aria-label="Playback mode"><button class="seq-tool" id="step-mute" type="button" aria-pressed="false">Mute</button><button class="seq-tool" id="step-solo" type="button" aria-pressed="false">Solo</button><button class="seq-tool" id="step-open" type="button" aria-pressed="false">Open</button></div>
      <div class="step-control-row" role="group" aria-label="Edit scope"><button class="seq-tool" id="step-all" type="button" aria-pressed="false">All steps</button><button class="seq-tool" id="step-same" type="button" aria-pressed="false">Same patch</button></div>
-     <div class="step-control-row" role="group" aria-label="Randomization"><button class="seq-tool" id="step-random-patch" type="button" aria-pressed="false">Random Patch</button><button class="seq-tool" id="step-random-pitch" type="button" aria-pressed="false">Random Pitch</button></div>
+     <div class="step-control-row" role="group" aria-label="Randomization"><button class="seq-tool" id="step-random-patch" type="button" aria-pressed="false">Random Patch</button><button class="seq-tool" id="step-random-pitch" type="button" aria-pressed="false">Random Pitches</button></div>
      <div class="control step-volume-control"><label for="step-volume">Step volume <output id="step-volume-value">100%</output></label><div class="step-volume-boost"><input type="range" id="step-volume"><button class="seq-tool" id="step-soft-clip" type="button" aria-pressed="true" title="Soft clip boosted step audio before reverb">Clip: ON</button></div></div>
     </div>
     <div class="step-pane-lists">
@@ -186,7 +187,7 @@
 
  <header class="popup-header"><h2 id="import-conflict-title">Import</h2><button class="popup-close" value="cancel" formnovalidate aria-label="Cancel import">×</button></header><p id="import-conflict-description"></p>
  <div class="import-choices"><button class="save-button" value="overwrite" type="submit">Overwrite</button><button class="save-button" id="import-create-new" value="new" type="submit">Create New</button><button class="save-button" value="cancel" type="submit" autofocus>Cancel</button></div>
- </form></dialog><script type="module" src="v129/app.mjs"></script>
+ </form></dialog><script type="module" src="v130/app.mjs"></script>
 <script src="./pwa.js" defer></script>
 </body>
 </html>

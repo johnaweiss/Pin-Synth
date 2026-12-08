@@ -301,7 +301,7 @@ function renderFeedbackTrace(){
 function clickFeedbackTrace(){
  if(feedbackTraceState==='ready'){
   const url=URL.createObjectURL(new Blob([JSON.stringify(feedbackTraceReport)+'\n'],{type:'text/plain'}));
-  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v129.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v130.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
   feedbackTraceState='idle';feedbackTraceReport=null;
  }else if(feedbackTraceState==='recording'&&node){feedbackTraceState='waiting';node.port.postMessage({type:'feedback-trace-stop'});}
  else if(feedbackTraceState==='idle'&&node&&running&&!seqRunning&&!busy){feedbackTraceState='recording';feedbackTraceReport={version:APPLICATION_VERSION,engineRevision:APPLICATION_VERSION,patch:currentPreset('Current'),sampleRate:ctx?.sampleRate,dspFactor:activeDSPFactor};node.port.postMessage({type:'feedback-trace-start'});}
@@ -404,7 +404,7 @@ function setPinPan(key,value){pinMemory.set(key,{...pinMemory.get(key),gain:pins
 function selectedOutputKeys(){if(seqPreviewPending)return [];const keys=allEnvelopeScope()?(liveInspection()?seqLiveNote.patch.pins.map(p=>pinKey(p.source,p.row)):[...pins.keys()]):connectedSelectedPins();return keys.filter(k=>Number(k.split(':')[1])===topology.output);}
 function setMixedRange(el,mixed){el.classList.toggle('mixed-values',!!mixed);if(mixed)el.setAttribute('aria-valuetext','Mixed values');else el.removeAttribute('aria-valuetext');}
 function renderPinPan(){const keys=selectedOutputKeys(),el=$('pin-pan'),values=keys.map(k=>liveInspection()?livePin(k)?.pan??defaultPinPan(k):pinPan(k));el.disabled=!keys.length;el.title=keys.length?(allEnvelopeScope()?'Adjust all connected OUT pins':'Adjust selected OUT pins'):'Select an OUT pin to adjust stereo pan';const same=values.length&&values.every(v=>v===values[0]);setMixedRange(el,values.length>0&&!same);if(sliderEdit?.id!=='pin-pan')el.value=same?values[0]:config.pinPan.default;$('pin-pan-value').textContent=same?(values[0]===0?'Center':Math.round(Math.abs(values[0])*100)+'% '+(values[0]<0?'L':'R')):keys.length?'Mixed':'—';}
-function editPinPan(value){const keys=new Set(selectedOutputKeys());if(!keys.size)return;const transform=base=>({...base,pins:base.pins.map(p=>keys.has(pinKey(p.source,p.row))?{...p,pan:value}:p)});if(liveInspection()){if(seqActive>=0)rememberStepPatch(seqActive,seqLiveNote.voice,transform(seqLiveNote.patch));}else{for(const key of keys)setPinPan(key,value);sendPatch(false,transform);}renderPinPan();}
+function editPinPan(value){const keys=new Set(selectedOutputKeys());if(!keys.size)return;const all=allEnvelopeScope();const transform=base=>({...base,pins:base.pins.map(p=>(all?p.row===patchTopology(base).output:keys.has(pinKey(p.source,p.row)))?{...p,pan:value}:p)});if(liveInspection()){if(seqActive>=0)rememberStepPatch(seqActive,seqLiveNote.voice,transform(seqLiveNote.patch));}else{for(const key of keys)setPinPan(key,value);sendPatch(false,transform);}renderPinPan();}
 function modulationRatio(key,gain){const ratio=pinMemory.get(key)?.modulationRatio;return gain===0&&Number(key.split(':')[1])!==topology.output&&Number.isFinite(ratio)?{modulationRatio:ratio}:{};}
 function setRouteGain(key,gain,ratio){
  pins.set(key,gain);
@@ -641,7 +641,7 @@ function deleteProfiles(kind,keys){
  persistProfiles();refreshEnvelopeProfiles(kind);return true;
 }
 function exportProfiles(keys=null){
- downloadData(keys?'pin-synth-v129-selected-profiles.json':'pin-synth-v129-envelope-profiles.json',profileBundle(envelopeProfiles,keys?profileKind:null,keys));
+ downloadData(keys?'pin-synth-v130-selected-profiles.json':'pin-synth-v130-envelope-profiles.json',profileBundle(envelopeProfiles,keys?profileKind:null,keys));
 }
 async function importProfiles(raw){
  const incoming=decodeProfileBundle(raw),staged=clone(envelopeProfiles),conflicts=[];
@@ -740,7 +740,7 @@ function renderEnvelopeUI(){
  if(!master)envelopeDisplay('freq');
 }
 // Each envelope draws its stages independently.
-function randomEnvelope(kind,key){const template=randomTemplate(kind,kind==='master'?'master':key);if(kind==='master'||kind==='amp'&&outputDelayForbidden(key))template.delay={value:0,percent:100};return generateEnvelope(config,kind,Math.random,template,getEnvelope(kind,key)?.enabled!==false);}
+function randomEnvelope(kind,key,enabled=getEnvelope(kind,key)?.enabled!==false){const template=randomTemplate(kind,kind==='master'?'master':key);if(kind==='master'||kind==='amp'&&outputDelayForbidden(key))template.delay={value:0,percent:100};return generateEnvelope(config,kind,Math.random,template,enabled);}
 function randomizeEnvelope(key){envelopeSettings.set(key,randomEnvelope('amp',key))}
 function randomizeSources(){sourceEnvs=frequencyKeys.map((_,i)=>randomEnvelope('freq',i))}
 function randomizeAllEnvelopes(){
@@ -765,7 +765,24 @@ function randomEnvelopes(){
   for(const key of connectedSelectedPins())randomizeEnvelope(key);
   for(const i of selectedPinSources())sourceEnvs[i]=randomEnvelope('freq',i);
  }else randomizeAllEnvelopes();
- renderEnvelopeUI();sendPatch(true);commitPatchChange(before);
+ // Each step has its own routes and envelope flags. Randomize those routes
+ // independently instead of copying the edited step's shared coordinates.
+ const transform=base=>{
+  const selected=keys?new Set(keys):null;
+  const chosen=base.pins.filter(p=>!selected||selected.has(pinKey(p.source,p.row)));
+  const chosenKeys=new Set(chosen.map(p=>pinKey(p.source,p.row)));
+  const chosenSources=new Set(chosen.map(p=>sources[p.source].osc));
+  const changed=new Map(chosen.map(p=>{const k=pinKey(p.source,p.row);return [k,randomEnvelope('amp',k,p.ampEnv.enabled!==false)];}));
+  if(!selected&&!chosen.some(p=>outputDelayForbidden(pinKey(p.source,p.row)))){
+   const first=zeroDelayPin([...chosenKeys]);if(first!==null)changed.set(first,{...changed.get(first),delay:0});
+  }
+  const memory=new Map((base.envelopes??[]).map(e=>[e.key,e.ampEnv]));for(const [k,e] of changed)memory.set(k,e);
+  return {...base,pins:base.pins.map(p=>{const e=changed.get(pinKey(p.source,p.row));return e?{...p,ampEnv:e}:p;}),
+   envelopes:[...memory].sort(([a],[b])=>a.localeCompare(b)).map(([key,ampEnv])=>({key,ampEnv})),
+   sourceEnvs:base.sourceEnvs.map((e,i)=>!selected||chosenSources.has(i)?randomEnvelope('freq',i,e.enabled!==false):e),
+   masterEnv:selected?base.masterEnv:randomEnvelope('master','master',base.masterEnv.enabled!==false)};
+ };
+ renderEnvelopeUI();sendPatch(true,transform);commitPatchChange(before);
 }
 // Derive the bypass from the current patch, not disconnected pin memory
 // or a transient UI flag. This works for loaded patches and after undo.
@@ -901,7 +918,7 @@ function updatePins(){
 // envelope header. A selected route has precedence unless All was explicitly
 // enabled; no selection is the bulk connected-pins scope.
 function pinGainScope(){
- if(seqPreviewPending||selectedPin===null&&(selectedSource!==null||selectedMaster))return null;
+ if(seqPreviewPending||!allEnvelopeScope()&&selectedPin===null&&(selectedSource!==null||selectedMaster))return null;
  const connected=liveInspection()?seqLiveNote.patch.pins.some(p=>p.row!==topology.output):[...pins.keys()].some(key=>Number(key.split(':')[1])!==topology.output);
  if(allEnvelopeScope())return connected?'all':null;
  return connectedSelectedPins().length?'pin':null;
@@ -1079,7 +1096,7 @@ function closeSavedPatchList(){
 function toggleSavedPatchList(){
  const pane=$('saved-patch-pane');
  if(!pane.hidden){closeSavedPatchList();return;}
- closeStepPane();closeSequenceMenu();pane.hidden=false;$('saved-patches').setAttribute('aria-expanded','true');
+ if(!seqExplicitEdit)closeStepPane();closeSequenceMenu();pane.hidden=false;$('saved-patches').setAttribute('aria-expanded','true');
  $('saved-patch-search').value='';renderSavedPatchList();
 }
 function renderPresets(sync=true){
@@ -1089,6 +1106,7 @@ function renderPresets(sync=true){
  if(sequence){refreshSequencePickers(sync);if(sync)syncSequencePatches();}
 }
 function selectPreset(p){
+ if(seqExplicitEdit&&seqSelected>=0&&!seqPreviewPending)return selectEditedStepPreset(p);
  if(!fitsTopology(p)&&!canResizeInstrument()){resizeWarning();return;}
  clearStepSelection(false);
  const before=beginPatchChange();
@@ -1099,6 +1117,36 @@ function selectPreset(p){
  if(seqRunning)replaceWorkingPatch();
  commitPatchChange(before);
  return startPlayback();
+}
+// Library choices in the explicit step editor are step assignments, not
+// recalls of the sequence's shared Current patch. Do not leave edit mode.
+function sharedCurrentEdit(){return seqExplicitEdit&&seqSelected>=0&&seqEditingVoice===null&&sequence?.steps[seqSelected]&&stepBaseAssignment(sequence.steps[seqSelected])==='current';}
+function selectEditedStepPreset(p){
+ const i=seqSelected,step=sequence.steps[i];if(!step||!ensureCapacityFor(p,step.drafts))return;
+ stopEnvelopeGestures();
+ const shared=sharedCurrentEdit(),voice=shared?null:'saved:'+p.name,patch=fitPatch(p);
+ const before=shared?beginPatchChange('Replace Current patch'):null;
+ if(shared){
+  // Current is a shared sequence voice, not a named step assignment.
+  workingPresetName=p.name;rememberSharedCurrentPatch({...patch,name:'Current patch'},true);
+ }else{
+  const assignment=specialStep(step.patch)?{resumePatch:voice}:{patch:voice,resumePatch:undefined,fixedPatch:undefined};
+  // Recall the exact saved sound, leaving every other step/draft intact.
+  editStepSettings(i,{...assignment,drafts:{...step.drafts,[voice]:patch}},null,[i]);
+ }
+ seqEditingVoice=voice;seqPreviewPending=false;seqExplicitEdit=true;selectedPreset=p;
+ if(stepPaneIndex===i){stepPaneChoice=voice??'current';renderStepPane();}
+ restorePreset(patch,false,false,false,!reverbUnlocked,false);
+ if(shared)commitPatchChange(before);
+ updateStepSelectionUI();showMatrixContext();renderNoteStatus();
+ stepPreviewIndex=i;
+ if(seqRunning){
+  if(seqPaused)send('sequence-paused-audition',{id:seqId,index:i,voice,patch:wireSequencePatch(patch)});
+  else if(!shared&&seqLiveNote?.voice===voice&&seqActive===i)send('sequence-step-patch',{id:seqId,index:i,voice,patch:wireSequencePatch(patch),retrigger:true});
+  return;
+ }
+ if(!running)return startPlayback('matrix',sequence.steps[i].volume??1);
+ send('matrix-start',{patch:currentPreset(p.name),id:++sourceId,stepVolume:sequence.steps[i].volume??1,stepSoftClip:sequence.steps[i].softClip!==false});transport();
 }
 // Match the played patch, not its name or the note currently transposing
 // it. Dormant pin memories do not make identical sounding patches duplicates.
@@ -1532,7 +1580,7 @@ function settingsBundle(){
 }
 function setupInstrumentSettings(){
  const dialog=$('instrument-settings');
- $('export-settings').addEventListener('click',()=>downloadData('pin-synth-v129-user-prefs.json',settingsBundle()));
+ $('export-settings').addEventListener('click',()=>downloadData('pin-synth-v130-user-prefs.json',settingsBundle()));
  const counts=[['default-oscillators','audioCount',config.defaultOscillators],['default-lfos','lfoCount',config.defaultLfos]].map(([id,key,range])=>{
   const el=$(id),getValue=()=>Number(el.value);
   const setValue=v=>{el.value=String(v);binding.refresh();};
@@ -1579,7 +1627,8 @@ function patchSignature(p){
 function stepDraftId(step){return step.draftId??=(globalThis.crypto?.randomUUID?.()??Date.now().toString(36)+'-'+(++stepEditSerial)+'-'+Math.random().toString(36).slice(2));}
 function localDraftSnapshot(){
  if(seqSelected<0&&(!seqRunning||seqActive<0))return {};
- return Object.fromEntries((seqSelected>=0?editStepIndices(seqSelected):[seqActive]).map(i=>[stepDraftId(sequence.steps[i]),clone(sequence.steps[i].drafts??{})]));
+ const ids=sharedCurrentEdit()?sequence.steps.flatMap((step,i)=>stepBaseAssignment(step)==='current'?[i]:[]):seqSelected>=0?editStepIndices(seqSelected):[seqActive];
+ return Object.fromEntries(ids.map(i=>[stepDraftId(sequence.steps[i]),clone(sequence.steps[i].drafts??{})]));
 }
 function patchUndoSnapshot(){
  const sequenceContext=!!sequence&&(seqRunning||seqSelected>=0);
@@ -1798,7 +1847,7 @@ function renderSequenceStepAssignment(i){
  if(picker.value!==step.patch)picker.value=step.patch;
  const special=specialStep(step.patch);if(seqPitches[i].disabled!==special)seqPitches[i].disabled=special;
  const label=step.playMode==='mute'?'Mute · '+stepPatchLabel(step.patch):stepPatchLabel(step.patch);if(picker.textContent!==label)picker.textContent=label;
- picker.title=label+(step.randomPitch?' · Random pitch':'')+' · '+pct(step.volume??1);
+ picker.title=label+(step.randomPitch?' · Random Pitches':'')+' · '+pct(step.volume??1);
  if(seqCompactLabels[i].textContent!==label)seqCompactLabels[i].textContent=label;
 }
 function renderSequenceAssignments(){
@@ -1879,24 +1928,17 @@ function stepPaneEditVoice(){
  // A fixed assignment belongs to the step, not the listbox's highlight.
  if(base==='current')return null;
  if(base?.startsWith('saved:')&&validFixedPatch(base))return base;
- if(base==='random'){
-  const fixed=step.fixedPatch,choice=stepPaneChoice;
-  if(step.playMode==='solo'&&(fixed==='current'||fixed?.startsWith('saved:')&&validFixedPatch(fixed)))return fixed==='current'?null:fixed;
-  if(choice==='current'||choice?.startsWith('saved:')&&validFixedPatch(choice))return choice==='current'?null:choice;
-  const last=stepVoice(stepPaneIndex);
-  if(last===null||last?.startsWith('saved:')&&validFixedPatch(last))return last;
-  if(fixed==='current'||fixed?.startsWith('saved:')&&validFixedPatch(fixed))return fixed==='current'?null:fixed;
- }
  return undefined;
 }
 function editStepPanePatch(){
  const i=stepPaneIndex,voice=stepPaneEditVoice();if(i<0||voice===undefined)return;
  if(!ensureCapacityFor(patchForVoice(voice),sequence.steps[i]?.drafts))return;
- const patch=stepPatchFor(i,voice);if(!patch)return;
- // Finish all outgoing gestures and close the pane before installing the
- // exact step sound. Navigation must not be able to restore an older patch.
- stopEnvelopeGestures();switchPalette('matrix-palette');closeStepPane();
+ const patch=voice===null?fitPatch(patchForVoice(null)):stepPatchFor(i,voice);if(!patch)return;
+ // Leave the step pane mounted in the hidden Sequencer. Its search, scroll
+ // and settings are preserved when returning to the step.
+ stopEnvelopeGestures();
  seqSelected=i;seqEditingVoice=voice;seqPreviewPending=false;seqExplicitEdit=true;
+ switchPalette('matrix-palette');
  stepPreviewIndex=i;matrixAllMode=false;newRandomMode=false;$('envelope-new-random').setAttribute('aria-pressed','false');
  selectedPreset=presets.find(p=>'saved:'+p.name===voice)??null;
  restorePreset(patch,false,false,false,!reverbUnlocked,false);
@@ -1946,6 +1988,7 @@ function renderStepPane(){
   $('step-'+key).setAttribute('aria-pressed',count===selected.length?'true':count?'mixed':'false');
  }
  $('step-edit-patch').disabled=stepPaneEditVoice()===undefined;
+ $('step-edit-patch').title=random?'Turn off Random Patch to edit this step':'Open the selected step patch in Matrix';
  if(!anyRandom&&!$('step-random-group-panel').hidden)managedLists.get('step-random-group')?.clear();
  $('step-random-group-panel').hidden=!anyRandom;
  const choices=patchChoices('step-patch-search',null,[['current','Current patch']]);
@@ -1962,9 +2005,9 @@ function renderStepPane(){
  $('step-group-add').disabled=!anyRandom||!stepPaneChoice?.startsWith('saved:')||!(affected.some(index=>!(sequence.steps[index].randomGroup??[]).includes(stepPaneChoice)));
  $('step-group-remove').disabled=!anyRandom||!stepPaneGroupChoice;
 }
-function editStepSettings(i,changes,gesture=null){
+function editStepSettings(i,changes,gesture=null,explicitIndices=null){
  const step=sequence.steps[i];if(!step)return false;
- const ids=editStepIndices(i);
+ const ids=explicitIndices??editStepIndices(i);
  const fields=typeof changes==='function'?changes(step,i):changes;
  const assignment=Object.keys(fields).some(k=>['patch','fixedPatch','randomGroup','playMode','resumePatch'].includes(k));
  const targets=ids;
@@ -2081,7 +2124,7 @@ function setupStepPane(){
   }));
  }
  $('saved-sequence-close').addEventListener('click',closeSequenceMenu);
- document.addEventListener?.('keydown',e=>{if(e.key==='Escape'&&stepPaneIndex>=0){const button=seqPickers[stepPaneIndex];closeStepPane();button?.focus?.();}});
+ document.addEventListener?.('keydown',e=>{if(e.key==='Escape'&&stepPaneIndex>=0&&activePalette==='sequencer-panel'){const button=seqPickers[stepPaneIndex];closeStepPane();button?.focus?.();}});
 }
 // Step transfers use full cloned records, plus an old-index → new-index
 // map. The worklet's existing layout-update path preserves beat deadlines.
@@ -2420,7 +2463,7 @@ function editStepIndices(i){
  if(stepScope==='all')return sequence.steps.map((_,j)=>j);
  if(stepScope==='same'){
   const voice=i===seqSelected&&seqEditingVoice!==undefined?seqEditingVoice:stepScopeVoice(i);
-  if(voice!==undefined)return sequence.steps.flatMap((_,j)=>stepScopeVoice(j)===voice?[j]:[]);
+  if(voice!==undefined)return sequence.steps.flatMap((_,j)=>j===i||stepScopeVoice(j)===voice?[j]:[]);
  }
  const selected=selectedStepIndices();return selected.includes(i)?selected:[i];
 }
@@ -2523,7 +2566,7 @@ function switchPalette(id){
  if(!paletteIds.includes(id))return;
  if(activePalette!==id){
   stopEnvelopeGestures();finishSequenceChange();
-  closeStepPane();closeSavedPatchList();closeSequenceMenu();closeSavedPatchList();setAddMenu(false);
+  if(!seqExplicitEdit)closeStepPane();closeSavedPatchList();closeSequenceMenu();setAddMenu(false);
   clearPinDrag();cancelPointerDrag();stopDragScroll();stepDrag=null;clearStepPreview();
   // Keep every control, its state and scroll position alive; only visibility changes.
   activePalette=id;
@@ -2538,7 +2581,7 @@ function switchPalette(id){
  if(id==='matrix-palette'){syncMatrixControls();renderEnvelopeUI();}
  if(id==='output-palette')renderAudioDiagnostics();
  renderSequenceView();
- if(id==='sequencer-panel'){syncSequenceRowSize();scheduleSequenceFollow(true);}
+ if(id==='sequencer-panel'){if(seqExplicitEdit&&stepPaneIndex===seqSelected&&stepPaneIndex>=0)renderStepPane();syncSequenceRowSize();scheduleSequenceFollow(true);}
 }
 function advancePalette(direction){
  const index=paletteIds.indexOf(activePalette);
@@ -2546,6 +2589,7 @@ function advancePalette(direction){
 }
 function setupPaletteScreens(){
  $('matrix-deselect').addEventListener('click',toggleMatrixAll);
+ $('matrix-return-step').addEventListener('click',returnToEditedStep);
  document.addEventListener?.('keydown',e=>{
   if(e.defaultPrevented||$('shortcut-dialog').open)return;
   if(e.key==='Escape'&&pinDrag)return;
@@ -2597,8 +2641,17 @@ function setupSequenceView(){
  renderSequenceView();
 }
 
+function returnToEditedStep(){
+ if(!seqExplicitEdit||seqSelected<0||!sequence?.steps[seqSelected])return;
+ const i=seqSelected;switchPalette('sequencer-panel');
+ if(stepPaneIndex!==i)openStepPane(i);
+}
 function showMatrixContext(){
  const note=$('matrix-context');if(!note)return;
+ const editing=seqExplicitEdit&&seqSelected>=0&&!seqPreviewPending;
+ $('matrix-step-indicator').hidden=!editing;
+ $('matrix-step-indicator').textContent=editing?(seqRunning?'Live editing step ':'Editing step ')+(seqSelected+1):'';
+ $('matrix-return-step').hidden=!editing;
  note.textContent=seqSelected>=0
   ?'Editing '+stepSelectionLabel()+' · '+(seqPreviewPending?(sequence.steps[seqSelected].patch==='mute'?'Mute — silent':sequence.steps[seqSelected].patch==='open'?'Open — continues previous note':'Random patch — waiting for this step to play'):voiceName(seqEditingVoice))
   :seqRunning?'Matrix paused · Select a step to inspect or edit its patch.':'';
@@ -2635,9 +2688,10 @@ function stepVoice(i){
 }
 function showSelectedStep(){
  if(seqSelected<0)return;
+ if(stepBaseAssignment(sequence.steps[seqSelected])==='random')seqExplicitEdit=false;
  renderSelectedStepStatus();
  const voice=sequence.steps[seqSelected].patch==='random'&&seqEditingVoice!==undefined&&!seqPreviewPending?seqEditingVoice:stepVoice(seqSelected);
- const patch=voice===undefined?null:stepPatchFor(seqSelected,voice);
+ const patch=voice===undefined?null:sharedCurrentEdit()?fitPatch(patchForVoice(null)):stepPatchFor(seqSelected,voice);
  seqEditingVoice=voice;seqPreviewPending=!patch;
  if(!patch){selectedPreset=null;selectedMaster=false;extraSelectedPins.clear();selectedPin=null;selectedSource=null;updatePinReadout();renderEnvelopeUI();updateFrequencyUI();showMatrixContext();return;}
  const freqs=patch.frequency;
@@ -2720,7 +2774,20 @@ function rememberStepPatch(index,voice,edited,retrigger=false){
  if(seqActive===index&&seqLiveNote?.voice===voice)seqLiveNote={...seqLiveNote,patch:edited,frequency:edited.frequency};
  deferSequenceSave();
 }
+function rememberSharedCurrentPatch(patch,retrigger=false){
+ // Remove only obsolete local Current overrides when an explicit shared
+ // Current edit is made. Other named drafts, including on these steps,
+ // remain untouched. Arrangement precedes the live voice update.
+ let changed=false;
+ for(const step of sequence.steps)if(stepBaseAssignment(step)==='current'&&Object.hasOwn(step.drafts??{},'current')){
+  const {current,...rest}=step.drafts;
+  if(Object.keys(rest).length)step.drafts=rest;else delete step.drafts;changed=true;
+ }
+ if(changed)syncSequenceArrangement(false);
+ rememberVoicePatch(null,{...patch,name:'Current patch'},retrigger);
+}
 function rememberRangePatch(voice,patch,retrigger=false,transform=null){
+ if(voice===null&&sharedCurrentEdit()){rememberSharedCurrentPatch(patch,retrigger);return;}
  if(seqSelected<0){rememberVoicePatch(voice,patch,retrigger);return;}
  const before=stepPatchFor(seqSelected,voice);
  for(const index of editStepIndices(seqSelected)){
@@ -3896,7 +3963,7 @@ async function startAudioTest(kind){
    gain.gain.setValueAtTime(.055,t+7.96);gain.gain.linearRampToValueAtTime(0,t+8);
    osc.connect(gain);gain.connect(audio.destination);osc.start(t);osc.stop(t+8.01);
   }else{
-   await audio.audioWorklet.addModule(new URL('./engine-v129.mjs',import.meta.url));
+   await audio.audioWorklet.addModule(new URL('./engine-v130.mjs',import.meta.url));
    if(audioTest!==test)return;
    const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:1,level:1,release:null,endLevel:1,enabled:false};
    const patch={name:'Audio diagnostic',topology:topologyStamp(t),frequency:[440,440,1,1],pins:[{source:0,row:t.output,gain:.5,pan:-1,ampEnv:env},{source:3,row:t.output,gain:.5,pan:1,ampEnv:env}],sourceEnvs:Array(4).fill(env),masterEnv:env,volume:.12,wet:0,decay:.1};
@@ -3920,7 +3987,7 @@ async function startPlayback(mode='matrix',stepVolume=1){
   await resumeAudio(audio);
   if(audio.state!=='running')throw Error('Audio device is not running. Tap Start again.');
   if(!node){
-   await ctx.audioWorklet.addModule(new URL('./engine-v129.mjs',import.meta.url));
+   await ctx.audioWorklet.addModule(new URL('./engine-v130.mjs',import.meta.url));
    activeDSPFactor=dspFactor();
    $('audio-rate').textContent=audio.sampleRate.toLocaleString()+' Hz · DSP '+(audio.sampleRate*activeDSPFactor).toLocaleString()+' Hz';
    const capture=beginDiagnostic(audio,mode);
@@ -3969,7 +4036,7 @@ async function startPlayback(mode='matrix',stepVolume=1){
 }
 async function boot(){
  try{
-  const response=await fetch(new URL('./config-v129.ini',import.meta.url));if(!response.ok)throw Error('Cannot load configuration');const ini=await response.text();
+  const response=await fetch(new URL('./config-v130.ini',import.meta.url));if(!response.ok)throw Error('Cannot load configuration');const ini=await response.text();
   config=parseIni(ini);readStartingTopology();readDSPPreference();readPerformancePreferences();
   readDiagnosticPreference();renderAudioDiagnostics();
   $('diagnostic-download').addEventListener('click',downloadDiagnostic);

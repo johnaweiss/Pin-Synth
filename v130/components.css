@@ -87,36 +87,38 @@ synth-envelope circle:focus-visible{box-shadow:none;stroke:var(--focus-color);st
 .popup-resizable .step-list-column>:not(.step-listbox){flex-shrink:0}
 .console-brand{font-size:clamp(1rem,2vw,1.55rem);letter-spacing:-.035em;white-space:nowrap;margin:0;color:var(--text);font-weight:800}
 .console-brand img{display:block;width:auto;height:clamp(1.7rem,3vw,2.55rem);border-radius:3px}
-.palette-screen-header{display:flex;align-items:center;justify-content:space-between;gap:var(--panel-gap);flex:none;min-height:44px}
 .console-footer{flex:none;min-width:0;color:var(--muted);font-size:.72rem;padding:3px 6px}
 dialog.popup-panel.modeless{position:fixed;inset:8px 8px auto auto;margin:0;z-index:100}
 .env-row-label{color:var(--muted);font-size:.72rem;align-self:center;font-weight:650;white-space:nowrap}
 
 /* Single header/button system for every console. Preserve native button states. */
-:root{--console-button-height:40px;--console-button-font:.9rem;--console-button-gap:4px}
-.instrument .palette>:is(#matrix-screen-header,#sequence-screen-header,#output-screen-header){
- display:flex;align-items:center;justify-content:space-between;gap:8px;
+:root{--console-button-height:40px;--console-button-font:.9rem;--console-button-gap:4px;--console-panel-padding:6px;--console-header-padding:2px}
+.instrument > .palette{padding:var(--console-panel-padding)}
+.instrument .palette>.palette-screen-header{
+ display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex:none;
  grid-column:1/-1;grid-row:1;position:relative;z-index:15;min-height:44px;
- flex-wrap:wrap;margin:0;padding-block:2px;padding-left:2px
+ flex-wrap:wrap;margin:0;padding-block:var(--console-header-padding);padding-left:var(--console-header-padding);padding-right:var(--drawer-clearance)
 }
-.console-heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.instrument .palette :is(#matrix-screen-header,#sequence-screen-header,#output-screen-header) .console-brand{font-size:clamp(1rem,2vw,1.55rem);flex-shrink:0}
-.instrument .palette :is(#matrix-screen-header,#sequence-screen-header,#output-screen-header) .console-actions{
+.console-heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:none;margin:0;min-height:var(--console-button-height)}
+.console-heading h2{font-size:1rem;margin:0;font-weight:750;color:var(--muted)}
+.instrument .palette .palette-screen-header .console-brand{font-size:clamp(1rem,2vw,1.55rem);flex-shrink:0}
+.instrument .palette .palette-screen-header .console-actions{
  display:flex;position:relative;flex:1 1 auto;flex-wrap:wrap;justify-content:flex-end;
  align-items:center;gap:var(--console-button-gap);min-width:0;margin-left:auto;
 }
-.instrument .palette :is(#matrix-screen-header,#sequence-screen-header,#output-screen-header) .console-actions .console-button{
+.console-actions>.patch-save-anchor{position:relative;display:flex;gap:var(--console-button-gap);min-width:0}
+.instrument .palette .palette-screen-header .console-actions .console-button{
  display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;
  width:auto;min-width:0;height:var(--console-button-height);min-height:var(--console-button-height);
  padding:4px 9px;font-size:var(--console-button-font);line-height:1.05;text-align:center;
  border-radius:var(--control-radius);font-weight:750;white-space:nowrap;
 }
-.instrument .palette :is(#matrix-screen-header,#sequence-screen-header,#output-screen-header) .console-actions .console-picker{
+.instrument .palette .palette-screen-header .console-actions .console-picker{
  display:block;max-width:210px;min-width:120px;overflow:hidden;text-overflow:ellipsis;
  padding-right:24px;text-align:left
 }
-.instrument .palette :is(#matrix-screen-header,#sequence-screen-header,#output-screen-header) .console-actions .play{min-width:76px}
-.instrument .palette :is(#matrix-screen-header,#sequence-screen-header,#output-screen-header) .console-actions .console-button[aria-pressed=true]{
+.instrument .palette .palette-screen-header .console-actions .play{min-width:76px}
+.instrument .palette .palette-screen-header .console-actions .console-button[aria-pressed=true]{
  background:var(--accent);color:var(--c-17271d,#17271d);border-color:var(--accent)
 }
 #sequence-more:not([hidden]),#step-pane:not([hidden]){
@@ -129,8 +131,8 @@ dialog.popup-panel.modeless{position:fixed;inset:8px 8px auto auto;margin:0;z-in
 .output-scroll{overflow:auto}
 @media(max-width:750px){
  :root{--console-button-height:34px;--console-button-font:.77rem}
- .instrument .palette :is(#matrix-screen-header,#sequence-screen-header,#output-screen-header) .console-actions .console-button{padding-inline:6px}
- .instrument .palette :is(#matrix-screen-header,#sequence-screen-header,#output-screen-header) .console-actions .console-picker{min-width:110px;max-width:155px;padding-right:24px}
+ .instrument .palette .palette-screen-header .console-actions .console-button{padding-inline:6px}
+ .instrument .palette .palette-screen-header .console-actions .console-picker{min-width:110px;max-width:155px;padding-right:24px}
 }
 .scope-legend{display:flex;gap:12px;font-weight:800;font-size:.8rem}
 .scope-legend span:before{content:"";display:inline-block;width:22px;height:3px;vertical-align:middle;margin-right:5px;background:currentColor}
@@ -142,7 +144,7 @@ dialog.popup-panel.modeless{position:fixed;inset:8px 8px auto auto;margin:0;z-in
 
 /* The shared icon button uses our own silhouettes. No browser emoji or text. */
 :root{--console-icon-size:22px}
-.instrument .palette :is(#matrix-screen-header,#sequence-screen-header,#output-screen-header) .console-actions .icon-button{
+.instrument .palette .palette-screen-header .console-actions .icon-button{
  width:var(--console-button-height);min-width:var(--console-button-height);padding:0
 }
 .icon-button::before{
@@ -164,3 +166,6 @@ dialog.popup-panel.modeless{position:fixed;inset:8px 8px auto auto;margin:0;z-in
 #sequencer-panel > .sequence-status{order:4;margin:0;min-height:1.4em}
 
 .scope-controls .scope-independent{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}.scope-independent input{accent-color:var(--accent);margin:0}
+
+.console-context{font-size:.8rem;font-weight:750;color:var(--accent);white-space:nowrap}
+.console-actions .console-button[hidden],.console-context[hidden]{display:none!important}

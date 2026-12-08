@@ -5,8 +5,6 @@ html,body{height:100%;max-height:100%;min-height:0;overflow:hidden;overscroll-be
 .instrument{height:100dvh;min-height:0;max-height:100dvh;display:flex;flex-direction:column;gap:var(--screen-gap);margin:0;padding:5px 0 max(5px,env(safe-area-inset-bottom,0px)) 5px;overflow:hidden;position:relative}
 .instrument > .palette{flex:1 1 0;min-height:0;height:auto;max-height:100%;display:flex;flex-direction:column;gap:6px;overflow:hidden;margin:0;box-shadow:0 2px 0 var(--c-090c0e,#090c0e)}
 .instrument > .palette[hidden],.matrix-control-frame[hidden],.matrix-control-frame [hidden],.matrix-more[hidden]{display:none!important}
-.matrix-palette{padding:7px 6px 6px}
-.matrix-palette .top{flex:none;align-items:center;margin:0;padding:2px;gap:7px}
 .matrix-palette h1{font-size:clamp(1.05rem,3.8vw,1.7rem);margin:0;letter-spacing:-.035em}
 .matrix-palette .transport{gap:6px;flex-direction:row;align-items:center}
 .matrix-palette .transport .status{font-size:.69rem}
@@ -43,50 +41,38 @@ html,body{height:100%;max-height:100%;min-height:0;overflow:hidden;overscroll-be
 .matrix-control-content .envelope-panel .panel-title{margin-bottom:6px}
 .matrix-control-content .envelope-caption{font-size:.72rem;margin:4px 0}
 .matrix-control-content .envelope-enable,.matrix-control-content .envelope-actions button{min-height:38px}
-.matrix-toolbar{flex:none;position:relative;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;align-items:stretch}
-.matrix-toolbar>button,.matrix-toolbar>.patch-save-anchor>button,.matrix-toolbar>.saved-patch-anchor>button{min-height:43px;font-size:.8rem;padding:4px 5px;white-space:normal;font-weight:750;width:100%}
 .matrix-toolbar .saved-patch-anchor{min-width:0}
 .matrix-toolbar .saved-patch-pane{right:auto;left:0;bottom:calc(100% + 6px);top:auto;width:min(280px,calc(100vw - var(--scroll-gutter) - 20px));height:min(50dvh,24rem);z-index:30}
 
 .matrix-more{position:absolute;bottom:calc(100% + 6px);right:0;width:min(100%,300px);max-height:54dvh;overflow:auto;padding:10px;display:grid;gap:8px;z-index:30;font-size:.8rem}
 .matrix-more-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .matrix-more-actions button{min-height:42px;display:block;background:var(--well);border:1px solid var(--line);border-radius:5px;color:var(--text)}
-.output-panel{padding:10px;gap:8px}
 .output-panel .panel-title{flex:none;margin:0}
 .output-scroll{flex:1 1 0;min-height:0;overflow:visible}
 .output-scroll .output-controls{display:grid;grid-template-columns:1fr;gap:14px;padding:6px}
 .output-scroll .output-controls .control{border:1px solid var(--line);background:var(--well);border-radius:7px;padding:12px}
 .output-scroll .output-controls .control input{height:36px;margin:8px 0 0}
 .output-scroll #reverb-mode-description{padding:0 6px}
-.instrument .sequencer-panel{padding:7px 6px;gap:5px}
 .instrument .sequence-scroll{min-height:0;max-height:none;flex:1 1 0}
 .instrument .sequence-row-actions.has-selection{max-height:25%}
-.instrument .seq-toolbar{flex:none}
 #error{flex:0 0 auto;min-height:1.5em;max-height:3.1em;overflow:auto;opacity:0;transition:opacity .35s;color:var(--text);margin:0;background:var(--panel)}#error.visible{opacity:1}
 @media(max-width:650px){
  :root{--scroll-gutter:34px}
- .matrix-toolbar{grid-template-columns:repeat(4,minmax(0,1fr))}
- .matrix-toolbar #matrix-more-toggle{grid-column:4}
  .matrix-toolbar .saved-patch-pane{left:auto;right:calc(-100% - 4px);width:min(270px,calc(100vw - var(--scroll-gutter) - 18px))}
  .matrix-control-content .editors{grid-template-columns:1fr}
  .matrix-palette .transport .status{max-width:80px;overflow:hidden;text-overflow:ellipsis}
  .matrix-note{font-size:.62rem;gap:6px}
 }
 @media(max-width:390px){
- .matrix-palette .top{gap:3px}
  .matrix-palette .transport .status{font-size:.63rem;max-width:58px}
  .matrix-control-content .editor .panel-title .source-label{font-size:.66rem!important}
- .matrix-toolbar>button,.matrix-toolbar>.patch-save-anchor>button,.matrix-toolbar>.saved-patch-anchor>button{font-size:.73rem}
 }
 @media(max-height:490px){
- .matrix-palette .top{padding:0}
- .matrix-toolbar>button,.matrix-toolbar>.patch-save-anchor>button,.matrix-toolbar>.saved-patch-anchor>button{min-height:33px}
  :root{--nav-height:33px}
  .matrix-note{display:none}
  .matrix-control-heading #matrix-deselect{min-height:29px}
  .matrix-control-content .editor{padding:3px}
  .matrix-control-content .editor input[type=range]{height:22px}
- .seq-toolbar button{min-height:34px}
 }
 /* Anchor the patch list to the complete toolbar, not a narrow button cell. */
 .matrix-toolbar .saved-patch-anchor{position:static}
@@ -158,8 +144,6 @@ html,body{height:100%;max-height:100%;min-height:0;overflow:hidden;overscroll-be
 .seq-toolbar .step-volume-boost button{min-height:32px;min-width:70px;font-size:.72rem;padding:4px 8px}
 .step-pane-controls button[aria-pressed=mixed]{border-color:var(--pin);border-style:dashed;color:var(--pin)}
 
-.matrix-toolbar{grid-template-columns:repeat(6,minmax(0,1fr))}
-@media(max-width:650px){.matrix-toolbar{grid-template-columns:repeat(3,minmax(0,1fr))}.matrix-toolbar #matrix-more-toggle{grid-column:auto}}
 .matrix-control-heading #matrix-deselect[aria-pressed=true]{color:var(--pin);border-color:var(--pin)}
 @media(max-height:460px){.output-scroll .output-controls{gap:4px;padding:2px}.output-scroll .output-controls .control{padding:4px 8px}.output-scroll .output-controls .control input{height:28px;margin:2px 0}}
 
@@ -216,7 +200,6 @@ synth-envelope .env-end,synth-envelope .env-start{cursor:grab}
    A narrow viewport pans the entire console; it never rearranges its panes. */
 .instrument:has(.matrix-palette:not([hidden])){width:calc(100vw - var(--scroll-gutter));min-width:960px;max-width:1320px}
 .instrument>.matrix-palette{display:grid;grid-template-columns:minmax(0,1fr) minmax(315px,36%);grid-template-rows:auto minmax(0,1fr);align-items:stretch}
-.matrix-palette #matrix-screen-header{grid-column:1/-1;grid-row:1}
 .matrix-palette .matrix-panel{grid-column:1;grid-row:2;min-width:0}
 .matrix-palette .matrix-control-frame{grid-column:2;grid-row:2;min-width:0;align-self:start}
 .matrix-palette .matrix-control-content .envelope-grid,.matrix-palette .matrix-control-content .editors{grid-template-columns:1fr}
@@ -238,11 +221,6 @@ synth-envelope .env-held-end{opacity:.7}
 
 /* Matrix console: commands and readouts above the grid, shared controls
    always visible; only the large matrix itself scrolls. */
-.matrix-palette #matrix-screen-header{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:6px;position:relative;z-index:15}
-.matrix-palette #matrix-screen-header h1{font-size:clamp(1rem,2vw,1.55rem);white-space:nowrap}
-.matrix-palette #matrix-screen-header .matrix-toolbar{grid-column:2;grid-row:1;grid-template-columns:repeat(6,60px);gap:3px}
-.matrix-palette #matrix-screen-header .matrix-toolbar>button,.matrix-palette #matrix-screen-header .matrix-toolbar>.patch-save-anchor>button{min-height:32px;padding:3px 5px;font-size:.68rem;line-height:1.05;text-align:center;white-space:normal}
-.matrix-palette #matrix-screen-header .transport .play{min-height:32px;min-width:62px;font-size:.73rem;padding:3px 6px}
 .matrix-palette #matrix-screen-header .matrix-more{bottom:auto;top:calc(100% + 6px);width:min(310px,90vw)}
 .matrix-palette #matrix-screen-header .saved-patch-pane{bottom:auto;top:calc(100% + 6px)}
 .matrix-stats #pin-count{color:var(--muted);font-size:.73rem;white-space:nowrap}
@@ -276,13 +254,6 @@ body:has(.matrix-palette:not([hidden])),body:has(#sequencer-panel:not([hidden]))
 body:has(.matrix-palette:not([hidden])){min-width:calc(960px + var(--scroll-gutter))}
 body:has(#sequencer-panel:not([hidden])){min-width:calc(385px + var(--scroll-gutter))}
 .instrument:has(#sequencer-panel:not([hidden])){min-width:385px}
-.matrix-palette #matrix-screen-header .matrix-toolbar>button,.matrix-palette #matrix-screen-header .matrix-toolbar>.patch-save-anchor>button{min-width:0;grid-column:auto;grid-row:1}
-.matrix-palette #matrix-screen-header .transport .play{white-space:nowrap}
-.instrument .seq-toolbar{grid-template-columns:repeat(4,minmax(0,1fr)) minmax(66px,1.25fr)}
-.instrument .seq-toolbar>#sequence-more-toggle,.instrument .seq-toolbar>#sequence-follow,.instrument .seq-toolbar>#sequence-row-mode,.instrument .seq-toolbar>#sequence-undo,.instrument .seq-toolbar>#sequence-play{grid-column:auto;grid-row:1;white-space:nowrap}
-@media(max-width:650px){
- .instrument .seq-toolbar>button{font-size:.73rem}
-}
 
 /* Drawer remains at the viewport corner. Only headers leave room for it. */
 :root{--scroll-gutter:0px;--drawer-clearance:46px}
@@ -290,11 +261,6 @@ body:has(#sequencer-panel:not([hidden])){min-width:calc(385px + var(--scroll-gut
 .instrument:has(.matrix-palette:not([hidden])){width:100%;min-width:960px;max-width:none}
 body:has(.matrix-palette:not([hidden])){min-width:960px}
 body:has(#sequencer-panel:not([hidden])){min-width:385px}
-.palette-screen-header{padding-right:var(--drawer-clearance)!important;min-height:40px}
-.matrix-palette #matrix-screen-header{grid-template-columns:minmax(0,1fr) auto auto;gap:6px}
-.matrix-palette #matrix-screen-header .matrix-toolbar{grid-template-columns:repeat(7, minmax(70px,auto));gap:4px}
-.matrix-palette #matrix-screen-header .matrix-toolbar>button,.matrix-palette #matrix-screen-header .matrix-toolbar>.patch-save-anchor>button{min-height:40px;font-size:calc(.68rem + 2pt);padding:4px 8px;line-height:1.05;text-align:center}
-.matrix-palette #matrix-screen-header .transport .play{height:40px;font-size:calc(.73rem + 2pt)}
 .matrix-palette #matrix-screen-header #matrix-add-menu{right:75px;width:160px;z-index:31}
 #matrix-add-menu button{min-height:42px;font-size:.9rem}
 #matrix-add-menu[hidden]{display:none!important}
@@ -322,11 +288,6 @@ body:has(#sequencer-panel:not([hidden])){min-width:385px}
    not by a vacant flexible column. Only the matrix contents scroll. */
 .instrument:has(.matrix-palette:not([hidden])){min-width:750px}
 body:has(.matrix-palette:not([hidden])){min-width:750px}
-.matrix-palette #matrix-screen-header{grid-template-columns:minmax(max-content,1fr) max-content max-content;justify-content:end;gap:8px}
-.matrix-palette #matrix-screen-header .matrix-toolbar{grid-template-columns:repeat(6,max-content);gap:4px}
-.matrix-palette #matrix-screen-header .matrix-toolbar>button,.matrix-palette #matrix-screen-header .matrix-toolbar>.patch-save-anchor>button{width:auto;padding-inline:7px;min-width:0}
-.matrix-palette #matrix-screen-header .matrix-toolbar #matrix-add-toggle{padding-inline:7px}
-.matrix-palette #matrix-screen-header h1{font-size:clamp(1rem,2vw,1.55rem)}
 .matrix-scroll{contain:paint}
 .matrix-palette #matrix-screen-header #matrix-add-menu{left:0;right:auto}
 
@@ -361,7 +322,6 @@ synth-envelope[data-bypassed] .env-line{stroke:var(--muted);stroke-dasharray:4 4
 .diagnostic-detail-switch{display:inline-flex;align-items:center;gap:8px;font-size:.9rem}.diagnostic-detail-switch input{margin:0}.diagnostic-detail-switch:has(input:disabled){opacity:.55}
 
 /* Confirmation anchored below Save without changing the command row height. */
-.matrix-toolbar>.patch-save-anchor{position:relative;display:grid;min-width:0;grid-column:auto;grid-row:1}
 .patch-save-notice{position:absolute;top:calc(100% + 4px);left:50%;transform:translateX(-50%);z-index:32;width:max-content;max-width:min(240px,65vw);padding:6px 10px;border:1px solid var(--accent);border-radius:6px;background:var(--panel);color:var(--accent);font-size:.82rem;font-weight:650;line-height:1.25;text-align:center;overflow-wrap:anywhere;box-shadow:0 3px 9px #0006;pointer-events:none;opacity:0;transition:opacity .4s ease}
 .patch-save-notice.visible{opacity:1;transition:none}
 @media(prefers-reduced-motion:reduce){.patch-save-notice{transition:none}}
@@ -382,8 +342,6 @@ synth-envelope[data-bypassed] .env-line{stroke:var(--muted);stroke-dasharray:4 4
 #step-pane{height:min(74dvh,38rem);min-height:min(360px,calc(100dvh - 8px));max-height:calc(100dvh - 8px);gap:5px}
 @media(max-height:560px){#step-pane{height:min(89dvh,100dvh - 8px);padding:6px;gap:3px}}
 
-.matrix-toolbar>.patch-save-anchor{grid-template-columns:auto auto;gap:4px}
-.matrix-palette #matrix-screen-header .matrix-toolbar>.patch-save-anchor>button{white-space:nowrap}
 
 /* Pin drag is captured only on a connected route; empty sockets can still scroll. */
 .matrix-cell button.connected{touch-action:none}
@@ -420,8 +378,6 @@ synth-envelope[data-bypassed] .env-line{stroke:var(--muted);stroke-dasharray:4 4
 .matrix-control-content .envelope-grid,.matrix-control-content .editors{min-width:0}
 .matrix-control-content label.envelope-enable{padding:4px 6px;gap:4px;font-size:.7rem}
 .matrix-control-content .env-value{min-width:0}
-.matrix-palette #matrix-screen-header .matrix-toolbar{grid-template-columns:repeat(7,max-content);gap:3px}
-.matrix-palette #matrix-screen-header .transport #trigger{height:40px;min-height:32px;font-size:calc(.68rem + 2pt);padding:4px 7px}
 .matrix-palette #matrix-screen-header #matrix-add-menu{width:min(235px,90vw)}
 #matrix-add-reason{font-size:.78rem;margin:2px 4px;line-height:1.3}
 .output-scope{min-width:0;display:flex;flex-direction:column;gap:6px;padding:7px;box-shadow:none}
@@ -462,14 +418,9 @@ synth-envelope[data-no-vertical-drag] .env-drag-line,synth-envelope[data-disable
 .matrix-control-content{display:flex;flex-direction:column;gap:var(--section-gap)}
 .matrix-control-content .envelope-grid,.matrix-control-content .editors{gap:var(--section-gap)}
 .instrument>.palette{gap:var(--panel-gap)}
-.palette-screen-header h2{font-size:.95rem;margin:0;color:var(--muted)}
 .palette-screen-header .sequence-status{margin-left:auto}
-.matrix-palette #matrix-screen-header h1{font-size:clamp(1rem,2vw,1.55rem)}
 
-.matrix-palette #matrix-screen-header .matrix-toolbar{display:flex;flex-wrap:wrap;justify-content:flex-end}
-.matrix-toolbar .saved-patch-anchor>button{max-width:170px;min-width:94px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .matrix-palette #matrix-screen-header .saved-patch-pane{position:absolute;top:calc(100% + 6px);left:0;right:auto;width:min(340px,90vw);max-height:70dvh;height:auto}
-#sequence-more-toggle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* Mixed values are still editable. Use a neutral, hatched track and a
  * neutral thumb, so a displayed representative value isn't mistaken for unanimity. */
 .panel input[type=range].mixed-values{accent-color:var(--muted);appearance:none;-webkit-appearance:none;background:transparent}

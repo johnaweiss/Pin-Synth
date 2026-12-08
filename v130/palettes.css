@@ -7,8 +7,6 @@ html{scroll-behavior:auto;scroll-snap-type:none;scroll-padding:0}
 @media(hover:none) and (pointer:coarse){html{scroll-snap-type:y mandatory}}
 .instrument{display:flex;flex-direction:column;gap:var(--palette-gap);padding-block:0 calc(8dvh + 12px + env(safe-area-inset-bottom,0px))}
 .palette{min-width:0;scroll-snap-align:start;scroll-margin-block:0;border:1px solid var(--c-3b464b,#3b464b);border-right-color:var(--c-181d20,#181d20);border-bottom-color:var(--c-121719,#121719);border-top-color:var(--c-596368,#596368);border-left-color:var(--c-465156,#465156);border-radius:12px;background:var(--panel);box-shadow:0 3px 0 var(--c-090c0e,#090c0e)}
-.matrix-palette{padding:10px 6px 6px}
-.matrix-palette .top{padding:4px;margin-bottom:10px}
 .matrix-palette footer{margin:10px 4px 5px}
 .output-panel,.sequencer-panel{margin:0}
 .palette-nav{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
@@ -18,7 +16,7 @@ html{scroll-behavior:auto;scroll-snap-type:none;scroll-padding:0}
 .patch-command-group #back{min-width:64px;white-space:nowrap}
 .patch-command-group #back:disabled{opacity:.65}
 .matrix-actions button,.matrix-actions select,.envelope-actions button,.reverb-unlock,.seq-shortcut{min-height:44px}
-.sequencer-panel{height:max(360px,calc(100dvh - 22px));max-height:none;display:flex;flex-direction:column;padding:8px 6px;gap:6px;overflow:hidden}
+.sequencer-panel{height:max(360px,calc(100dvh - 22px));max-height:none;display:flex;flex-direction:column;gap:6px;overflow:hidden}
 .sequence-scroll{flex:1 1 0;max-height:none;min-height:90px;overscroll-behavior-y:auto;overflow-y:auto;contain:layout paint}
 .sequence-scroll.following{overscroll-behavior-y:contain}
 .sequence-row{grid-template-columns:repeat(var(--sequence-columns),minmax(0,1fr)) var(--row-checkbox-width);gap:4px;content-visibility:auto;contain-intrinsic-size:auto 242px}
@@ -27,9 +25,6 @@ html{scroll-behavior:auto;scroll-snap-type:none;scroll-padding:0}
 .seq-step{border-width:2px;border-color:var(--c-3b4549,#3b4549);padding:7px 3px}
 .seq-step.selected{padding:7px 3px}
 .seq-step-label{min-height:38px}
-.seq-toolbar{position:relative;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(66px,1.25fr);gap:4px;align-items:stretch;flex:none}
-.seq-toolbar button{min-height:48px;font-size:.8rem;padding:4px 2px}
-.seq-toolbar #sequence-play{font-size:.9rem;min-width:0}
 /* Overlay is anchored to the toolbar, not part of the frame's flow. */
 .sequence-more{position:absolute;right:0;bottom:calc(100% + 6px);z-index:8;width:min(100%,23rem);max-height:min(64dvh,27rem);padding:10px;overflow:auto;overscroll-behavior:contain}
 .sequence-more .sequence-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-items:stretch}
@@ -65,14 +60,6 @@ html{scroll-behavior:auto;scroll-snap-type:none;scroll-padding:0}
 .sequence-scroll{order:1}
 .row-edit-hint,.seq-legend{order:2}
 .sequence-row-actions{order:3}
-.seq-toolbar{order:5}
-@media(max-width:390px){
- .seq-toolbar{grid-template-columns:repeat(3,minmax(0,1fr))}
- .seq-toolbar #sequence-follow{grid-column:3}
- .seq-toolbar #sequence-row-mode{grid-column:1;grid-row:2}
- .seq-toolbar #sequence-undo{grid-column:2;grid-row:2}
- .seq-toolbar #sequence-play{grid-column:3;grid-row:2}
-}
 
 /* One shared editor, outside the scroll container. It never resizes rows or
    blocks playback, and remains anchored in both zoom modes. */
