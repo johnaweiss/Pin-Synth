@@ -1,3 +1,4 @@
+import {bindPopupPanel} from './popup-panel.mjs';
 /** Reusable number spinner; drag in ticks, fling with exponential friction. */
 /** @typedef {{min:number,max:number,step:number,getValue:()=>number,setValue:(v:number)=>void,pixelsPerTick?:number|(()=>number),friction?:number,axis?:"x"|"xy",desktopJog?:boolean,vertical?:{min:number,max:number|(()=>number),step:number,getValue:()=>number,setValue:(v:number)=>void,pixelsPerTick:number|(()=>number)},horizontalEnabled?:()=>boolean,fling?:boolean,coalesce?:boolean,onStart?:()=>void,onEnd?:()=>void,onTap?:()=>void,isEnabled?:()=>boolean}} SpinnerOptions */
 /** @param {number} value @param {number} min @param {number} max @param {number} step */
@@ -179,11 +180,11 @@ export function octaveSemitoneText(value){
 const envelopeTimeControls=[['delay','Delay'],['attack','Attack'],['sustain','Sustain'],['release','Release']];
 const envelopeLevelControls=[['startLevel','Start'],['level','Max'],['endLevel','End']];
 export function mountEnvelopeEditors(host){
- const row=(kind,fields,style)=>'<div class="env-'+style+'-row"><span class="env-row-label">'+(style==='time'?'Duration':kind==='freq'?'Frequency':'Amplitude')+'</span>'+fields.map(([field,label])=>'<div class="env-value"><span>'+label+'</span><output id="'+kind+'-'+field+'-value" tabindex="0">—</output>'+ (kind==='freq'&&style==='level'?'<span class="octave-semitone-readout" id="'+kind+'-'+field+'-octaves"></span>':'')+'<button class="distribution-spin" id="'+kind+'-'+field+'-distribution" type="button" aria-label="'+label+' New Random distribution" hidden>0%</button></div>').join('')+'</div>';
+ const row=(kind,fields,style)=>'<div class="env-'+style+'-row"><span class="env-row-label">'+(style==='time'?'Duration':kind==='freq'?'Frequency':'Amplitude')+'</span>'+fields.map(([field,label])=>'<div class="env-value"><span>'+label+'</span><output id="'+kind+'-'+field+'-value" tabindex="0">—</output>'+ (kind==='freq'&&style==='level'?'<span class="octave-semitone-readout" id="'+kind+'-'+field+'-octaves"></span>':'')+'<button class="distribution-spin" id="'+kind+'-'+field+'-distribution" type="button" aria-label="'+label+' Random envelope distribution" hidden>0%</button></div>').join('')+'</div>';
  host.innerHTML=[['amp','Amplitude'],['freq','Frequency']].map(([kind,title])=>{
   const graph='<synth-envelope id="'+kind+'-graph"></synth-envelope>';
   const viewport=kind==='freq'?'<div class="freq-graph-row"><div class="freq-scale-control"><output id="freq-scale" tabindex="0" aria-label="Vertical frequency scale in octaves" title="Drag, scroll or type to set visible octave span">4</output><span id="freq-scale-unit">oct</span></div>'+graph+'</div>':graph;
-  return '<div class="envelope-editor" id="'+kind+'-editor"><div class="env-heading"><div class="env-title"><h3 id="'+kind+'-heading">'+title+' envelope</h3><span class="env-bypass-status" id="'+kind+'-envelope-status" hidden></span></div></div><div class="env-profile"><button type="button" class="profile-picker" id="'+kind+'-profile" aria-haspopup="dialog">Unsaved</button><button type="button" id="'+kind+'-profile-save">Save</button><button type="button" id="'+kind+'-profile-delete">Delete</button></div>'+viewport+'<div class="env-values" aria-label="'+title+' envelope parameters">'+row(kind,envelopeTimeControls,'time')+row(kind,envelopeLevelControls,'level')+'</div></div>';
+  return '<div class="envelope-editor" id="'+kind+'-editor"><div class="env-heading"><div class="env-title"><h3 id="'+kind+'-heading">'+title+' envelope</h3><span class="env-bypass-status" id="'+kind+'-envelope-status" hidden></span></div></div><div class="envelope-editor-toggles"><label class="envelope-enable target-envelope-toggle"><input id="'+kind+'-envelope-enabled" type="checkbox"><span id="'+kind+'-enable-label">Enabled</span></label><label class="envelope-enable"><input id="global-'+(kind==='amp'?'amplitude':'frequency')+'-envelopes" type="checkbox" role="switch" checked aria-label="Enable all '+title.toLowerCase()+' envelopes"><span>Global enabled</span></label></div><div class="env-profile"><button type="button" class="profile-picker" id="'+kind+'-profile" aria-haspopup="dialog">Unsaved</button><button type="button" id="'+kind+'-profile-save">Save</button><button type="button" id="'+kind+'-profile-delete">Delete</button></div>'+viewport+'<div class="env-values" aria-label="'+title+' envelope parameters">'+row(kind,envelopeTimeControls,'time')+row(kind,envelopeLevelControls,'level')+'</div></div>';
  }).join('');
 }
 
@@ -215,15 +216,35 @@ export function bindConsoleDropdown(toggle,menu,{doc=globalThis.document,dismiss
  return {close};
 }
 /** One native split Save button, shared markup and event handling on each saving console. */
-export function mountSaveControl(host,kind,save,{doc=globalThis.document}={}){
+export function mountSaveControl(host,kind,save,{doc=globalThis.document,chooseName}={}){
  const primary=kind==='patch'?'save':'save-'+kind,options=kind+'-save-options',menu=kind+'-save-menu',as='save-'+kind+'-as';
  const label=kind[0].toUpperCase()+kind.slice(1)+' save options';
  host.innerHTML='<button class="save-button console-button" id="'+primary+'" type="button" disabled>Save</button><button class="save-button console-button console-dropdown-toggle" id="'+options+'" type="button" aria-label="'+label+'" title="Save options" aria-expanded="false" aria-controls="'+menu+'" disabled></button><div class="console-dropdown-menu" id="'+menu+'" role="group" aria-label="'+label+'" hidden><button class="save-button" id="'+as+'" type="button">Save As</button></div>'+host.innerHTML;
  const button=doc.getElementById(primary),toggle=doc.getElementById(options),action=doc.getElementById(as);
  const dropdown=bindConsoleDropdown(toggle,doc.getElementById(menu),{doc});
  button.addEventListener('click',()=>{dropdown.close();save(false);});
- action.addEventListener('click',()=>{dropdown.close();save(true);});
+ action.addEventListener('click',async()=>{dropdown.close();if(!chooseName)return save(true);const name=await chooseName(kind);if(name!==null)return save(true,name);});
  return {close:dropdown.close,setEnabled(enabled,asEnabled=enabled){button.disabled=!enabled;toggle.disabled=action.disabled=!asEnabled;if(!asEnabled)dropdown.close();},setTitle(title){button.title=title;}};
+}
+/** Shared naming dialog for Save As and Rename. */
+export function mountLibraryNameDialog({doc=globalThis.document}={}){
+ const dialog=doc.createElement('dialog');dialog.className='popup-panel duplicate-dialog';dialog.setAttribute('aria-labelledby','library-name-title');
+ dialog.innerHTML='<form method="dialog"><header class="popup-header"><h2 id="library-name-title"></h2></header><label for="library-name-input">Name</label><input id="library-name-input" class="patch-search" type="text" required maxlength="80" autocomplete="off"><div class="duplicate-actions"><button type="button" class="save-button" data-name-cancel>Cancel</button><button type="submit" class="save-button" value="confirm"></button></div></form>';
+ doc.body.append(dialog);bindPopupPanel(dialog,{dialog:true,modal:true,doc,host:doc.defaultView});
+ const input=dialog.querySelector('input'),title=dialog.querySelector('h2'),form=dialog.querySelector('form'),confirm=dialog.querySelector('[value=confirm]');
+ let pending=null,validate=()=>null;
+ input.addEventListener('input',()=>input.setCustomValidity(''));
+ dialog.querySelector('[data-name-cancel]').addEventListener('click',()=>dialog.close('cancel'));
+ form.addEventListener('submit',e=>{
+  e.preventDefault();const name=input.value.trim(),problem=validate(name)||(!name?'Enter a name.':'');
+  input.setCustomValidity(problem);if(problem){input.reportValidity();return;}dialog.close('confirm');
+ });
+ dialog.addEventListener('close',()=>{const resolve=pending;pending=null;resolve?.(dialog.returnValue==='confirm'?input.value.trim():null);});
+ return {open({title:heading,initial='',action='Save',validate:check=()=>null}){
+  if(pending)return Promise.resolve(null);
+  title.textContent=heading;confirm.textContent=action;input.value=initial;input.setCustomValidity('');validate=check;dialog.returnValue='cancel';
+  return new Promise(resolve=>{pending=resolve;dialog.showModal();input.focus();input.select();});
+ }};
 }
 /** Icon geometry and visual presentation are entirely in shared CSS. */
 export function setTransportIcon(button,icon,label){

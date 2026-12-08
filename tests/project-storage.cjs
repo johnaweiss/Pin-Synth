@@ -1,0 +1,133 @@
+// End-to-end tests against real Chromium IndexedDB, OPFS, worker and UI.
+const assert=require('node:assert/strict');
+const {createServer}=require('node:http');
+const {readFile}=require('node:fs/promises');
+const {resolve,extname,sep}=require('node:path');
+const {chromium}=require('playwright');
+const root=resolve(__dirname,'..');
+const types={'.html':'text/html','.css':'text/css','.mjs':'text/javascript','.js':'text/javascript','.json':'application/json','.svg':'image/svg+xml','.ini':'text/plain','.png':'image/png'};
+const server=createServer(async(req,res)=>{
+ const pathname=new URL(req.url,'http://localhost').pathname;
+ if(pathname==='/seed'){res.writeHead(200,{'Content-Type':'text/html'}).end('<!doctype html><title>Storage seed</title>');return;}
+ const file=resolve(root,'.'+pathname.replace(/^\/$/,'/index.html'));if(!file.startsWith(root+sep)){res.writeHead(403).end();return;}
+ try{res.writeHead(200,{'Content-Type':types[extname(file)]??'application/octet-stream','Cache-Control':'no-store'}).end(await readFile(file));}catch{if(!res.headersSent)res.writeHead(404);res.end();}
+});
+async function run(){
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const browser=await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{});
+ try{
+  const page=await browser.newPage({viewport:{width:1280,height:880},serviceWorkers:'block',acceptDownloads:true});
+  const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  page.on('console',async m=>{if(m.text().startsWith('Pin Synth project'))console.log(m.text(),await m.args().at(-1)?.jsonValue().catch(()=>null));});
+  const url='http://127.0.0.1:'+server.address().port;
+  await page.goto(url+'/seed');
+  await page.evaluate(async()=>{
+   // Simulate a prior installation. No legacy project is migrated.
+   const open=indexedDB.open('patch-matrix-storage-v1',1);
+   open.onupgradeneeded=()=>open.result.createObjectStore('records',{keyPath:'key'});
+   const db=await new Promise((r,j)=>{open.onsuccess=()=>r(open.result);open.onerror=()=>j(open.error);});
+   const tx=db.transaction('records','readwrite');tx.objectStore('records').put({key:'pin-synth-project-catalog-v1',value:{active:'Old Project',projects:[{name:'Old Project',patches:[],sequences:[]}]}});
+   await new Promise((r,j)=>{tx.oncomplete=r;tx.onerror=()=>j(tx.error);});db.close();
+  });
+  await page.goto(url);await page.locator('#global-menu-toggle').click();
+  const go=async id=>{
+   const menu=page.locator('#global-menu');if(!(await menu.isVisible()))await page.locator('#global-menu-toggle').click();
+   await menu.locator('[data-screen="'+id+'"]').click();await menu.locator('#global-menu-close').click();await page.locator('#'+id).waitFor({state:'visible'});
+  };
+  const waitReady=()=>page.waitForFunction(()=>!document.querySelector('#instrument').inert&&!document.querySelector('#save-project').disabled&&document.querySelector('#project-status').textContent.includes('patches'));
+  const status=()=>page.locator('#project-status').innerText();
+  await page.locator('[data-screen="projects-palette"]').click();await page.locator('#global-menu-close').click();await waitReady();
+  assert.match(await status(),/^Unsaved/);assert.equal(await page.locator('#project-list [role=option][value="Old Project"]').count(),0);
+  const snapshot=()=>page.evaluate(async()=>{
+   const {decodeArchive}=await import('/v141/archive-codec.mjs');
+   const db=await new Promise((r,j)=>{const open=indexedDB.open('pin-synth-storage-v2',1);open.onsuccess=()=>r(open.result);open.onerror=()=>j(open.error);});
+   const records=await new Promise((r,j)=>{const q=db.transaction('records','readonly').objectStore('records').getAll();q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error);});db.close();
+   const raw=Object.fromEntries(records.map(x=>[x.key,decodeArchive(x.value)]));
+   const manifest=raw['pin-synth-project-manifest-v2'];
+   const dir=await (await navigator.storage.getDirectory()).getDirectoryHandle('pin-synth-projects-v2');
+   const files={};for await(const [name,handle] of dir.entries()){const blob=await handle.getFile();files[name]={size:blob.size};}
+   return {manifest,records:raw,files,binary:records.every(x=>x.value instanceof Uint8Array)};
+  });
+  const first=await snapshot();assert.ok(first.binary);assert.deepEqual(first.manifest.projects.map(p=>p.name),['Demo']);assert.equal(Object.keys(first.files).length,2);
+  console.log('PASS fresh binary storage ignores old app data');
+  await go('matrix-palette');
+  // A change while the sequencer is hidden must not construct its rows.
+  assert.equal(await page.locator('#sequence-steps .seq-step').count(),0);
+  await page.locator('#random').click();
+  async function saveAs(kind,name){
+   await page.locator('#'+kind+'-save-options').click();await page.locator('#save-'+kind+'-as').click();
+   const input=page.locator('#library-name-input');await input.waitFor({state:'visible'});assert.equal(await input.inputValue(),'');
+   await input.fill(name);await input.press('Enter');
+   await input.waitFor({state:'hidden'});
+  }
+  await saveAs('patch','Test Patch');
+  await page.waitForFunction(()=>document.querySelector('#saved-patches').textContent.includes('Test Patch'));
+  await go('sequencer-panel');assert.ok(await page.locator('#sequence-steps .seq-step').count());
+  await saveAs('sequence','Test Sequence');await page.waitForFunction(()=>document.querySelector('#saved-sequences').value==='Test Sequence');
+  await go('projects-palette');await saveAs('project','Test Project');await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Test Project'));await waitReady();
+  assert.match(await status(),/^Test Project.*1 patch.*1 sequence/);
+  let saved=await snapshot();assert.ok(saved.binary);assert.equal(saved.manifest.active,'Test Project');assert.equal(saved.manifest.projects[0].file,first.manifest.projects[0].file);
+  const exportButton=page.locator('#project-list-actions button').filter({hasText:/^Export current$/i});
+  const downloadPromise=page.waitForEvent('download');await exportButton.click();const download=await downloadPromise;
+  const {decodeArchive}=await import('../v141/archive-codec.mjs');const exported=decodeArchive(await readFile(await download.path()));
+  assert.equal(exported.name,'Test Project');assert.equal(exported.patches[0].name,'Test Patch');assert.equal(exported.sequences[0].name,'Test Sequence');assert.ok(exported.workspace.history.length);
+  assert.ok(exported.workspace.state.current);assert.ok(exported.workspace.sequence.steps.length);
+  console.log('PASS shared blank Save As, binary project export with editor state and undo');
+  await waitReady();
+  // Rename with actual long press. The input is prefilled and fully selected.
+  const project=page.locator('#project-list [value="Test Project"]');
+  await project.click({delay:600});await page.locator('#project-list-actions button').filter({hasText:/^Rename$/}).click();
+  await page.locator('#library-name-input').waitFor({state:'visible'});
+  assert.equal(await page.locator('#library-name-input').inputValue(),'Test Project');assert.equal(await page.locator('#library-name-input').evaluate(e=>e.selectionEnd-e.selectionStart),'Test Project'.length);
+  await page.locator('#library-name-input').fill('Renamed Project');await page.locator('#library-name-input').press('Enter');
+  await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Renamed Project'));
+  // Activate another project and switch back, without rebuilding either hidden editor.
+  const hiddenRows=await page.locator('#sequence-steps .seq-step').count();
+  await page.locator('#project-list [value="Demo"]').click();await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Demo'));await waitReady();
+  assert.equal(await page.locator('#sequence-steps .seq-step').count(),hiddenRows);
+  await page.locator('#project-list [value="Renamed Project"]').click();await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Renamed Project'));await waitReady();
+  assert.match(await status(),/1 patch.*1 sequence/);
+  await page.reload();await waitReady();assert.match(await status(),/^Renamed Project.*1 patch.*1 sequence/);
+  saved=await snapshot();assert.equal(saved.manifest.active,'Renamed Project');assert.ok(saved.binary);
+  assert.ok(Object.keys(saved.records).some(x=>x.startsWith('undo:patch:')));
+  const before=saved.manifest.projects.find(x=>x.name==='Renamed Project').file;
+  await page.locator('#save-project').click();await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Renamed Project'));await waitReady();
+  const after=(await snapshot()).manifest.projects.find(x=>x.name==='Renamed Project').file;
+  assert.equal(after,before,'unchanged saved project retains the same file');
+  // Reimport the exported pre-rename project and restore its complete workspace.
+  await page.locator('#project-file').setInputFiles({name:'Test-Project.project.msgpack',mimeType:'application/msgpack',buffer:await readFile(await download.path())});
+  await page.locator('#project-list [value="Test Project"]').waitFor({state:'visible'});await waitReady();
+  await page.locator('#project-list [value="Test Project"]').click();await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Test Project'));await waitReady();
+  assert.match(await status(),/1 patch.*1 sequence/);const restored=await snapshot();assert.ok(Object.keys(restored.records).some(x=>x.startsWith('undo:patch:')));
+  await go('matrix-palette');await page.locator('#saved-patches').click();
+  const patchExport=page.waitForEvent('download');await page.locator('#saved-patch-pane').getByRole('button',{name:'Export All',exact:true}).click();
+  const patchFile=await patchExport;const patchData=decodeArchive(await readFile(await patchFile.path()));assert.equal(patchData.kind,'patches');assert.equal(patchData.patches[0].name,'Test Patch');
+  await page.locator('#saved-patch-close').click();await go('sequencer-panel');await page.locator('#sequence-more-toggle').click();
+  const seqExport=page.waitForEvent('download');await page.locator('#sequence-more').getByRole('button',{name:'Export All',exact:true}).click();
+  const seqFile=await seqExport;const seqData=decodeArchive(await readFile(await seqFile.path()));assert.equal(seqData.kind,'sequences');assert.equal(seqData.sequences[0].name,'Test Sequence');
+  console.log('PASS unchanged project save retains file, reimport restores workspace and undo, patch/sequence MessagePack exports');
+  if(process.env.LARGE_PROJECT_TEST){
+   const {fixture}=await import('./project-fixture.mjs'),{encodeArchive}=await import('../v141/archive-codec.mjs'),{projectExport}=await import('../v141/projects.mjs');
+   const large=fixture('Large Project',2000,60,1000,12000),packed=encodeArchive(projectExport([large]));
+   console.log('Large project export bytes:',packed.byteLength);
+   await go('projects-palette');
+   await page.evaluate(()=>{window.longTasks=[];window.longTaskObserver=new PerformanceObserver(list=>window.longTasks.push(...list.getEntries().map(x=>x.duration)));window.longTaskObserver.observe({type:'longtask',buffered:false});});
+   await page.locator('#project-file').setInputFiles({name:'Large.project.msgpack',mimeType:'application/msgpack',buffer:Buffer.from(packed)});
+   await page.locator('#project-list [value="Large Project"]').waitFor({state:'visible',timeout:90000});await waitReady();
+   await page.locator('#project-list [value="Large Project"]').click();await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Large Project')||document.querySelector('#error.visible'),null,{timeout:90000});if(await page.locator('#error.visible').count())throw Error(await page.locator('#error').innerText());await waitReady();
+   assert.match(await status(),/2000 patches.*60 sequences/);
+   console.log('Import/activate long tasks:',await page.evaluate(()=>{window.longTaskObserver.disconnect();return window.longTasks.map(x=>Math.round(x));}));
+   const big=await snapshot();assert.equal(Object.entries(big.records).filter(([k])=>k.startsWith('undo:patch:')).flatMap(([,v])=>v).length,12000);assert.equal(Object.entries(big.records).filter(([k])=>k.startsWith('undo:sequence:')).flatMap(([,v])=>v).length,12000);
+   // Keep the 1000-step sequencer hidden while selecting and saving the project.
+   assert.ok(await page.locator('#sequence-steps .seq-step').count()<1000);
+   await page.evaluate(()=>{window.longTasks=[];window.longTaskObserver.observe({type:'longtask',buffered:false});});
+   await page.locator('#save-project').click();await waitReady();
+   await page.locator('#project-list [value="Demo"]').click();await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Demo'),null,{timeout:90000});await waitReady();
+   console.log('Large project long-task durations (ms):',await page.evaluate(()=>window.longTasks.map(x=>Math.round(x))));
+   console.log('PASS large project import, activation, save and switch with 24,000 undo entries');
+  }
+  assert.deepEqual(errors,[]);assert.equal(await page.locator('#error.visible').count(),0);
+  console.log('PASS long-press rename, hidden row deferral, switching and reload preserve new-format data and undo');
+ }finally{await browser.close();}
+}
+run().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());

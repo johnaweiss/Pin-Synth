@@ -35,7 +35,7 @@ export const envelopeKinds=['amp','freq'];
 export const allEnvelopeKinds=[...envelopeKinds,'master'];
 export const envelopeFields=['delay','attack','sustain','release','startLevel','level','endLevel'];
 export const envelopeLevelFields=['startLevel','level','endLevel'];
-export const clone=x=>JSON.parse(JSON.stringify(x));
+export const clone=x=>structuredClone(x);
 export const specialStep=p=>p==='mute'||p==='open';
 export const patchAssignment=p=>typeof p==='string'&&(p==='current'||p==='random'||specialStep(p)||p.startsWith('saved:'));
 export const seqModes=['forward','random-order','random-pitch'];
@@ -141,7 +141,7 @@ export function validPreset(p){
   [p.volume,p.wet,p.decay].every(Number.isFinite);
 }
 export const exchangeFormat='patch-matrix-synth';
-export const APPLICATION_VERSION=140;
+export const APPLICATION_VERSION=141;
 export function exportHeader(kind,scope='all'){return {format:exchangeFormat,version:1,applicationVersion:APPLICATION_VERSION,kind,scope};}
 /** @param {any} item @returns {item is SavedSequence} */
 export function validSequenceItem(item){

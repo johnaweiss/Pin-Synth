@@ -1,28 +1,30 @@
 import {createUpdateChecker,fetchDeployedVersion,claimStartupUpdate} from './update-checker.mjs';
 import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from './frequency-envelope.mjs';
-import { bindPopupPanel } from './popup-panel.mjs';
+import { bindPopupPanel,mountPopupClose } from './popup-panel.mjs';
 import { readPerformanceData, encodeSequenceRecord } from './sequence-performance.mjs';
-import {projectRecord,factoryDemoProject,projectExport,decodeProjects} from './projects.mjs';
+import {projectRecord,factoryDemoProject,projectExport,summarizeProject,projectPayload} from './projects.mjs';
+import {createArchiveClient} from './archive-client.mjs';
 import { DiagnosticSession } from './diagnostic-archive.mjs';
 import { topologyStamp, patchTopology, createTopology, remapPatch, instrumentRemovalMap, matrixSourceOrder } from './topology-v103.mjs';
 import { insertSegment, positionAtFrame, renderedNoteAtFrame, renderFrameAt, outputFrameAt, frameAtBeat } from './transport.mjs';
 import { topology, configureModelTopology, sources, dests, wavePaths, pinKey, allowedPin, frequencyKeys, names, envelopeKinds, envelopeFields, envelopeLevelFields, clone, specialStep, patchAssignment, seqModes, parseIni, validEnvelope, randomTick, validPreset, validSequenceItem, exportHeader, APPLICATION_VERSION, decodeBundle, configuredValue, scaleModulationRoutes, generateEnvelope, randomCenterFrequency, randomPatchRoutes, zeroDelayPin, outputDelayForbidden } from './model.mjs';
 import { renderPowerList, registerPowerList, bindPowerList, setPickerLabel } from './plist.mjs';
-import { literalFilter, newestFirst, planAppendNames, sequenceUsesDeleted, muteDeletedAssignments, undoMutedAssignments, clearNamedPatchDrafts } from './library-data.mjs';
+import { literalFilter, newestFirst, planAppendNames, sequenceUsesDeleted, muteDeletedAssignments, undoMutedAssignments, clearNamedPatchDrafts, renamePatchReferences } from './library-data.mjs';
 import { clampEnvelopeTimes } from './envelope-time.mjs';
 import { registerEnvelopeGraph, shiftEnvelopeLevels, shiftFrequencyEnvelope } from './envelope-graph.mjs';
 import {builtinProfiles,builtinNames,isBuiltinProfile,profileBundle,decodeProfileBundle} from './envelope-profiles.mjs';
 import { ScopeComparison } from './scope-comparison.mjs';
 import {PinScope} from './pin-scope.mjs';
-import { bindNumberSpinner, octaveSemitoneText, mountEnvelopeEditors, mountConsoleToolbar, mountSaveControl, bindConsoleDropdown, renderRepeatButton, setTransportIcon, followScrollTarget } from './ui-components.mjs';
+import { bindNumberSpinner, octaveSemitoneText, mountEnvelopeEditors, mountConsoleToolbar, mountSaveControl, mountLibraryNameDialog, bindConsoleDropdown, renderRepeatButton, setTransportIcon, followScrollTarget } from './ui-components.mjs';
 import { createPersistentStore } from './storage.mjs';
 import {createNameAllocator,validateNameMetadata} from './name-allocator.mjs';
 const nameAllocator=createNameAllocator();
-let nameOperationBusy=false;
+let nameOperationBusy=false,nameDialog;
 function allLibraryNames(extra=[]){
  const names=[...extra,...[...presets,...savedSequences,...unsupportedPresets,...unsupportedSequences].map(p=>p?.name)];
  for(const project of [...projects,unnamedProject].filter(Boolean)){
   names.push(project.name);
+  if(project._unloaded){names.push(...project._summary.names);continue;}
   for(const library of [project,project.draft].filter(Boolean))for(const key of ['patches','sequences','unsupportedPatches','unsupportedSequences'])for(const item of library[key]??[])names.push(item?.name);
  }
  return names.filter(n=>typeof n==='string');
@@ -34,26 +36,47 @@ async function generatedNames(count=1,extra=[]){
  catch(e){error('Cannot allocate a name: '+e.message);return null;}
  finally{nameOperationBusy=false;}
 }
+function nameValidation(name,previous=null){
+ const n=name.trim(),key=n.toLowerCase(),old=previous?.toLowerCase();
+ if(!n||n.length>80)return 'Enter a name of 1–80 characters.';
+ if(key!==old&&allLibraryNames().some(value=>value.toLowerCase()===key))return 'That name is already in use.';
+ return null;
+}
+async function reserveChosenName(name,previous=null){
+ const n=name.trim(),problem=nameValidation(n,previous);if(problem){error(problem);return null;}
+ if(nameOperationBusy){error('Naming operation already in progress.');return null;}
+ const workspace=activeProjectWorkspace();nameOperationBusy=true;
+ try{
+  await nameAllocator.reserveExisting([n]);
+  if(activeProjectWorkspace()!==workspace){error('Project changed while naming.');return null;}
+  const conflict=nameValidation(n,previous);if(conflict){error(conflict);return null;}return n;
+ }catch(e){error('Cannot reserve name: '+e.message);return null;}
+ finally{nameOperationBusy=false;}
+}
+async function saveNames(name){if(name==null)return generatedNames();const chosen=await reserveChosenName(name);return chosen?[chosen]:null;}
 async function reserveImportedNames(names){await nameAllocator.reserveExisting(allLibraryNames(names));}
 
 const $=id=>document.getElementById(id);
-const storage=createPersistentStore({factory:globalThis.indexedDB,journal:(()=>{try{return globalThis.localStorage;}catch{return undefined;}})(),onError:message=>error(message)});
+const storage=createPersistentStore({factory:globalThis.indexedDB,journal:(()=>{try{return globalThis.localStorage;}catch{return undefined;}})(),onError:message=>error(message),codec:{encodeRecords:values=>archiveIO.encodeRecords(values),decodeRecords:values=>archiveIO.decodeRecords(values)}});
 let reverbUnlocked=false,updateChecker=null;
 let matrixAllMode=false,activePalette="matrix-palette";
+let lazyRendering=false,matrixDirty=false,sequenceRowsDirty=false;
+const visibleConsole=id=>!lazyRendering||activePalette===id;
 let hoverQuiet=false,outputScope=null;
 let config,masterEnv,sourceEnvs=[],selectedMaster=false,pins=new Map(),selectedPin=null,selectedSource=null,frequency=[],volume,wet,decay,ctx,node,running=false,tailing=false,busy=false,sourceId=0;
 const cells=new Map(),sourceButtons=[],inputButtons=[];
+function validPinKey(key){if(typeof key!=='string')return false;const [s,r]=key.split(':').map(Number);return Number.isInteger(s)&&Number.isInteger(r)&&pinKey(s,r)===key&&allowedPin(s,r);}
 const extraSelectedPins=new Set();
 let pinClipboard=null,pinDrag=null,pinDragSuppressed=false;
 let pinEnvelopeClipboard=null,pinContextKey=null,soloPinKey=null,pinScopeView=null,pinMonitorState=null;
 const glowingPinKeys=new Set();
-function pinSelectionKeys(){return selectedPin===null?[]:[selectedPin,...extraSelectedPins].filter(key=>cells.has(key));}
+function pinSelectionKeys(){return selectedPin===null?[]:[selectedPin,...extraSelectedPins].filter(key=>validPinKey(key));}
 function selectedPinSources(){return [...new Set(pinSelectionKeys().map(key=>sources[Number(key.split(':')[0])].osc))];}
 function setPinSelection(keys){
- const unique=[...new Set(keys)].filter(key=>cells.has(key));
+ const unique=[...new Set(keys)].filter(key=>validPinKey(key));
  extraSelectedPins.clear();selectedPin=unique.pop()??null;
  for(const key of unique)extraSelectedPins.add(key);
- selectedSource=selectedPin===null?null:sources[Number(selectedPin.split(':')[0])].osc;selectedMaster=false;matrixAllMode=false;
+ selectedSource=selectedPin===null?null:sources[Number(selectedPin.split(':')[0])].osc;selectedMaster=false;matrixAllMode=false;newRandomMode=false;
 }
 function connectedSelectedPins(){return pinSelectionKeys().filter(key=>liveInspection()?!!livePin(key):pins.has(key));}
 
@@ -71,10 +94,14 @@ function renderDSPSettings(){
 // Global controls are listening preferences, never rewrite or get stored in patches.
 const centerScaleKey='patch-matrix-center-scale-percent',ampBypassKey='patch-matrix-global-amplitude-envelopes',freqBypassKey='patch-matrix-global-frequency-envelopes';
 let centerScalePercent=100,globalAmpEnabled=true,globalFreqEnabled=true;
+const randomDistributionKey='pin-synth-random-envelope-distributions';
+let randomDistributionEnabled={amp:true,freq:true};
+function setRandomDistributionEnabled(kind,enabled){randomDistributionEnabled={...randomDistributionEnabled,[kind]:!!enabled};try{localStorage.setItem(randomDistributionKey,JSON.stringify(randomDistributionEnabled));}catch{}}
 function readPerformancePreferences(){
  centerScalePercent=config.centerFrequencyScale.default;
  try{const value=localStorage.getItem(centerScaleKey);if(value!==null&&Number.isFinite(Number(value)))centerScalePercent=configuredValue(Number(value),config.centerFrequencyScale);
   globalAmpEnabled=localStorage.getItem(ampBypassKey)!=='false';globalFreqEnabled=localStorage.getItem(freqBypassKey)!=='false';
+  const distributions=JSON.parse(localStorage.getItem(randomDistributionKey));if(distributions)for(const kind of ['amp','freq'])if(typeof distributions[kind]==='boolean')randomDistributionEnabled[kind]=distributions[kind];
  }catch{}
  renderGlobalEnvelopeSwitches();
 }
@@ -106,16 +133,16 @@ const globalEnvelopeFields={amp:{},freq:{}};
 let newRandomMode=false,randomTemplates={amp:{all:{},pins:{}},freq:{all:{},pins:{}}},templateGesture=null;
 const distributionSpinners=new Map(),envelopeValueSpinners=new Map();
 function envelopeScope(kind){
- if(matrixAllMode)return null;
+ if(newRandomMode||matrixAllMode)return null;
  return kind==='amp'?(selectedMaster?'master':selectedPin):selectedMaster?null:selectedSource;
 }
 function randomTemplate(kind,key){
  const group=randomTemplates[kind==='master'?'amp':kind];
- return {...group.all,...(key!==null&&key!==undefined?group.pins[key]:{})};
+ return {...group.all};
 }
 function templateFieldKey(kind,field){
  const key=envelopeScope(kind);
- if(kind==='amp'&&field==='delay'&&!matrixAllMode&&extraSelectedPins.size)return pinSelectionKeys().find(k=>!outputDelayForbidden(k))??key;
+ if(kind==='amp'&&field==='delay'&&!newRandomMode&&!matrixAllMode&&extraSelectedPins.size)return pinSelectionKeys().find(k=>!outputDelayForbidden(k))??key;
  return key;
 }
 function templateValue(kind,key,field){
@@ -129,7 +156,7 @@ function templateValue(kind,key,field){
 }
 function setTemplateField(kind,field,value,percent){
  const group=randomTemplates[kind],key=envelopeScope(kind);
- const keys=!matrixAllMode&&extraSelectedPins.size?(kind==='amp'?pinSelectionKeys():selectedPinSources()):[key];
+ const keys=[null];
  for(const key of keys){
   if(kind==='amp'&&field==='delay'&&outputDelayForbidden(key))continue;
   const target=key===null?group.all:(group.pins[key]??={});
@@ -150,11 +177,29 @@ function stopEnvelopeGestures(){
  for(const spinner of distributionSpinners.values())spinner.stop();for(const spinner of envelopeValueSpinners.values())spinner.stop();
  finishTemplateGesture();finishSliderEdit();
 }
-function setNewRandomMode(on){
- stopEnvelopeGestures();newRandomMode=!!on;
- if(!newRandomMode&&selectedPin!==null&&!pins.has(selectedPin)&&!extraSelectedPins.size){selectedPin=null;selectedSource=null;}
- $('envelope-new-random').setAttribute('aria-pressed',String(newRandomMode));
- updatePins();updateFrequencyUI();renderEnvelopeUI();
+let lastEnvelopeSelection=null;
+function envelopeEditTarget(){return newRandomMode?'random':allEnvelopeScope()?'all':selectedMaster?'master':'pin';}
+function rememberedEnvelopeSelection(){
+ if(selectedPin!==null||selectedSource!==null)return {keys:pinSelectionKeys(),source:selectedSource};
+ const saved=lastEnvelopeSelection;if(!saved)return null;
+ const keys=saved.keys.filter(k=>validPinKey(k)&&(pins.has(k)||liveInspection()&&livePin(k)));
+ return keys.length?{keys,source:saved.source}:saved.source!==null&&topology.oscillators[saved.source]?{keys:[],source:saved.source}:null;
+}
+function setEnvelopeEditTarget(mode){
+ if(seqPreviewPending||!['pin','master','all','random'].includes(mode))return false;
+ const prior=rememberedEnvelopeSelection();if(mode==='pin'&&!prior)return false;
+ stopEnvelopeGestures();if(prior)lastEnvelopeSelection=prior;
+ newRandomMode=mode==='random';matrixAllMode=mode==='all'||newRandomMode;selectedMaster=mode==='master';
+ if(mode==='pin'){setPinSelection(prior.keys);if(!prior.keys.length)selectedSource=prior.source;}
+ else if(mode==='master'){extraSelectedPins.clear();selectedPin=null;selectedSource=null;}
+ updatePins();updateFrequencyUI();renderEnvelopeUI();return true;
+}
+function renderEnvelopeTarget(){
+ const active=envelopeEditTarget();
+ for(const mode of ['pin','master','all','random']){
+  const b=$('envelope-target-'+mode);b.setAttribute('aria-pressed',String(active===mode));
+  b.disabled=seqPreviewPending||mode==='pin'&&!rememberedEnvelopeSelection();
+ }
 }
 
 function clearGlobalEnvelopeFields(){globalEnvelopeFields.amp={};globalEnvelopeFields.freq={};}
@@ -163,8 +208,10 @@ let unsupportedPresets=[],unsupportedSequences=[];
 let presets=[],workingPresetName=null,selectedPreset=null,presetPlaceholder=null;
 let undoSerial=0,seqRange=null,seqMulti=null,seqAnchor=-1,stepClipboard=[],stepDrag=null,stepPastePreview=null;
 const patchRedo=[],sequenceRedo=[];let redoSerial=0;
+const redoKey='pin-synth-redo';
+function persistRedo(){storage.write(redoKey,{patch:[...patchRedo],sequence:[...sequenceRedo]});}
 function clearRedo(){
- patchRedo.length=0;sequenceRedo.length=0;
+ const dirty=patchRedo.length||sequenceRedo.length;patchRedo.length=0;sequenceRedo.length=0;if(dirty)persistRedo();
  if(namedStepEdit)namedStepEdit.redo.length=0;
  updateRedoButtons();
 }
@@ -180,6 +227,7 @@ const pushSequenceUndo=entry=>{clearRedo();return sequenceHistory.push({...entry
 function moveHistoryEntry(from,to,inverse,redo){
  from.pop();
  to.push({...inverse,...(redo?{undoOrder:++undoSerial}:{redoOrder:++redoSerial})});
+ if(from===patchRedo||from===sequenceRedo||to===patchRedo||to===sequenceRedo)persistRedo();
  updateRedoButtons();
 }
 let savedSignatures=new WeakMap();
@@ -189,9 +237,12 @@ const selectedSequenceKey='pin-synth-selected-sequence';
 let savedSequences=[],sequenceHistory=[],sequenceGesture=null;
 const consoleSaves=new Map();
 const managedLists=new Map();
-const projectCatalogKey='pin-synth-project-catalog-v1';
-let projects=[],activeProjectName=null,unnamedProject=null,projectsReady=false,projectSwitchBusy=false;
+const projectManifestKey='pin-synth-project-manifest-v2';
+let archiveIO=null;
+const projectTimings=[];
+let projects=[],activeProjectName=null,unnamedProject=null,projectsReady=false,projectSwitchBusy=false,projectSaveBusy=false;
 const approve=message=>globalThis.confirm?.(message)===true;
+function lockProjectUI(locked){for(const id of ['instrument','global-menu','global-menu-toggle']){const el=$(id);if(el)el.inert=locked;}}
 
 let sequence=null,seqRunning=false,seqPaused=false,seqAwaitingResume=false,seqStarting=false,seqId=0,seqActive=-1,seqLastNote=null;
 let seqLayoutRevision=0,seqAssignmentRevision=0,seqAuditionName=null,seqVoice=null,sequenceSaveTimer=0,sequenceIdleSave=0;
@@ -346,7 +397,7 @@ function renderFeedbackTrace(){
 function clickFeedbackTrace(){
  if(feedbackTraceState==='ready'){
   const url=URL.createObjectURL(new Blob([JSON.stringify(feedbackTraceReport)+'\n'],{type:'text/plain'}));
-  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v140.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v141.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
   feedbackTraceState='idle';feedbackTraceReport=null;
  }else if(feedbackTraceState==='recording'&&node){feedbackTraceState='waiting';node.port.postMessage({type:'feedback-trace-stop'});}
  else if(feedbackTraceState==='idle'&&node&&running&&!seqRunning&&!busy){feedbackTraceState='recording';feedbackTraceReport={version:APPLICATION_VERSION,engineRevision:APPLICATION_VERSION,patch:currentPreset('Current'),sampleRate:ctx?.sampleRate,dspFactor:activeDSPFactor};node.port.postMessage({type:'feedback-trace-start'});}
@@ -371,17 +422,19 @@ function pct(v){return Math.round(v*100)+'%'}
 function waveSvg(name){return '<svg class="source-icon" viewBox="0 0 24 16" aria-hidden="true"><path d="'+wavePaths[name]+'" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'}
 function selectInstrument(index){
  if(seqPreviewPending)return;
- stopEnvelopeGestures();matrixAllMode=false;
+ stopEnvelopeGestures();matrixAllMode=false;newRandomMode=false;
  const same=selectedPin===null&&!selectedMaster&&selectedSource===index;
  selectedMaster=false;extraSelectedPins.clear();selectedPin=null;selectedSource=same?null:index;updatePins();updateFrequencyUI();
 }
 function updateInstrumentSelection(){
+ if(!visibleConsole('matrix-palette'))return;
  const selectedSources=selectedPin===null?(selectedSource===null?[]:[selectedSource]):selectedPinSources();
  for(const [i,b] of sourceButtons.entries()){const on=selectedSources.includes(sources[i].osc);b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));}
  for(const [b,i] of inputButtons){const on=selectedSources.includes(i);b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));}
  renderInstrumentCommands();
 }
 function renderMatrix(){
+ if(!visibleConsole('matrix-palette')){matrixDirty=true;return;}matrixDirty=false;
  const table=$('matrix');table.replaceChildren();cells.clear();sourceButtons.length=0;inputButtons.length=0;
  const thead=document.createElement('thead');
  const groups=topology.oscillators.filter(o=>o.audio).map((o,i)=>'<th class="osc'+(i%2+1)+(i?' divider-col':'')+'" colspan="'+topology.ports.filter(p=>p.osc===o.index).length+'" scope="colgroup"><button type="button" class="instrument-heading" id="instrument-heading-'+o.index+'" aria-label="Select '+o.name+'" aria-pressed="false">'+o.name+'</button></th>').join('');
@@ -392,7 +445,7 @@ function renderMatrix(){
  for(const o of topology.oscillators.filter(o=>o.audio)){const b=$('instrument-heading-'+o.index);b.addEventListener('click',()=>selectInstrument(o.index));inputButtons.push([b,o.index]);}
  for(const [i,p] of topology.ports.entries())if(p.type!=='out'){const b=$('instrument-port-'+i);b.addEventListener('click',()=>selectInstrument(p.osc));inputButtons.push([b,p.osc]);}
  $('master-select').addEventListener('click',()=>{
-  stopEnvelopeGestures();matrixAllMode=false;selectedMaster=!selectedMaster;extraSelectedPins.clear();selectedPin=null;selectedSource=null;updatePins();updateFrequencyUI();
+  setEnvelopeEditTarget(envelopeEditTarget()==='master'?'all':'master');
  });
  const tbody=document.createElement('tbody');
  matrixSourceOrder(topology).forEach((s,i,order)=>{
@@ -471,7 +524,7 @@ function sendPatch(retrigger=false,rangeTransform=null){
 function allEnvelopeScope(){return matrixAllMode||selectedPin===null&&selectedSource===null&&!selectedMaster;}
 function sourceOnlyScope(){return !allEnvelopeScope()&&selectedPin===null&&!selectedMaster&&selectedSource!==null;}
 function amplitudeTargets(){
- if(allEnvelopeScope())return [...(liveInspection()?seqLiveNote.patch.pins.map(p=>pinKey(p.source,p.row)):pins.keys()),'master'];
+ if(allEnvelopeScope())return [...(liveInspection()?seqLiveNote.patch.pins.map(p=>pinKey(p.source,p.row)):pins.keys())];
  if(selectedMaster)return ['master'];
  if(sourceOnlyScope())return [];
  return connectedSelectedPins();
@@ -536,7 +589,7 @@ function applyEnvelopeValues(kind,targets,values){
   // stopped or a different note is currently sounding. No retrigger.
   sendPatch(false,base=>{
    const connected=new Set(base.pins.map(p=>pinKey(p.source,p.row)));
-   const keys=kind==='amp'?(!single?[...connected,'master']:targets.filter(key=>key==='master'||connected.has(key))):targets;
+   const keys=kind==='amp'?(allEnvelopeScope()?[...connected]:targets.filter(key=>key==='master'||connected.has(key))):targets;
    return patchWithEnvelopeFields(base,kind,keys.flatMap(key=>Object.entries(values).map(([field,value])=>({key,field,value:envelopeFieldValue(kind,key,field,value)}))));
   });
  }else if(seqRunning){
@@ -547,7 +600,7 @@ function applyEnvelopeValues(kind,targets,values){
   for(const voice of voices){
    const base=stepPatchFor(seqActive,voice);if(!base||seqActive<0)continue;
    const connected=new Set(base.pins.map(p=>pinKey(p.source,p.row)));
-   const keys=kind==='amp'?(!single?[...connected,'master']:targets.filter(key=>key==='master'||connected.has(key))):targets;
+   const keys=kind==='amp'?(allEnvelopeScope()?[...connected]:targets.filter(key=>key==='master'||connected.has(key))):targets;
    if(keys.length)rememberStepPatch(seqActive,voice,patchWithEnvelopeFields(base,kind,keys.flatMap(key=>Object.entries(values).map(([field,value])=>({key,field,value:envelopeFieldValue(kind,key,field,value)})))));
   }
  }else if(edits.length)sendPatch();
@@ -561,7 +614,7 @@ function applyEnvelopeVerticalShift(kind,targets,delta){
   if(kind==='freq')for(const key of targets){if(patch.sourceEnvs[key])patch.sourceEnvs[key]=shift(key,patch.sourceEnvs[key]);}
   else{
    const selection=new Set(targets),remembered=new Map(patch.envelopes.map(e=>[e.key,e.ampEnv]));
-   if(all||selection.has('master'))patch.masterEnv=shift('master',patch.masterEnv);
+   if(selection.has('master'))patch.masterEnv=shift('master',patch.masterEnv);
    patch.pins=patch.pins.map(pin=>{const key=pinKey(pin.source,pin.row);if(!all&&!selection.has(key))return pin;
     const ampEnv=shift(key,pin.ampEnv);remembered.set(key,ampEnv);return {...pin,ampEnv};});
    patch.envelopes=[...remembered].sort(([a],[b])=>a.localeCompare(b)).map(([key,ampEnv])=>({key,ampEnv}));
@@ -612,37 +665,38 @@ function liveEnvelope(kind,key){
  const base=kind==='freq'?patch?.sourceEnvs?.[key]:key==='master'?patch?.masterEnv:livePin(key)?.ampEnv??patch?.envelopes?.find(e=>e.key===key)?.ampEnv;
  return base??defaultEnvelope(kind==='amp'&&key==='master'?'master':kind);
 }
-function scopedEnableTargets(){
- const all=allEnvelopeScope();return (all?envelopeKinds:sourceOnlyScope()?['freq']:['amp']).map(kind=>[kind,envelopeTargets(kind)]);
-}
 function renderScopedEnabled(){
- const master=$('master-envelope-enabled');const masterShape=liveInspection()?liveEnvelope('amp','master'):masterEnv;master.checked=masterShape?.enabled!==false;master.disabled=seqPreviewPending||newRandomMode;$('selected-envelope-label').textContent=allEnvelopeScope()?'Global envelopes enabled':'Selected envelopes enabled';$('envelope-enabled').parentElement.hidden=selectedMaster&&!allEnvelopeScope();
- const box=$('envelope-enabled'),targets=scopedEnableTargets();
- const envs=targets.flatMap(([kind,keys])=>keys.map(k=>liveInspection()?liveEnvelope(kind,k):getEnvelope(kind,k))).filter(Boolean);
- const enabled=envs.filter(e=>e.enabled!==false).length;
- box.disabled=seqPreviewPending||newRandomMode||envs.length===0;
- box.checked=envs.length>0&&enabled===envs.length;
- box.indeterminate=enabled>0&&enabled<envs.length;
- box.setAttribute('aria-checked',box.indeterminate?'mixed':String(box.checked));
- box.title=box.indeterminate?'Mixed envelope states · click to enable all in scope':allEnvelopeScope()?'Enable all active pin, source and master envelopes':sourceOnlyScope()?'Enable this source frequency envelope':selectedMaster?'Enable the master output envelope':'Enable this connection amplitude envelope';
-}
-function setScopedEnvelopeEnabled(enabled){
- if(seqPreviewPending||newRandomMode)return;
- stopEnvelopeGestures();const scoped=scopedEnableTargets(),before=beginPatchChange('Envelope enable');
- const transform=base=>{
-  let patch=base;
-  for(const [kind,targets] of scoped){
-   const connected=new Set(patch.pins.map(p=>pinKey(p.source,p.row)));
-   const keys=kind==='amp'?(allEnvelopeScope()?[...connected,'master']:targets.filter(k=>k==='master'||connected.has(k))):targets;
-   patch=patchWithEnvelopeFields(patch,kind,keys.map(key=>({key,field:'enabled',value:enabled})));
+ for(const kind of envelopeKinds){
+  const box=$(kind+'-envelope-enabled'),label=$(kind+'-enable-label');
+  if(newRandomMode){
+   box.disabled=seqPreviewPending;box.checked=randomDistributionEnabled[kind];box.indeterminate=false;
+   label.textContent='Use distributions';box.title='Checked: use configured distributions. Unchecked: fully random.';
+  }else{
+   const envs=envelopeTargets(kind).map(k=>liveInspection()?liveEnvelope(kind,k):getEnvelope(kind,k)).filter(Boolean);
+   const enabled=envs.filter(e=>e.enabled!==false).length;
+   box.disabled=seqPreviewPending||!envs.length;box.checked=envs.length>0&&enabled===envs.length;
+   box.indeterminate=enabled>0&&enabled<envs.length;
+   label.textContent=allEnvelopeScope()?'Enable all':selectedMaster?'Enable master':'Enabled';
+   box.title=box.indeterminate?'Mixed envelope states · click to enable all in scope':'Enable envelopes in the selected editing scope';
   }
-  return patch;
+  box.setAttribute('aria-checked',box.indeterminate?'mixed':String(box.checked));
+ }
+}
+function setScopedEnvelopeEnabled(kind,enabled){
+ if(seqPreviewPending)return;
+ if(newRandomMode){setRandomDistributionEnabled(kind,enabled);renderEnvelopeUI();return;}
+ const targets=envelopeTargets(kind);if(!targets.length)return;
+ stopEnvelopeGestures();const all=allEnvelopeScope(),before=beginPatchChange('Envelope enable');
+ const transform=base=>{
+  const connected=new Set(base.pins.map(p=>pinKey(p.source,p.row)));
+  const keys=kind==='amp'?(all?[...connected]:targets.filter(k=>k==='master'||connected.has(k))):targets;
+  return patchWithEnvelopeFields(base,kind,keys.map(key=>({key,field:'enabled',value:enabled})));
  };
  if(seqRunning&&seqSelected<0){
   const voice=seqLiveNote?.voice??null,base=stepPatchFor(seqActive,voice);
   if(base&&seqActive>=0)rememberStepPatch(seqActive,voice,transform(base));
  }else{
-  for(const [kind,keys] of scoped)for(const key of keys)if(kind!=='amp'||key==='master'||pins.has(key))changeEnvelopeFields(kind,key,{enabled});
+  for(const key of targets)if(kind!=='amp'||key==='master'||pins.has(key))changeEnvelopeFields(kind,key,{enabled});
   sendPatch(false,transform);
  }
  renderEnvelopeUI();commitPatchChange(before);
@@ -687,7 +741,7 @@ function deleteProfiles(kind,keys){
  persistProfiles();refreshEnvelopeProfiles(kind);return true;
 }
 function exportProfiles(keys=null){
- downloadData(keys?'pin-synth-v140-selected-profiles.json':'pin-synth-v140-envelope-profiles.json',profileBundle(envelopeProfiles,keys?profileKind:null,keys));
+ downloadData(keys?'pin-synth-v141-selected-profiles.json':'pin-synth-v141-envelope-profiles.json',profileBundle(envelopeProfiles,keys?profileKind:null,keys));
 }
 async function importProfiles(raw){
  const incoming=decodeProfileBundle(raw),staged=clone(envelopeProfiles),conflicts=[];
@@ -728,7 +782,6 @@ function setupEnvelopeProfiles(){
   exportSelected:keys=>exportProfiles(keys),exportAll:()=>exportProfiles(),import:()=>$('envelope-profile-file').click(),hasItems:()=>envelopeKinds.some(k=>Object.entries(envelopeProfiles[k]).some(([n,e])=>!isBuiltinProfile(n)&&validEnvelope(e)))
  }));
  dialog.addEventListener('close',()=>managedLists.get(id)?.clear());
- $('envelope-profile-close').addEventListener('click',()=>dialog.close());
  $('envelope-profile-file').addEventListener('change',async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;try{if(file.size>50*1024*1024)throw Error('File exceeds 50 MB.');await importProfiles(JSON.parse(await file.text()));}catch(e){error('Profile import failed: '+e.message);}});
 }
 function renderEnvelopeKind(kind,targets,envs){
@@ -739,7 +792,7 @@ function renderEnvelopeKind(kind,targets,envs){
  const bypassed=!newRandomMode&&activeEnvs.length>0&&activeEnvs.every(e=>e?.enabled===false);
  const status=$(kind+'-envelope-status');
  status.hidden=!bypassed;
- status.textContent=bypassed?(kind==='freq'&&!allEnvelopeScope()&&!sourceOnlyScope()?'Bypassed · select source to enable':'Bypassed · check Enabled') :'';
+ status.textContent=bypassed?'Bypassed · check Enabled':'';
  const enabled=commonEnvelopeField(activeEnvs,'enabled');
  const graph={...(activeEnvs[0]??defaultEnvelope(type))},dist=newRandomMode;
  const multi=!allEnvelopeScope()&&extraSelectedPins.size>0;
@@ -760,7 +813,7 @@ function renderEnvelopeKind(kind,targets,envs){
    distributionSpinners.get(kind+'-'+field)?.refresh();
   }
  }
- graph.enabled=enabled??true;
+ graph.enabled=newRandomMode?true:(enabled??true);
  if(activePalette==='matrix-palette')$(kind+'-graph').configure?.(graph,{maxLevel:kind==='freq'?2**config.freqEnvelopeOctave.max:fieldConfig(kind,key,'level').max,log:kind==='freq',octaveMin:config.freqEnvelopeOctave.min,octaveMax:config.freqEnvelopeOctave.max,scope:(dist?'new:':'current:')+(key??'all'),disabled:seqPreviewPending||!dist&&!targets.length,mixed:!dist&&mixed,mixedFields:dist?[]:mixedFields,bypassed,noDelay,verticalDrag:allEnvelopeScope()||!mixedLevels});
 
 }
@@ -773,21 +826,20 @@ function renderEnvelopeUI(){
  $('random-envelopes').disabled=false;updateTrigger();
  if(activePalette!=='matrix-palette')return;
  const all=allEnvelopeScope(),master=selectedMaster&&!all,sourceOnly=sourceOnlyScope();
+ renderEnvelopeTarget();
  const multi=!all&&extraSelectedPins.size>0;
  const syncSelected=!all&&!multi&&selectedPin!==null&&topology.ports[Number(selectedPin.split(':')[1])]?.type==='sync';
- $('amp-heading').textContent=master?'Master output amplitude':syncSelected?'Sync strength envelope':all?'Amplitude envelope · global':multi?'Amplitude envelope · selected pins':'Pin amplitude envelope';
- $('freq-heading').textContent=all?'Frequency envelope · global':multi?'Frequency envelope · '+selectedPinSources().map(i=>names[i]).join(', '):'Frequency envelope · '+names[selectedSource];
- $('amp-editor').hidden=sourceOnly;
- $('freq-editor').hidden=master;
- $('envelope-grid').classList.toggle('master-only',master||sourceOnly);
- $('envelope-caption').textContent=newRandomMode?'New Random · set distributions for '+(all?'all envelopes':master?'master':sourceOnly?'this source':multi?'selected pins and sources':'this pin and its source')+'. Enable remains random.':all?'All connected pins, sources and master · only the adjusted parameter changes.':master?'Master output amplitude before reverb.':sourceOnly?'Frequency envelope shared by all '+names[selectedSource]+' waveforms.':
-  $('pin-description').textContent+(multi?' · Frequency edits affect the selected pins’ shared sources.':syncSelected?' · Sync reset strength.':' · Enabled applies to this pin. Frequency is shared by its source.');
- renderScopedEnabled();
- if(!sourceOnly)envelopeDisplay('amp');
- if(!master)envelopeDisplay('freq');
+ $('amp-heading').textContent=newRandomMode?'Random amplitude envelope':master?'Master output amplitude':syncSelected?'Sync strength envelope':all?'Amplitude envelope · all pins':multi?'Amplitude envelope · selected pins':'Pin amplitude envelope';
+ $('freq-heading').textContent=newRandomMode?'Random frequency envelope':master?'Frequency envelope (not available for master)':all?'Frequency envelope · all sources':multi?'Frequency envelope · '+selectedPinSources().map(i=>names[i]).join(', '):'Frequency envelope · '+names[selectedSource];
+ $('amp-editor').hidden=false;$('freq-editor').hidden=false;
+ $('amp-editor').classList.toggle('target-unavailable',sourceOnly);$('freq-editor').classList.toggle('target-unavailable',master);
+ $('envelope-grid').classList.remove('master-only');
+ $('envelope-caption').textContent=newRandomMode?'Random · configure global distributions for Random Patch and Random Envelopes. Unchecked uses fully random values.':all?'All connected pins and oscillator frequency envelopes · master excluded.':master?'Master output amplitude before reverb. Frequency editor is not available.':sourceOnly?'Frequency envelope shared by all '+names[selectedSource]+' waveforms.':
+  $('pin-description').textContent+(multi?' · Frequency edits affect the selected pins’ shared sources.':syncSelected?' · Sync reset strength.':' · Frequency is shared by its source.');
+ renderScopedEnabled();envelopeDisplay('amp');envelopeDisplay('freq');
 }
 // Each envelope draws its stages independently.
-function randomEnvelope(kind,key,enabled=getEnvelope(kind,key)?.enabled!==false){const template=randomTemplate(kind,kind==='master'?'master':key);if(kind==='master'||kind==='amp'&&outputDelayForbidden(key))template.delay={value:0,percent:100};return generateEnvelope(config,kind,Math.random,template,enabled);}
+function randomEnvelope(kind,key,enabled=getEnvelope(kind,key)?.enabled!==false){const template=randomDistributionEnabled[kind==='master'?'amp':kind]?randomTemplate(kind,null):{};if(kind==='master'||kind==='amp'&&outputDelayForbidden(key))template.delay={value:0,percent:100};return generateEnvelope(config,kind,Math.random,template,enabled);}
 function randomizeEnvelope(key){envelopeSettings.set(key,randomEnvelope('amp',key))}
 function randomizeSources(){sourceEnvs=frequencyKeys.map((_,i)=>randomEnvelope('freq',i))}
 function randomizeAllEnvelopes(){
@@ -840,13 +892,12 @@ function selectPin(source,row,multi=false){
  if(!allowedPin(source,row))return;
  const key=pinKey(source,row);
  if(seqPreviewPending)return;
- stopEnvelopeGestures();
+ const wasPin=envelopeEditTarget()==='pin';stopEnvelopeGestures();newRandomMode=false;
  if(multi){
   const keys=pinSelectionKeys();const next=keys.includes(key)?keys.filter(k=>k!==key):[...keys,key];
   setPinSelection(next);updatePins();updateFrequencyUI();return;
  }
- if(newRandomMode){setPinSelection(selectedPin===key&&!extraSelectedPins.size?[]:[key]);updatePins();updateFrequencyUI();return;}
- if(key===selectedPin&&!extraSelectedPins.size&&pins.has(key)){removeSelectedPin();return;}
+ if(wasPin&&key===selectedPin&&!extraSelectedPins.size&&pins.has(key)){removeSelectedPin();return;}
  // A structural edit must have a stable displayed patch. If none is
  // selected, an empty socket selects the playing step before connecting.
  if(seqRunning&&seqSelected<0&&!pins.has(key)&&!ensureEditingStep())return;
@@ -875,7 +926,7 @@ function pinRouteLabel(key){
  return source&&port?source.name+' '+source.wave+' → '+(port.type==='out'?'OUT':names[port.osc]+' '+port.label):key;
 }
 function takePinSettings(key){
- if(!cells.has(key)||seqPreviewPending)return null;
+ if(!validPinKey(key)||seqPreviewPending)return null;
  const route=liveInspection()?livePin(key):null;
  if(liveInspection()?!route:!pins.has(key))return null;
  return {key,label:pinRouteLabel(key),gain:route?.gain??pins.get(key),ampEnv:clone(route?.ampEnv??pinEnvelope(key)),pan:Number(key.split(':')[1])===topology.output?route?.pan??pinPan(key):undefined};
@@ -888,7 +939,7 @@ function copyPinSettings(){
 }
 function pastePinSettings(settings=pinClipboard,targets=pinSelectionKeys()){
  if(!settings||seqPreviewPending||seqStarting)return false;
- const keys=[...new Set(targets)].filter(key=>cells.has(key));
+ const keys=[...new Set(targets)].filter(key=>validPinKey(key));
  if(!keys.length)return false;
  const list=keys.map(key=>pinRouteLabel(key)).join('\n');
  const delay=keys.some(k=>outputDelayForbidden(k))&&settings.ampEnv.delay>0;
@@ -998,7 +1049,6 @@ function endPinSolo(){
 function setupPinTools(){
  const dialog=$('pin-scope-dialog');
  pinScopeView=new PinScope($('pin-scope-canvas'),$('pin-scope-trigger'),$('pin-scope-status'));
- $('pin-scope-close').addEventListener('click',()=>dialog.close());
  dialog.addEventListener('close',()=>syncPinInspection());
  for(const id of ['pin-scope-end','pin-solo-stop','global-end-pin-solo'])$(id).addEventListener('click',endPinSolo);
  $('pin-solo-reopen').addEventListener('click',()=>openSoloScope());
@@ -1019,7 +1069,7 @@ function clearPinDrag(){
 function pinDropTarget(e){
  const el=document.elementFromPoint?.(e.clientX,e.clientY)?.closest?.('[data-pin-key]');
  const key=el?.getAttribute('data-pin-key');
- return key&&cells.has(key)?key:null;
+ return key&&validPinKey(key)?key:null;
 }
 function bindPinDrag(pin,key){
  pin.addEventListener('pointerdown',e=>{
@@ -1049,17 +1099,19 @@ function bindPinDrag(pin,key){
 }
 
 function renderPinLabels(){
+ if(!visibleConsole('matrix-palette'))return;
  for(const [key,el] of cells){
   const has=pins.has(key),selected=key===selectedPin||selectedPin!==null&&extraSelectedPins.has(key),[s,r]=key.split(':').map(Number);
   el.classList.toggle('connected',has);el.classList.toggle('selected',selected);
   if(pinScopeView){el.classList.toggle('pin-solo',key===soloPinKey);if(!has)el.removeAttribute('data-pin-level');}
   el.setAttribute('aria-pressed',String(selected));
-  const label=sources[s].name+' '+sources[s].wave+' to '+dests[r]+(newRandomMode&&selected?', selected New Random template':has?', '+pct(pins.get(key))+(selected?(extraSelectedPins.size?', selected':', selected, tap to remove'):''):', empty'+(selected?', selected for paste':''));
+  const label=sources[s].name+' '+sources[s].wave+' to '+dests[r]+(has?', '+pct(pins.get(key))+(selected?(extraSelectedPins.size?', selected':', selected, tap to remove'):''):', empty'+(selected?', selected for paste':''));
   el.setAttribute('aria-label',label);if(!hoverQuiet)el.title=label;else el.removeAttribute('title');
  }
 }
 function updatePins(){
  if(soloPinKey&&!pinConnected(soloPinKey))endPinSolo();
+ if(!visibleConsole('matrix-palette'))return;
  renderPinLabels();
  $('master-select').setAttribute('aria-pressed',String(selectedMaster));
  const count=pins.size;$('pin-count').textContent=count+' connection'+(count===1?'':'s');
@@ -1081,6 +1133,7 @@ function selectedPinLabel(){
  return source&&port?source.name+' '+source.wave+' → '+(port.type==='out'?'OUT':names[port.osc]+' '+port.label):'';
 }
 function updatePinReadout(){
+ if(!visibleConsole('matrix-palette'))return;
  updateInstrumentSelection();renderPinPan();
  const scope=pinGainScope(),all=scope==='all',active=scope==='pin';
  const valuesSelected=active?connectedSelectedPins().map(k=>liveInspection()?livePin(k).gain:pins.get(k)):[];
@@ -1104,12 +1157,14 @@ function updatePinReadout(){
  }else{$('pin-description').textContent='Select a connected pin';$('pin-value').textContent='—';$('pin-volume').value=config.pinVolume.min}
 }
 function updateCenterFrequencySummary(){
+ if(!visibleConsole('matrix-palette'))return;
  const el=$('matrix-frequencies');
  const values=frequency;
  const text='Centers · '+topology.oscillators.map((o,i)=>o.name+' '+(Number.isFinite(values?.[i])?fmt(values[i]*(i<topology.audioCount?centerScalePercent/100:1))+' Hz':'—')).join(' · ');
  if(el.textContent!==text){el.textContent=text;el.title=text;}
 }
 function updateFrequencyUI(highlights=true){
+ if(!visibleConsole('matrix-palette'))return;
  updateCenterFrequencySummary();
  syncMatrixControls();
  if(highlights){updateInstrumentSelection();renderEnvelopeUI();}
@@ -1166,6 +1221,7 @@ function toggleReverb(){
  send('reverb-unlock',{value:reverbUnlocked});renderReverbMode();commitPatchChange(before);
 }
 function renderOutput(){
+ if(!visibleConsole('output-palette'))return;
  renderReverbMode();
  setRange($('output-volume'),config.outputVolume,volume);setRange($('wet'),config.reverbMix,wet);setRange($('tail'),config.reverbTail,decay);
  $('output-value').textContent=pct(volume);$('wet-value').textContent=pct(wet);$('tail-value').textContent=fmt(decay)+' s';
@@ -1181,7 +1237,7 @@ function resetPatch(){
  pins.set(key,config.patch.newGain);setPinEnvelope(key,output);setPinPan(key,config.pinPan.default);
  sourceEnvs=frequencyKeys.map(()=>({...neutral}));
  frequency=frequencyKeys.map((k,i)=>i===0?config.patch.newFrequency:config[k].default);
- masterEnv={...output};matrixAllMode=false;selectedMaster=false;extraSelectedPins.clear();selectedPin=null;selectedSource=null;
+ masterEnv={...output};newRandomMode=false;matrixAllMode=false;selectedMaster=false;extraSelectedPins.clear();selectedPin=null;selectedSource=null;lastEnvelopeSelection=null;
  if(volume===undefined)volume=config.outputVolume.default;if(wet===undefined)wet=config.reverbMix.default;if(decay===undefined)decay=config.reverbTail.default;
  setRange($('pin-volume'),config.pinVolume,config.pinVolume.default);$('pin-min').textContent=pct(config.pinVolume.min);$('pin-max').textContent=pct(config.pinVolume.max);
  updatePins();updateFrequencyUI();renderOutput();sendPatch(true);
@@ -1203,14 +1259,14 @@ function randomPatch(){
  // One transaction includes every random pin, frequency and envelope.
  const before=beginPatchChange('Random Patch');if(!namedStepEdit)clearSequenceEnvelopeEdits();clearGlobalEnvelopeFields();
  if(seqSelected<0){workingPresetName=null;selectedPreset=null;}
- const maxPins=Math.min(cells.size,Math.max(2,config.random.maxPins)),minPins=Math.min(maxPins,Math.max(2,config.random.minPins));
+ const maxPins=Math.min(sources.reduce((n,_,s)=>n+dests.filter((_,r)=>allowedPin(s,r)).length,0),Math.max(2,config.random.maxPins)),minPins=Math.min(maxPins,Math.max(2,config.random.minPins));
  const count=minPins+Math.floor(Math.random()*(maxPins-minPins+1));
  // Draw only paired input/OUT oscillators within the random pin budget.
  const bypassed=allActiveEnvelopesDisabled();pins.clear();
  for(const {key,gain,pan} of randomPatchRoutes(topology,count,config)){setRouteGain(key,gain);if(pan!==undefined)setPinPan(key,pan);if(bypassed)setPinEnvelope(key,{...pinEnvelope(key),enabled:false});}
  randomizeAllEnvelopes();
  frequency=frequencyKeys.map((_,i)=>randomCenterFrequency(config,i));
- matrixAllMode=false;selectedMaster=false;extraSelectedPins.clear();selectedPin=null;selectedSource=null;
+ newRandomMode=false;matrixAllMode=false;selectedMaster=false;extraSelectedPins.clear();selectedPin=null;selectedSource=null;lastEnvelopeSelection=null;
  updatePins();updateFrequencyUI();
  if(seqSelected>=0){sendPatch(true,base=>currentPreset(base.name));if(!seqRunning)send('apply-preset',{patch:currentPreset(voiceName(seqEditingVoice))});}
  else if(seqRunning){replaceWorkingPatch();}
@@ -1237,6 +1293,7 @@ function patchChoices(searchId,allowed=null,special=[]){
  return literalFilter(choices,choice=>choice[1],pattern);
 }
 function renderSavedPatchList(){
+ if(!visibleConsole('matrix-palette'))return;
  const active=activeNamedPatch();
  stepListbox('saved-patch-list',patchChoices('saved-patch-search'),active?'saved:'+active.name:null,value=>{
   const patch=presets.find(p=>'saved:'+p.name===value);
@@ -1358,6 +1415,7 @@ function matchingSavedPatch(patch=matrixSaveSnapshot('Current')){
  return presets.find(p=>sameSavedSound(p,signature))??null;
 }
 function updateSaveButton(){
+ if(!visibleConsole('matrix-palette'))return;
  const active=activeNamedPatch(),saved=matchingSavedPatch();
  const control=consoleSaves.get('patch');control?.setEnabled(true,!seqPreviewPending);
  control?.setTitle(active?'Overwrite '+active.name+' in all sequences':'Save and name this patch');
@@ -1371,14 +1429,14 @@ function showSavedPatchName(name){
  notice.classList.add('visible');
  patchSaveNoticeTimer=setTimeout(()=>notice.classList.remove('visible'),2000);
 }
-async function savePreset(forceNew=false){
+async function savePreset(forceNew=false,requestedName=null){
  stopEnvelopeGestures();
  if(seqPreviewPending)return false;
  clearRedo();
  const active=activeNamedPatch();
  if(forceNew||!active){
   const p=matrixSaveSnapshot('Current'),stepAtSave=seqSelected,voiceAtSave=seqEditingVoice,workingAtSave=workingPresetName;
-  const assigned=await generatedNames();if(!assigned||seqPreviewPending||seqSelected!==stepAtSave||seqEditingVoice!==voiceAtSave||workingPresetName!==workingAtSave)return false;
+  const assigned=await saveNames(requestedName);if(!assigned||seqPreviewPending||seqSelected!==stepAtSave||seqEditingVoice!==voiceAtSave||workingPresetName!==workingAtSave)return false;
   p.name=assigned[0];
   if(seqSelected<0)workingPresetName=p.name;
   selectedPreset=p;presets.unshift(p);
@@ -1494,16 +1552,24 @@ function restoreDeletedReferences(refs){
  if(refs.active&&sequence)applyLibraryArrangement(undoMutedAssignments(sequence,refs.active.before,refs.active.after));
  persistSavedSequences();if(sequence)persistSequence();
 }
-function downloadData(filename,data){
- const file=new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'});
+function downloadData(filename,data){downloadBlob(filename,new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'}));}
+function downloadBlob(filename,file){
  const url=URL.createObjectURL(file),link=document.createElement('a');
  link.href=url;link.download=filename;document.body.append(link);link.click();link.remove();
  setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
+async function downloadArchive(filename,data){
+ if(!archiveIO)archiveIO=createArchiveClient();
+ downloadBlob(filename,new Blob([await archiveIO.encode(data)],{type:'application/msgpack'}));
+}
+async function readArchiveFile(file){
+ if(!archiveIO)archiveIO=createArchiveClient();
+ return archiveIO.decode(file);
+}
 function patchBundle(all=false,keys=null){
  const saved=activeNamedPatch()??matchingSavedPatch();
  return {...exportHeader('patches',all?'all':'current'),
-  patches:clone(keys?presets.filter(p=>keys.includes('saved:'+p.name)):all?presets:[matrixSaveSnapshot(saved?.name??'Current patch')])};
+  patches:keys?presets.filter(p=>keys.includes('saved:'+p.name)):all?presets:[matrixSaveSnapshot(saved?.name??'Current patch')]};
 }
 function sequenceBundle(all=false,keys=null){
  const name=$('saved-sequences').value||'Current sequence';
@@ -1517,7 +1583,7 @@ function sequenceBundle(all=false,keys=null){
   for(const voice of Object.keys(a.voiceDrafts??{}))required.add(voice);
  }
  return {...exportHeader('sequences',all?'all':'current'),
-  patches:clone(unrestricted?presets:presets.filter(p=>required.has('saved:'+p.name))),sequences:clone(items.map(item=>({...item,sequence:encodeSequenceRecord(item.sequence)})))};
+  patches:unrestricted?presets:presets.filter(p=>required.has('saved:'+p.name)),sequences:items.map(item=>({...item,sequence:encodeSequenceRecord(item.sequence)}))};
 }
 // All saved-item listboxes share the same copy operation. Copy the records,
 // not the current matrix or sequence editor, and leave their references intact.
@@ -1535,8 +1601,8 @@ async function duplicateLibraryItems(keys,isPatch){
  }
  return true;
 }
-function exportPresets(all=false,keys=null){downloadData(keys?'patch-matrix-selected-patches.json':all?'patch-matrix-patches.json':'patch-matrix-current-patch.json',patchBundle(all,keys));}
-function exportSequences(all=false,keys=null){downloadData(keys?'patch-matrix-selected-sequences.json':all?'patch-matrix-sequences.json':'patch-matrix-current-sequence.json',sequenceBundle(all,keys));}
+function exportPresets(all=false,keys=null){return downloadArchive(keys?'patch-matrix-selected-patches.msgpack':all?'patch-matrix-patches.msgpack':'patch-matrix-current-patch.msgpack',patchBundle(all,keys)).catch(e=>error('Patch export failed: '+e.message));}
+function exportSequences(all=false,keys=null){return downloadArchive(keys?'patch-matrix-selected-sequences.msgpack':all?'patch-matrix-sequences.msgpack':'patch-matrix-current-sequence.msgpack',sequenceBundle(all,keys)).catch(e=>error('Sequence export failed: '+e.message));}
 function remapImportedSequence(raw,names,saved){
  const a=clone(raw),remap=v=>names.get(v)??v;
  a.steps=a.steps.map(step=>({...step,patch:remap(step.patch),fixedPatch:remap(step.fixedPatch),randomGroup:step.randomGroup?.map(remap),resumePatch:remap(step.resumePatch),drafts:step.drafts?Object.fromEntries(Object.entries(step.drafts).map(([voice,p])=>{const v=remap(voice);return [v,{...p,name:v.startsWith('saved:')?v.slice(6):p.name}]})):undefined}));
@@ -1652,7 +1718,7 @@ function wireFileExchange(button,input,kind){
  if(button)$(button).addEventListener('click',()=>$(input).click());
  $(input).addEventListener('change',async e=>{
   const file=e.target.files?.[0];e.target.value='';if(!file)return;
-  try{if(file.size>50*1024*1024)throw Error('File exceeds 50 MB.');if(await importBundle(JSON.parse(await file.text()),kind)){if(kind==='patches')closeSavedPatchList();}}
+  try{if(await importBundle(await readArchiveFile(file),kind)){if(kind==='patches')closeSavedPatchList();}}
   catch(e){error('Import failed: '+e.message);}
  });
 }
@@ -1777,7 +1843,7 @@ async function settingsBundle(){
  return {namingMetadata,...exportHeader('user-prefs'),preferences:{
   theme:document.documentElement.dataset.theme??(document.body.classList.contains('light')?'light':'dark'),
   dspFactor:dspFactor(),diagnostics:{enabled:diagnosticEnabled,detail:diagnosticDetail},
-  centerScalePercent,globalAmpEnabled,globalFreqEnabled,sequenceFollow:seqFollow,
+  centerScalePercent,globalAmpEnabled,globalFreqEnabled,randomDistributionEnabled:{...randomDistributionEnabled},sequenceFollow:seqFollow,
   frequencyViewport:{scale:$('freq-graph').scale,center:$('freq-graph').viewport},
   outputVolume:volume,reverbUnlocked,...(reverbUnlocked?{reverbWet:wet,reverbTail:decay}:{})
  },defaults:{startingTopology:{...startingTopology},randomTemplates:clone(randomTemplates),templateTopology:topologyStamp(topology)}};
@@ -1802,6 +1868,7 @@ async function importSettings(raw){
  if((document.documentElement.dataset.theme??'dark')!==p.theme)$('global-dark-mode').click();
  setDSPPreference(p.dspFactor);setDiagnosticPreference(p.diagnostics.enabled,p.diagnostics.detail);
  setCenterScalePercent(p.centerScalePercent);setGlobalEnvelopeEnabled('amp',p.globalAmpEnabled);setGlobalEnvelopeEnabled('freq',p.globalFreqEnabled);
+ if(p.randomDistributionEnabled)for(const kind of envelopeKinds)if(typeof p.randomDistributionEnabled[kind]==='boolean')setRandomDistributionEnabled(kind,p.randomDistributionEnabled[kind]);
  seqFollow=p.sequenceFollow;localStorage.setItem(sequenceViewKey,seqFollow?'follow':'manual');renderSequenceView();
  setFrequencyViewportScale?.(configuredValue(p.frequencyViewport.scale,config.freqEnvelopeScale));
  const graph=$('freq-graph');graph.viewport=graph.clampViewport(p.frequencyViewport.center);graph.options.viewport=graph.viewport;graph.paint();localStorage.setItem('pin-synth-frequency-viewport-center',String(graph.viewport));
@@ -1811,7 +1878,7 @@ async function importSettings(raw){
 }
 function setupInstrumentSettings(){
  const dialog=$('instrument-settings');
- $('export-settings').addEventListener('click',async()=>{try{downloadData('pin-synth-v140-user-prefs.json',await settingsBundle());}catch(e){error('Preferences export failed: '+e.message);}});
+ $('export-settings').addEventListener('click',async()=>{try{downloadData('pin-synth-v141-user-prefs.json',await settingsBundle());}catch(e){error('Preferences export failed: '+e.message);}});
  $('import-settings').addEventListener('click',()=>$('settings-file').click());
  $('settings-file').addEventListener('change',async e=>{
   const file=e.target.files?.[0];e.target.value='';if(!file)return;
@@ -1849,7 +1916,7 @@ function restorePreset(p,track=true,sendAudio=true,persist=true,restoreReverb=!r
  sourceEnvs=state.sourceEnvs;frequency=state.frequency;
  if(restoreReverb||wet===undefined){if(!preserveVolume||volume===undefined)volume=state.volume;wet=state.wet;decay=state.decay;}
  masterEnv=state.masterEnv;
- if(!preserveSelection){selectedMaster=false;extraSelectedPins.clear();selectedPin=null;selectedSource=null;}
+ if(!preserveSelection){selectedMaster=false;extraSelectedPins.clear();selectedPin=null;selectedSource=null;newRandomMode=false;lastEnvelopeSelection=null;}
  else if(selectedPin!==null&&!pins.has(selectedPin)&&!sliderEdit?.envelopeKind&&!extraSelectedPins.size){selectedPin=null;/* Keep its oscillator selected across notes. */}
  updatePins();updateFrequencyUI();renderOutput();
  if(sendAudio)send('apply-preset',{patch:currentPreset(state.name)});
@@ -1889,13 +1956,13 @@ function beginPatchChange(action){
 function commitPatchChange(before){
  rememberConnected();
  if(namedStepEdit&&!before?.independentOutputOnly){
-  if(before&&(patchSignature(before.editor)!==patchSignature(currentPreset('History'))||JSON.stringify(before.memory)!==JSON.stringify([...pinMemory]))){clearRedo();namedStepEdit.undo.push(before);}
+  if(before&&(patchSignature(before.editor)!==patchSignature(currentPreset('History'))||!sameData(before.memory,[...pinMemory]))){clearRedo();namedStepEdit.undo.push(before);}
   updateBack();updateSaveButton();return;
  }
  if(before&&!before.independentOutputOnly&&sequence&&!seqRunning&&seqSelected<0){seqWorkingPatch=sequence.currentPatch=currentPreset('Current patch');}
  if(before){
   const after=patchUndoSnapshot();
-  const changed=before.reverbUnlocked!==after.reverbUnlocked||JSON.stringify(before.memory)!==JSON.stringify(after.memory)||(reverbUnlocked&&[before.editor.volume,before.editor.wet,before.editor.decay].join()!==[after.editor.volume,after.editor.wet,after.editor.decay].join())||(before.sequenceContext?JSON.stringify([before.drafts,before.working,before.stepDrafts])!==JSON.stringify([after.drafts,after.working,after.stepDrafts]):patchSignature(before.editor)!==patchSignature(after.editor));
+  const changed=before.reverbUnlocked!==after.reverbUnlocked||!sameData(before.memory,after.memory)||(reverbUnlocked&&[before.editor.volume,before.editor.wet,before.editor.decay].join()!==[after.editor.volume,after.editor.wet,after.editor.decay].join())||(before.sequenceContext?!sameData([before.drafts,before.working,before.stepDrafts],[after.drafts,after.working,after.stepDrafts]):patchSignature(before.editor)!==patchSignature(after.editor));
   if(changed)pushPatchUndo(before);
  }
  updateBack();persistState();if(sequence){if(seqRunning)deferSequenceSave();else persistSequence();}updateSaveButton();
@@ -2029,18 +2096,18 @@ function readPatchState(){
    for(const entry of state.memory){
     if(!Array.isArray(entry)||entry.length!==2)continue;
     const [key,m]=entry;
-    if(cells.has(key)&&m&&Number.isFinite(m.gain))pinMemory.set(key,{gain:m.gain,...(Number.isFinite(m.pan)?{pan:m.pan}:{}),...(Number.isFinite(m.modulationRatio)?{modulationRatio:m.modulationRatio}:{})});
+    if(validPinKey(key)&&m&&Number.isFinite(m.gain))pinMemory.set(key,{gain:m.gain,...(Number.isFinite(m.pan)?{pan:m.pan}:{}),...(Number.isFinite(m.modulationRatio)?{modulationRatio:m.modulationRatio}:{})});
    }
   }
   return state&&validPreset(state.current)?state.current:null;
  }catch{return null}
 }
 function pitchText(v){return (v>0?'+':'')+fmt(v)+' st'}
-function persistSequence(){
+function persistSequence(render=true){
  if(sequenceSaveTimer){clearTimeout(sequenceSaveTimer);sequenceSaveTimer=0;}
  if(sequenceIdleSave&&typeof cancelIdleCallback==='function'){cancelIdleCallback(sequenceIdleSave);sequenceIdleSave=0;}
  try{storage.write(sequenceKey,encodeSequenceRecord({...sequence,performanceData:sequencePerformanceSnapshot()}));storage.syncUndo('sequence',sequenceHistory)}catch{}
- renderSequenceHistory();renderSavedSequences();
+ if(render){renderSequenceHistory();renderSavedSequences();}
 }
 function deferSequenceSave(){
  // Storage is synchronous; never write it repeatedly during slider motion.
@@ -2070,6 +2137,7 @@ function syncSequenceLoop(){
  if(seqRunning){const indices=sequenceLoopIndices();send('sequence-loop',{id:seqId,indices});logSync('row-loop',{indices});}
 }
 function syncSequenceConfig(indexMap=null){
+ if(!seqRunning||!node)return;
  send('sequence-config',{loopIndices:sequenceLoopIndices(),patches:seqRunning?changedSequenceLibrary():undefined,indexMap,assignmentRevision:seqAssignmentRevision,tempo:sequence.tempo,masterPitch:sequence.masterPitch,mode:sequence.mode,playMode:sequence.playMode,steps:wireSteps(),pitchMin:config.sequencePitch.min,pitchMax:config.sequencePitch.max,pitchStep:config.sequencePitch.step});
 }
 function wireSequencePatch(patch){
@@ -2115,6 +2183,7 @@ function stepPatchLabel(assignment){
  return assignment==='current'?'Current':assignment==='random'?'Random':assignment==='mute'?'Mute':assignment==='open'?'Open':assignment.slice(6);
 }
 function renderSequenceStepAssignment(i){
+ if(!visibleConsole('sequencer-panel'))return;
  const step=sequence.steps[i],picker=seqPickers[i];if(!step||!picker)return;
  if(picker.disabled)picker.disabled=false;
  if(picker.value!==step.patch)picker.value=step.patch;
@@ -2124,6 +2193,7 @@ function renderSequenceStepAssignment(i){
  if(seqCompactLabels[i].textContent!==label)seqCompactLabels[i].textContent=label;
 }
 function renderSequenceAssignments(){
+ if(!visibleConsole('sequencer-panel'))return;
  sequence.steps.forEach((_,i)=>renderSequenceStepAssignment(i));
 }
 // One shared, scrollable listbox for all steps (no library-sized dropdown on each card).
@@ -2204,7 +2274,7 @@ function editStepPanePatch(){
  stopEnvelopeGestures();
  seqSelected=i;seqEditingVoice=voice;seqPreviewPending=false;seqExplicitEdit=true;
  switchPalette('matrix-palette');
- stepPreviewIndex=i;matrixAllMode=false;newRandomMode=false;$('envelope-new-random').setAttribute('aria-pressed','false');
+ stepPreviewIndex=i;matrixAllMode=false;newRandomMode=false;
  selectedPreset=presets.find(p=>'saved:'+p.name===voice)??null;
  restorePreset(patch,false,false,false,!reverbUnlocked,false);
  if(voice!==null)beginNamedStepEdit(i,voice);
@@ -2229,6 +2299,7 @@ function toggleStepPlaybackMode(mode){
  seqEditingVoice=undefined;showSelectedStep();renderStepPane();renderNoteStatus();
 }
 function renderStepPane(){
+ if(!visibleConsole('sequencer-panel'))return;
  const step=sequence.steps[stepPaneIndex];if(!step){closeStepPane();return;}
  const affected=editStepIndices(stepPaneIndex),selected=affected.map(i=>sequence.steps[i]);
  const random=stepBaseAssignment(step)==='random',anyRandom=selected.some(s=>stepBaseAssignment(s)==='random'),allRandom=selected.every(s=>stepBaseAssignment(s)==='random');
@@ -2282,7 +2353,7 @@ function editStepSettings(i,changes,gesture=null,explicitIndices=null){
   for(const key of Object.keys(edit))if(edit[key]===undefined)delete next[key];
   return {index,original,next};
  });
- const changed=updates.some(({original,next})=>JSON.stringify(original)!==JSON.stringify(next));
+ const changed=updates.some(({original,next})=>!sameData(original,next));
  if(!changed)return false;
  finishSliderEdit();
  if(gesture===null||sequenceGesture!==gesture){
@@ -2340,14 +2411,11 @@ function setupPopups(){
   const resize=['global-menu','step-pane','saved-patch-pane','sequence-more','envelope-profile-dialog'].includes(id);
   const panel=$(id),mainMenu=id==='global-menu';
   bindPopupPanel(panel,{close,triggers,modal,dialog,dismissOutside:modal||!['global-menu','step-pane','saved-patch-pane','sequence-more','instrument-settings','shortcut-dialog','envelope-profile-dialog','pin-scope-dialog'].includes(id),resizable:resize,minHeight:id==='step-pane'?360:210,
-   ...(mainMenu?{resizeFromTop:false,resizeContent:panel.querySelector('.global-menu-content'),resizeMinimum:()=>paletteScreens.at(-1)?.button}:{}),
-   ...(id==='matrix-add-menu'?{closeButton:$('matrix-add-close')}:{})});
+   ...(mainMenu?{closeButton:false,compactClose:true,resizeFromTop:false,resizeContent:panel.querySelector('.global-menu-content'),resizeMinimum:()=>paletteScreens.at(-1)?.button}:{})});
  }
 }
 function setupStepPane(){
  $('saved-patches').addEventListener('click',toggleSavedPatchList);
- $('saved-patch-close').addEventListener('click',closeSavedPatchList);
- $('step-pane-close').addEventListener('click',closeStepPane);
  $('step-pane-title').addEventListener('click',closeStepPane);
  $('step-random-patch').addEventListener('click',toggleStepRandom);
  for(const [id,scope] of [['step-all','all'],['step-same','same']])$(id).addEventListener('click',()=>{finishSliderEdit();stepScope=stepScope===scope?'selected':scope;renderStepPane();});
@@ -2381,7 +2449,7 @@ function setupStepPane(){
   managedLists.set(id,bindPowerList($(id),$(search),$(id+'-actions'),{
    availableKeys:()=>isPatch?presets.map(p=>'saved:'+p.name):savedSequences.map(x=>x.name),
    render,delete:keys=>isPatch?deletePresets(keys):deleteSavedSequences(keys),
-   duplicate:keys=>duplicateLibraryItems(keys,isPatch),
+   duplicate:keys=>duplicateLibraryItems(keys,isPatch),rename:key=>renameLibraryItem(key,isPatch),
    exportSelected:keys=>isPatch?exportPresets(true,keys):exportSequences(true,keys),
    exportAll:()=>isPatch?exportPresets(true):exportSequences(true),
    exportCurrent:id==='saved-patch-list'?()=>exportPresets(false):id==='saved-sequence-list'?()=>exportSequences(false):undefined,
@@ -2389,7 +2457,6 @@ function setupStepPane(){
    hasItems:()=>isPatch?presets.length>0:savedSequences.length>0
   }));
  }
- $('saved-sequence-close').addEventListener('click',closeSequenceMenu);
  document.addEventListener?.('keydown',e=>{if(e.key==='Escape'&&stepPaneIndex>=0&&activePalette==='sequencer-panel'){const button=seqPickers[stepPaneIndex];closeStepPane();button?.focus?.();}});
 }
 // Step transfers use full cloned records, plus an old-index → new-index
@@ -2746,6 +2813,7 @@ function stepSelectionLabel(){
  return selectionScope(selectedStepIndices());
 }
 function updateStepSelectionUI(){
+ if(!visibleConsole('sequencer-panel'))return;
  const selection=new Set(selectedStepIndices());
  for(let i=0;i<seqCards.length;i++){
   const selected=selection.has(i);
@@ -2756,6 +2824,7 @@ function updateStepSelectionUI(){
  refreshStepPreview();if(activePalette!=='matrix-palette')refreshOpenDrawer();
 }
 function setActiveStep(i){
+ if(!visibleConsole('sequencer-panel')){seqActive=i;return;}
  if(seqActive===i)return;
  if(seqActive>=0){seqCards[seqActive]?.classList.toggle('active',false);seqSelectButtons[seqActive]?.removeAttribute('aria-current');}
  seqActive=i;
@@ -2768,6 +2837,7 @@ function setActiveStep(i){
 // Only on the presented row change (or layout resize), not at every beat.
 // Center within the existing scroll extent; never insert space around the grid.
 function scheduleSequenceFollow(force=false){
+ if(!visibleConsole('sequencer-panel'))return;
  if(!seqFollow||!seqRunning||seqPaused||seqActive<0||stepDrag||typeof requestAnimationFrame!=='function')return;
  const row=seqActive<0?seqFollowRow:Math.floor(seqActive/sequenceRowSize);
  if(!force&&(row<0||row===seqFollowRow))return;
@@ -2789,6 +2859,7 @@ function centerSequenceRow(){
  seqFollowRow=rowIndex;
 }
 function renderSequenceView(){
+ if(!visibleConsole('sequencer-panel'))return;
  const panel=$('sequencer-panel');panel.classList.toggle('row-edit',seqRowMode);
  $('sequence-row-mode').setAttribute('aria-pressed',String(seqRowMode));
  $('sequence-row-mode').textContent=seqRowMode?'Zoom in':'Zoom out';
@@ -2812,6 +2883,7 @@ function closeSequenceMenu(){
 let paletteScreens=[];
 const activePaletteKey='pin-synth-active-palette';
 function syncMatrixControls(){
+ if(!visibleConsole('matrix-palette'))return;
 
  const picked=selectedSource!==null||selectedPin!==null||selectedMaster,all=allEnvelopeScope();
  const visible=!seqPreviewPending;
@@ -2824,22 +2896,22 @@ function syncMatrixControls(){
  $('matrix-control-frame').classList.toggle('matrix-tuners-single',pinControls!==freqControls);
  const pinId=$('selected-pin-id'),label=!all?selectedPinLabel():'';
  if(pinId.textContent!==label)pinId.textContent=label;pinId.title=label;hide('selected-pin-id',!label);
- $('matrix-control-title').textContent=all?'Global envelopes':selectedMaster?'Master envelope':selectedPin!==null?(extraSelectedPins.size?'Selected pin envelopes':'Pin envelopes'):'Source envelope';
+ $('matrix-control-title').textContent=newRandomMode?'Random envelope settings':all?'Global controls':selectedMaster?'Master envelope':selectedPin!==null?(extraSelectedPins.size?'Selected pin envelopes':'Pin envelopes'):'Source envelope';
  $('matrix-deselect').textContent='Global';$('matrix-deselect').setAttribute('aria-pressed',String(all));$('matrix-deselect').disabled=!picked;
  if(activePalette==='matrix-palette')refreshOpenDrawer();
 }
 function toggleMatrixAll(){
  stopEnvelopeGestures();
  if(!(selectedPin!==null||selectedSource!==null||selectedMaster))return;
- matrixAllMode=!matrixAllMode;updatePinReadout();updateFrequencyUI(false);renderEnvelopeUI();
+ newRandomMode=false;matrixAllMode=!matrixAllMode;updatePinReadout();updateFrequencyUI(false);renderEnvelopeUI();
 }
 function closeMatrixControls(){deselectMatrix();}
 function deselectMatrix(){
- stopEnvelopeGestures();newRandomMode=false;$('envelope-new-random').setAttribute('aria-pressed','false');matrixAllMode=false;
+ stopEnvelopeGestures();newRandomMode=false;matrixAllMode=false;lastEnvelopeSelection=null;
  extraSelectedPins.clear();selectedPin=null;selectedSource=null;selectedMaster=false;updatePins();updateFrequencyUI();
 }
 function switchPalette(id){
- if(!paletteScreens.some(({screen})=>screen.id===id)||projectSwitchBusy&&id!==activePalette)return false;
+ if(!paletteScreens.some(({screen})=>screen.id===id)||(projectSwitchBusy||projectSaveBusy)&&id!==activePalette)return false;
  const returningNamed=id==='sequencer-panel'&&activePalette!==id&&!!namedStepEdit;
  if(returningNamed&&!finishNamedStepEdit())return false;
  if(activePalette!==id){
@@ -2851,6 +2923,20 @@ function switchPalette(id){
   // parent screen's visibility changes.
   activePalette=id;
  }
+ // Render the destination only, before exposing its DOM.
+ if(lazyRendering){
+ if(id==='matrix-palette'){
+  if(matrixDirty)renderMatrix();
+  updatePins();updateFrequencyUI();updateSaveButton();if(!$('saved-patch-pane').hidden)renderSavedPatchList();
+ }
+ if(id==='output-palette'){renderOutput();renderAudioDiagnostics();}
+ if(id==='projects-palette')renderProjects();
+ if(id==='sequencer-panel'&&sequence){
+  renderSequenceSettings();renderSavedSequences();renderSequenceHistory();renderSequenceTransport();
+  const active=seqActive;for(const card of seqCards)card.classList.remove('active');for(const button of seqSelectButtons)button.removeAttribute('aria-current');seqActive=-1;setActiveStep(active);
+  renderNoteStatus();renderSequenceView();
+ }
+ }else{if(id==='matrix-palette'){syncMatrixControls();renderEnvelopeUI();}if(id==='output-palette')renderAudioDiagnostics();if(id==='projects-palette')renderProjects();renderSequenceView();}
  for(const {screen,button} of paletteScreens){
   const current=screen.id===id;
   screen.hidden=!current;
@@ -2858,11 +2944,7 @@ function switchPalette(id){
  }
  $('instrument').setAttribute('data-palette',id);
  try{localStorage.setItem(activePaletteKey,id);}catch{}
- if(id==='matrix-palette'){syncMatrixControls();renderEnvelopeUI();}
- if(id==='output-palette')renderAudioDiagnostics();
- if(id==='projects-palette')renderProjects();
  syncPinInspection();
- renderSequenceView();
  if(id==='sequencer-panel'){if(seqExplicitEdit&&stepPaneIndex===seqSelected&&stepPaneIndex>=0)renderStepPane();if(returningNamed){seqExplicitEdit=false;showMatrixContext();}syncSequenceRowSize();scheduleSequenceFollow(true);}
  refreshOpenDrawer();return true;
 }
@@ -3030,7 +3112,7 @@ function ensureEditingStep(){
 }
 function applyPatchDelta(base,before,after){
  const result=normalizePreset(base);
- const changed=(a,b)=>JSON.stringify(a)!==JSON.stringify(b);
+ const changed=(a,b)=>!sameData(a,b);
  const envDelta=(target,a,b)=>({...target,...Object.fromEntries(Object.entries(b).filter(([k,v])=>changed(a?.[k],v)))});
  for(const field of ['volume','wet','decay'])if(changed(before[field],after[field]))result[field]=after[field];
  for(let i=0;i<result.frequency.length;i++){
@@ -3151,6 +3233,7 @@ function editOutputField(field,value){
  send(field,{value});
 }
 function showStepPitch(i,pitch){
+ if(!visibleConsole('sequencer-panel')||!seqPitches[i])return;
  const text=pitchText(pitch);if(Number(seqPitches[i].value)!==pitch)seqPitches[i].value=pitch;
  if(seqReadouts[i].textContent!==text){seqReadouts[i].textContent=text;seqPitches[i].setAttribute('aria-valuetext',text);}
  const octaves=seqReadouts[i].nextElementSibling;if(octaves?.classList.contains('octave-semitone-readout'))octaves.textContent=octaveSemitoneText(pitch);
@@ -3277,12 +3360,38 @@ function renderSavedSequences(){
  const active=savedSequences.find(x=>x.name===picker.value);
  $('save-sequence').title=active?'Overwrite '+active.name:'Save and name this sequence';
  try{localStorage.setItem(selectedSequenceKey,picker.value);}catch{}
- setPickerLabel($('sequence-more-toggle'),active?.name,!!active&&!!sequence&&JSON.stringify(encodeSequenceRecord(sequenceSnapshot()))!==JSON.stringify(encodeSequenceRecord(active.sequence)));
+ if(!visibleConsole('sequencer-panel'))return;
+ setPickerLabel($('sequence-more-toggle'),active?.name,!!active&&!!sequence&&!sameData(encodeSequenceRecord(sequenceSnapshot()),encodeSequenceRecord(active.sequence)));
  $('saved-sequence-heading').textContent='Saved sequences ('+savedSequences.length+') · newest first';
  if(!seqMore)return;
  const sorted=newestFirst(savedSequences,item=>item.createdAt);
  const choices=literalFilter(sorted,item=>item.name,String($('saved-sequence-search').value??'')).map(item=>[item.name,item.name]);
  stepListbox('saved-sequence-list',choices,picker.value||null,name=>loadSavedSequence(name));
+}
+async function renameLibraryItem(key,isPatch){
+ const items=isPatch?presets:savedSequences,item=items.find(p=>(isPatch?'saved:'+p.name:p.name)===key);
+ if(!item||projectSwitchBusy||projectSaveBusy)return false;
+ if(isPatch&&(seqRunning||seqStarting||namedStepEdit)){error('Stop sequence playback and finish the named step edit before renaming a patch.');return false;}
+ const workspace=activeProjectWorkspace(),previous=item.name;
+ const requested=await nameDialog.open({title:'Rename '+(isPatch?'patch':'sequence'),initial:previous,action:'Rename',validate:n=>nameValidation(n,previous)});
+ if(requested===null)return false;if(requested===previous)return true;
+ const name=await reserveChosenName(requested,previous);
+ if(!name||activeProjectWorkspace()!==workspace||!(isPatch?presets:savedSequences).includes(item))return false;
+ if(isPatch){
+  pushPatchUndo(capturePatchInverse({libraryState:true,action:'Rename patch'}));
+  const renamed={...item,name};presets=presets.map(p=>p===item?renamed:p);
+  if(selectedPreset===item)selectedPreset=renamed;
+  if(workingPresetName===previous)workingPresetName=name;
+  savedSequences=savedSequences.map(entry=>{const next=renamePatchReferences(entry.sequence,previous,name);return next===entry.sequence?entry:{...entry,sequence:next};});
+  if(sequence)applyLibraryArrangement(renamePatchReferences(sequence,previous,name));
+  renderPresets(false);persistPresets();persistSavedSequences();persistState();if(sequence)persistSequence();updateBack();
+ }else{
+  const picker=$('saved-sequences');pushSequenceUndo({saved:clone(savedSequences),selectedSequence:picker.value});
+  savedSequences=savedSequences.map(entry=>entry===item?{...entry,name}:entry);
+  if(picker.value===previous)picker.value=name;
+  persistSavedSequences();renderSequenceHistory();
+ }
+ return true;
 }
 function deleteSavedSequences(keys){
  const names=savedSequences.filter(x=>keys.includes(x.name)).map(x=>x.name);
@@ -3297,47 +3406,119 @@ function persistSavedSequences(){
 function activeProject(){return projects.find(p=>p.name===activeProjectName);}
 function activeProjectWorkspace(){return activeProject()??unnamedProject;}
 function projectDraftKey(){let key='@unsaved-project';while(projects.some(p=>p.name===key))key='@'+key;return key;}
-function persistProjectCatalog(){storage.write(projectCatalogKey,{active:activeProjectName,projects:clone(projects),unnamed:clone(unnamedProject)});}
-function projectLibraries(){return {patches:clone(presets),sequences:clone(savedSequences),unsupportedPatches:clone(unsupportedPresets),unsupportedSequences:clone(unsupportedSequences)};}
+// Library and workspace payloads are immutable snapshots (replaced, never
+// mutated in place). Copy only the outer records here: avoid a JSON
+// serialize/parse of every project's entire undo history on each save.
+function projectList(){return [...projects,...(unnamedProject?[unnamedProject]:[])];}
+function placeholder(meta){return {name:meta.name,createdAt:meta.createdAt,_file:meta.file,_summary:meta,_unloaded:true};}
+async function hydrateProject(p){
+ if(!p?._unloaded)return p;
+ const data=await archiveIO.read(p._file);
+ if(data.name!==p.name)throw Error('Stored project name does not match its index.');
+ Object.assign(p,data);delete p._unloaded;return p;
+}
+function unloadProject(p){
+ if(!p?._file||p._unloaded||p===activeProjectWorkspace())return;
+ const light=placeholder(p._summary??summarizeProject(p));
+ for(const key of Object.keys(p))delete p[key];Object.assign(p,light);
+}
+function verifyManifest(m){
+ if(!m||m.version!==2||!Array.isArray(m.projects))throw Error('Invalid project index.');
+ for(const meta of [...m.projects,...(m.unnamed?[m.unnamed]:[])])if(!meta||typeof meta.file!=='string'||!Array.isArray(meta.names)||!Number.isSafeInteger(meta.patchCount)||!Number.isSafeInteger(meta.sequenceCount))throw Error('Invalid stored project entry.');
+ if(m.active!==null&&!m.projects.some(p=>p.name===m.active))throw Error('Active project is missing from index.');
+ return m;
+}
+// A new revision is written and closed before its index is committed. Only
+// changed projects receive new files. Keep old revisions until the index
+// transaction succeeds, so failed writes cannot destroy the previous save.
+async function persistProjectCatalog(changed=[],{verify=false}={}){
+ const entries=projectList(),fresh=new Map(),previous=storage.read(projectManifestKey,null);
+ for(const p of entries){
+  if(p._file&&!changed.includes(p))continue;
+  await hydrateProject(p);
+  const data=projectExport([p]),result=await archiveIO.store(data,verify);
+  fresh.set(p,summarizeProject(p,result.file));
+ }
+ const meta=p=>fresh.get(p)??p._summary??summarizeProject(p);
+ const next={version:2,active:activeProjectName,projects:projects.map(meta),unnamed:unnamedProject?meta(unnamedProject):null};
+ storage.write(projectManifestKey,next);
+ if(await storage.flush()===false){if(previous)storage.write(projectManifestKey,previous);else storage.remove(projectManifestKey);throw Error('Could not commit project index; previous files retained.');}
+ for(const [p,m] of fresh){p._file=m.file;p._summary=m;delete p._libraryDirty;}
+ const retained=new Set([...next.projects,...(next.unnamed?[next.unnamed]:[])].map(m=>m.file));
+ for(const m of [...(previous?.projects??[]),...(previous?.unnamed?[previous.unnamed]:[])])if(!retained.has(m.file))void archiveIO.remove(m.file).catch(()=>{});
+ if(!projectSwitchBusy)for(const p of entries)unloadProject(p);
+ return true;
+}
+// Saved library items are replaced, not mutated. Snapshot array membership
+// without serializing entire patch/sequence records.
+function projectLibraries(){return {patches:[...presets],sequences:[...savedSequences],unsupportedPatches:[...unsupportedPresets],unsupportedSequences:[...unsupportedSequences]};}
+function sameData(a,b){
+ if(Object.is(a,b))return true;
+ if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+ const k=Object.keys(a);return k.length===Object.keys(b).length&&k.every(key=>Object.hasOwn(b,key)&&sameData(a[key],b[key]));
+}
 function savedProjectLibraries(p){return {patches:p.patches,sequences:p.sequences,unsupportedPatches:p.unsupportedPatches??[],unsupportedSequences:p.unsupportedSequences??[]};}
 function stageProjectLibraries(p){
  const draft=projectLibraries();
  if(p.name===null)Object.assign(p,draft);
- else if(JSON.stringify(draft)===JSON.stringify(savedProjectLibraries(p)))delete p.draft;
+ else if(sameData(draft,savedProjectLibraries(p)))delete p.draft;
  else p.draft=draft;
 }
 function syncActiveProjectLibraries(){
- if(!projectsReady||projectSwitchBusy)return;
+ if(!projectsReady||projectSwitchBusy||projectSaveBusy)return;
  const p=activeProjectWorkspace();if(!p)return;
- stageProjectLibraries(p);persistProjectCatalog();if(activePalette==='projects-palette')renderProjects();
+ const was=p.draft??savedProjectLibraries(p);stageProjectLibraries(p);if(!sameData(was,p.draft??savedProjectLibraries(p)))p._libraryDirty=true;if(activePalette==='projects-palette')renderProjects();
 }
 function renderProjects(){
- if(!projectsReady||!$('project-list'))return;
+ if(!projectsReady||!$('project-list')||!visibleConsole('projects-palette'))return;
  const p=activeProjectWorkspace(),draftKey=projectDraftKey(),query=$('project-search').value??'';
- const visible=literalFilter(projects,item=>item.name,query).map(item=>[item.name,item.name+(item.draft?' · unsaved':'')]);
+ const visible=literalFilter(projects,item=>item.name,query).map(item=>[item.name,item.name+((item._unloaded?item._summary.hasDraft:item.draft)?' · unsaved':'')]);
  if(unnamedProject&&literalFilter(['Unsaved'],x=>x,query).length)visible.unshift([draftKey,'Unsaved']);
- managedLists.get('project-list')?.render(visible,activeProjectName??draftKey,name=>void loadProject(name===draftKey?null:name),projectSwitchBusy);
+ managedLists.get('project-list')?.render(visible,activeProjectName??draftKey,name=>void loadProject(name===draftKey?null:name),projectSwitchBusy||projectSaveBusy);
  const data=p?.draft??p;
- $('project-status').textContent=projectSwitchBusy?'Switching project…':p?(p.name??'Unsaved')+(p.draft?' · unsaved':'')+' · '+data.patches.length+' patches · '+data.sequences.length+' sequences':'No active project';
- const control=consoleSaves.get('project');control?.setEnabled(!projectSwitchBusy);control?.setTitle(activeProjectName?'Overwrite '+activeProjectName:'Save and name this project');
+ $('project-status').textContent=projectSaveBusy?'Saving project…':projectSwitchBusy?'Switching project…':p?(p.name??'Unsaved')+(p.draft?' · unsaved':'')+' · '+data.patches.length+' patches · '+data.sequences.length+' sequences':'No active project';
+ const control=consoleSaves.get('project');control?.setEnabled(!projectSwitchBusy&&!projectSaveBusy);control?.setTitle(activeProjectName?'Overwrite '+activeProjectName:'Save and name this project');
 }
-function captureProjectWorkspace(p){
- // Keep the browser's local draft separate from the committed project JSON.
- persistState();persistSequence();stageProjectLibraries(p);
- p.workspace=clone({state:storage.read(stateKey,null),sequence:storage.read(sequenceKey,null),selectedSequence:$('saved-sequences').value,history,sequenceHistory});
+function captureProjectWorkspace(p,commit=false){
+ // Keep drafts distinct from the committed library within the same archive.
+ persistState();persistSequence(false);
+ const oldLibrary=p.draft??savedProjectLibraries(p),oldDraft=!!p.draft;
+ if(commit){Object.assign(p,projectLibraries());delete p.draft;}else stageProjectLibraries(p);
+ const libraryChanged=oldDraft!==!!p.draft||!sameData(oldLibrary,p.draft??savedProjectLibraries(p));
+ const workspace={state:storage.read(stateKey,null),sequence:storage.read(sequenceKey,null),selectedSequence:$('saved-sequences').value,history,sequenceHistory,patchRedo,sequenceRedo};
+ const changed=!sameData(p.workspace,workspace);
+ if(changed)p.workspace={...workspace,state:structuredClone(workspace.state),sequence:structuredClone(workspace.sequence),history:[...history],sequenceHistory:[...sequenceHistory],patchRedo:[...patchRedo],sequenceRedo:[...sequenceRedo]};
+ return libraryChanged||changed||p._libraryDirty||!p._file;
 }
-async function saveProject(forceNew=false){
- if(!projectsReady||projectSwitchBusy)return false;
- stopEnvelopeGestures();stopSequenceNumberControls();finishSequenceChange();
- let target=activeProject();
- if(forceNew||!target){
-  const assigned=await generatedNames();if(!assigned)return false;
-  target=projectRecord(assigned[0]);
-  projects.push(target);
+async function saveProject(forceNew=false,requestedName=null){
+ if(!projectsReady||projectSwitchBusy||projectSaveBusy)return false;
+ projectSaveBusy=true;renderProjects();
+ const started=performance.now(),timing={operation:'save'},mark=stage=>{timing[stage]=+(performance.now()-started).toFixed(1);};
+ const old=activeProjectWorkspace(),oldName=activeProjectName,oldUnnamed=unnamedProject;
+ lockProjectUI(true);
+ let target=activeProject(),created=false,previous=null;
+ try{
+  await new Promise(resolve=>setTimeout(resolve,0));
+  stopEnvelopeGestures();stopSequenceNumberControls();sequenceGesture=null;
+  if(forceNew||!target){
+   const assigned=await saveNames(requestedName);if(!assigned)return false;
+   target=projectRecord(assigned[0]);created=true;
+  }
+  previous={...target};
+  const changed=[];if(created&&oldName!==null&&old&&captureProjectWorkspace(old))changed.push(old);
+  if(captureProjectWorkspace(target,true))changed.push(target);mark('capture');
+  if(created)projects.push(target);
+  if(activeProjectName===null)unnamedProject=null;
+  activeProjectName=target.name;
+  await persistProjectCatalog(changed);mark('commit');
+  return target.name;
+ }catch(e){
+  if(created)projects=projects.filter(p=>p!==target);
+  else if(previous){for(const key of Object.keys(target))delete target[key];Object.assign(target,previous);}
+  activeProjectName=oldName;unnamedProject=oldUnnamed;
+  error('Project save failed: '+e.message);return false;
  }
- captureProjectWorkspace(target);Object.assign(target,projectLibraries());delete target.draft;
- if(activeProjectName===null)unnamedProject=null;
- activeProjectName=target.name;persistProjectCatalog();renderProjects();return target.name;
+ finally{projectSaveBusy=false;lockProjectUI(false);mark('total');projectTimings.push(timing);if(projectTimings.length>50)projectTimings.shift();console.info('Pin Synth project save',timing);renderProjects();}
 }
 function restoreProjectWorkspace(p,staged){
  const state=p.workspace?.state,arrangement=p.workspace?.sequence??staged.sequences[0]?.sequence;
@@ -3345,13 +3526,13 @@ function restoreProjectWorkspace(p,staged){
  const target=patch?patchTopology(patch):startingTopology;
  clearStepSelection(false);endPinSolo();closeSavedPatchList();closeSequenceMenu();closeStepPane();
  clearSequenceEnvelopeEdits();selectedRows.clear();seqRowOperation=null;seqRandomVoices.clear();seqLastRandomNames.clear();seqVoiceDrafts.clear();seqVoiceFreqs.clear();seqPlaybackPatches.clear();seqRenderedPatches.clear();seqSentLibrary=null;
- pinClipboard=null;pinEnvelopeClipboard=null;stepClipboard=[];clearRedo();newRandomMode=false;templateGesture=null;$('envelope-new-random').setAttribute('aria-pressed','false');
+ pinClipboard=null;pinEnvelopeClipboard=null;stepClipboard=[];clearRedo();newRandomMode=false;templateGesture=null;lastEnvelopeSelection=null;
  presets=staged.patches;savedSequences=staged.sequences;
  unsupportedPresets=clone((p.draft??p).unsupportedPatches??[]);unsupportedSequences=clone((p.draft??p).unsupportedSequences??[]);
  if(!sameTopology(target,topology))resizeWorkingTopology(target.audioCount,target.lfoCount);
  randomTemplates=state?.randomTemplates?clone(state.randomTemplates):{amp:{all:{},pins:{}},freq:{all:{},pins:{}}};
  pinMemory.clear();envelopeSettings.clear();
- for(const [k,m] of state?.memory??[])if(cells.has(k))pinMemory.set(k,clone(m));
+ for(const [k,m] of state?.memory??[])if(validPinKey(k))pinMemory.set(k,clone(m));
  workingPresetName=state&&Object.hasOwn(state,'workingPresetName')?state.workingPresetName:(patch&&presets.some(x=>x.name===patch.name)?patch.name:null);
  selectedPreset=presets.find(x=>x.name===workingPresetName)??null;
  reverbUnlocked=state?.reverbUnlocked===true;
@@ -3368,93 +3549,130 @@ function restoreProjectWorkspace(p,staged){
   restoreSequenceArrangement(arrangement,null,true);applySequencePerformance(arrangement);
  }else{rebuildSequenceRows();renderSequenceSettings();}
  $('saved-sequences').value=p.workspace?.selectedSequence??staged.sequences[0]?.name??'';
- // Every project has independent undo history; reissue IDs to prevent
- // a persisted prefix from another project matching by accident.
- const oldHistory=clone(p.workspace?.history??[]),oldSeq=clone(p.workspace?.sequenceHistory??[]);
- for(const e of [...oldHistory,...oldSeq].sort((a,b)=>(a.undoOrder??0)-(b.undoOrder??0)))e.undoOrder=++undoSerial;
- history=oldHistory;sequenceHistory=oldSeq;
+ // History IDs are local to the project. Reset the previous journal's
+ // prefix instead of rewriting every history entry with a new ID.
+ storage.resetUndo('patch');storage.resetUndo('sequence');
+ history=(p.workspace?.history??[]).map(e=>({...e}));sequenceHistory=(p.workspace?.sequenceHistory??[]).map(e=>({...e}));
+ for(const entries of [history,sequenceHistory])for(const e of entries)undoSerial=Math.max(undoSerial,e.undoOrder??0);
+ for(const e of p.workspace?.patchRedo??[])patchRedo.push({...e});for(const e of p.workspace?.sequenceRedo??[])sequenceRedo.push({...e});
+ for(const entries of [patchRedo,sequenceRedo])for(const e of entries)redoSerial=Math.max(redoSerial,e.redoOrder??0);
+ persistRedo();
  renderPresets(false);renderSavedSequences();renderSequenceHistory();updateBack();renderOutput();renderSequenceTransport();transport();
 }
 async function loadProject(name){
- if(projectSwitchBusy)return false;
+ if(projectSwitchBusy||projectSaveBusy)return false;
  if(name===activeProjectName)return true;
  const next=name===null?(unnamedProject??=projectRecord(null)):projects.find(p=>p.name===name);if(!next)return false;
- // Stage and validate before stopping audio or touching either collection.
- let staged;
- try{const valid=decodeProjects(projectExport([{...next,...(next.draft??next),name:next.name??'Project'}]))[0];staged={patches:valid.patches.map(normalizeNative),sequences:valid.sequences.map(item=>({...item,sequence:encodeSequenceRecord(item.sequence)}))};}catch(e){error('Project could not be loaded: '+e.message);return false;}
  if(namedStepEdit&&!finishNamedStepEdit())return false;
- projectSwitchBusy=true;renderProjects();
+ projectSwitchBusy=true;renderProjects();lockProjectUI(true);
  const old=activeProjectWorkspace();let switching=false;
+ const started=performance.now(),timing={project:name},mark=stage=>{timing[stage]=+(performance.now()-started).toFixed(1);};
  try{
-  stopEnvelopeGestures();stopSequenceNumberControls();finishSequenceChange();
-  await shutdownForEdit();
-  if(old)captureProjectWorkspace(old);
-  switching=true;restoreProjectWorkspace(next,staged);activeProjectName=name;
-  persistPresets();persistSavedSequences();persistState();persistSequence();persistProjectCatalog();
-  return true;
+  await new Promise(resolve=>setTimeout(resolve,0));
+  await hydrateProject(next);const valid=next.draft??next;
+  const staged={patches:valid.patches.slice(),sequences:valid.sequences.slice()};mark('stage');
+  stopEnvelopeGestures();stopSequenceNumberControls();sequenceGesture=null;
+  await shutdownForEdit();const outgoingChanged=old&&captureProjectWorkspace(old);mark('captureOutgoing');
+  // Save outgoing data and index while the outgoing editor is still active.
+  await persistProjectCatalog(outgoingChanged?[old]:[]);mark('writeOutgoing');
+  switching=true;storage.hold();restoreProjectWorkspace(next,staged);activeProjectName=name;mark('restore');
+  persistPresets();persistSavedSequences();persistState();persistSequence(false);
+  await persistProjectCatalog();if(old)unloadProject(old);mark('commit');return true;
  }catch(e){
-  // Restore the previous project if the editor rejects any staged state.
   if(switching&&old){try{
-   const library=old.draft??old;restoreProjectWorkspace(old,{patches:library.patches.map(normalizeNative),sequences:clone(library.sequences)});
-   activeProjectName=old.name;persistPresets();persistSavedSequences();persistState();persistSequence();persistProjectCatalog();
-  }catch(rollback){storage.write(projectCatalogKey+':recovery',clone({active:old.name,projects,unnamed:unnamedProject}));error('Project rollback failed; previous project retained in recovery storage: '+rollback.message);}}
-  error('Project switch failed: '+e.message);return false;
+   await hydrateProject(old);const library=old.draft??old;
+   restoreProjectWorkspace(old,{patches:library.patches.slice(),sequences:library.sequences.slice()});
+   activeProjectName=old.name;persistPresets();persistSavedSequences();persistState();persistSequence(false);await persistProjectCatalog([old]);
+  }catch(rollback){storage.write(projectManifestKey+':recovery',projectPayload(old));error('Project rollback failed; previous project retained in recovery storage: '+rollback.message);}}
+  console.error('Pin Synth project switch failed',e);error('Project switch failed: '+e.message);return false;
  }
- finally{projectSwitchBusy=false;renderProjects();}
+ finally{storage.release();projectSwitchBusy=false;lockProjectUI(false);mark('total');projectTimings.push(timing);if(projectTimings.length>50)projectTimings.shift();console.info('Pin Synth project load',timing);renderProjects();}
+}
+
+async function renameProject(key){
+ const p=projects.find(item=>item.name===key);if(!p||projectSwitchBusy||projectSaveBusy)return false;
+ const requested=await nameDialog.open({title:'Rename project',initial:p.name,action:'Rename',validate:n=>nameValidation(n,p.name)});
+ if(requested===null)return false;if(requested===p.name)return true;
+ const name=await reserveChosenName(requested,p.name);
+ if(!name||!projects.includes(p)||projectSwitchBusy||projectSaveBusy)return false;
+ projectSaveBusy=true;renderProjects();lockProjectUI(true);const previous=p.name,wasActive=activeProjectName===previous;
+ try{await hydrateProject(p);if(wasActive){captureProjectWorkspace(p);activeProjectName=name;}p.name=name;await persistProjectCatalog([p]);return true;}
+ catch(e){p.name=previous;if(wasActive)activeProjectName=previous;error('Rename project failed: '+e.message);return false;}
+ finally{projectSaveBusy=false;lockProjectUI(false);renderProjects();}
 }
 async function createProject(){
- if(projectSwitchBusy)return;
+ if(projectSwitchBusy||projectSaveBusy)return;
  const assigned=await generatedNames();if(!assigned)return false;
- const p=projectRecord(assigned[0]);projects.push(p);persistProjectCatalog();
- void loadProject(p.name);
+ const p=projectRecord(assigned[0]);projectSaveBusy=true;renderProjects();lockProjectUI(true);
+ try{projects.push(p);await persistProjectCatalog([p]);}
+ catch(e){projects=projects.filter(x=>x!==p);error('New project failed: '+e.message);return false;}
+ finally{projectSaveBusy=false;lockProjectUI(false);renderProjects();}
+ return loadProject(p.name);
 }
 async function duplicateProjects(keys){
- if(projectSwitchBusy)return false;
+ if(projectSwitchBusy||projectSaveBusy)return false;
  const entries=projects.filter(p=>keys.includes(p.name));
  if(!entries.length)return false;
  const assigned=await generatedNames(entries.length);if(!assigned)return false;
- for(const [i,p] of entries.entries()){const copy=projectRecord(assigned[i],p.patches,p.sequences);copy.unsupportedPatches=clone(p.unsupportedPatches??[]);copy.unsupportedSequences=clone(p.unsupportedSequences??[]);projects.push(copy);}
- persistProjectCatalog();return true;
+ const copies=[];projectSaveBusy=true;renderProjects();lockProjectUI(true);
+ try{
+  for(const [i,p] of entries.entries()){await hydrateProject(p);if(p===activeProjectWorkspace())captureProjectWorkspace(p);const copy={...structuredClone(projectPayload(p)),name:assigned[i],createdAt:Date.now()};copies.push(copy);projects.push(copy);}
+  await persistProjectCatalog(copies);return true;
+ }catch(e){projects=projects.filter(p=>!copies.includes(p));error('Copy project failed: '+e.message);return false;}
+ finally{projectSaveBusy=false;lockProjectUI(false);for(const p of entries)unloadProject(p);renderProjects();}
 }
 function deleteProjects(keys){
- if(projectSwitchBusy)return false;
+ if(projectSwitchBusy||projectSaveBusy)return false;
  const names=new Set(keys.filter(name=>projects.some(p=>p.name===name)));
  if(!names.size||!approve('Delete '+names.size+' project(s), including their saved patches and sequences?\n\n'+[...names].join('\n')))return false;
- const remove=()=>{projects=projects.filter(p=>!names.has(p.name));persistProjectCatalog();managedLists.get('project-list')?.clear();renderProjects();};
- if(!names.has(activeProjectName)){remove();return true;}
+ const remove=async()=>{const previous=projects;projectSaveBusy=true;renderProjects();lockProjectUI(true);
+  try{projects=projects.filter(p=>!names.has(p.name));await persistProjectCatalog();managedLists.get('project-list')?.clear();return true;}
+  catch(e){projects=previous;error('Delete project: '+e.message);return false;}
+  finally{projectSaveBusy=false;lockProjectUI(false);renderProjects();}};
+ if(!names.has(activeProjectName)){void remove();return false;}
  const next=projects.find(p=>!names.has(p.name));
  void loadProject(next?.name??null).then(ok=>{if(ok)remove();});return false;
 }
-function exportProjects(keys=null){
+async function exportProjects(keys=null){
  const entries=keys?projects.filter(p=>keys.includes(p.name)):projects;
- if(!entries.length)return;
- downloadData(entries.length===1?entries[0].name.replace(/[^a-z0-9_.-]+/gi,'-')+'.project.json':'Pin-Synth-projects.json',projectExport(entries));
+ if(!entries.length||projectSwitchBusy||projectSaveBusy)return;
+ projectSaveBusy=true;renderProjects();lockProjectUI(true);
+ try{
+  const active=activeProject();if(active&&entries.includes(active)&&captureProjectWorkspace(active))await persistProjectCatalog([active]);
+  const filename=entries.length===1?entries[0].name.replace(/[^a-z0-9_.-]+/gi,'-')+'.project.msgpack':'Pin-Synth-projects.msgpack';
+  if(entries.length===1&&entries[0]._file){downloadBlob(filename,await archiveIO.file(entries[0]._file));return;}
+  for(const p of entries)await hydrateProject(p);
+  await downloadArchive(filename,projectExport(entries));
+ }catch(e){error('Project export failed: '+e.message);}
+ finally{projectSaveBusy=false;lockProjectUI(false);for(const p of entries)unloadProject(p);renderProjects();}
 }
-function initializeProjectCatalog(saved){
- // Only the Demo ships with the app. A legacy local library stays in an
- // unnamed workspace until explicitly saved. Never create or delete a
- // named user project merely because a new app version was installed.
- if(saved&&Array.isArray(saved.projects)&&saved.projects.every(p=>p&&typeof p.name==='string'&&Array.isArray(p.patches)&&Array.isArray(p.sequences))&&(saved.active===null||saved.projects.some(p=>p.name===saved.active))){
-  projects=clone(saved.projects);activeProjectName=saved.active;unnamedProject=saved.unnamed?clone(saved.unnamed):null;
- }else{
-  if(saved)storage.write(projectCatalogKey+':recovery',clone(saved));
-  projects=[factoryDemoProject()];activeProjectName=null;unnamedProject=null;
+
+function initializeProjectCatalog(){
+ projects=[factoryDemoProject()];activeProjectName=null;unnamedProject=projectRecord(null);
+}
+async function setupProjects(storageMode){
+ if(storageMode!=='indexeddb')throw Error('Persistent project storage could not be opened.');
+ const manifest=storage.read(projectManifestKey,null);
+ if(manifest){
+  const m=verifyManifest(manifest);projects=m.projects.map(placeholder);activeProjectName=m.active;unnamedProject=m.unnamed?placeholder(m.unnamed):null;
+  if(activeProjectName===null&&!unnamedProject)throw Error('Active unnamed project is missing from index.');
+  await hydrateProject(activeProjectWorkspace());
+ }else {
+  initializeProjectCatalog();
+  captureProjectWorkspace(unnamedProject);
+  await persistProjectCatalog(projectList(),{verify:true});
  }
- if(activeProjectName===null&&!unnamedProject)unnamedProject=projectRecord(null,presets,savedSequences);
-}
-function setupProjects(){
- initializeProjectCatalog(storage.read(projectCatalogKey,null));
  projectsReady=true;
  managedLists.set('project-list',bindPowerList($('project-list'),$('project-search'),$('project-list-actions'),{
-  availableKeys:()=>projects.map(p=>p.name),render:renderProjects,create:createProject,createLabel:'New project',busy:()=>projectSwitchBusy,
-  delete:deleteProjects,duplicate:duplicateProjects,exportSelected:exportProjects,exportAll:()=>exportProjects(),exportCurrent:()=>exportProjects([activeProjectName]),canExportCurrent:()=>!!activeProjectName,
+  availableKeys:()=>projects.map(p=>p.name),render:renderProjects,create:createProject,createLabel:'New project',busy:()=>projectSwitchBusy||projectSaveBusy,
+  delete:deleteProjects,duplicate:duplicateProjects,rename:renameProject,exportSelected:exportProjects,exportAll:()=>exportProjects(),exportCurrent:()=>exportProjects([activeProjectName]),canExportCurrent:()=>!!activeProjectName,
   import:()=>$('project-file').click(),hasItems:()=>projects.length>0
  }));
  $('project-file').addEventListener('change',async e=>{
-  const file=e.target.files?.[0];e.target.value='';if(!file||projectSwitchBusy)return;
+  const file=e.target.files?.[0];e.target.value='';if(!file||projectSwitchBusy||projectSaveBusy)return;
+  projectSaveBusy=true;renderProjects();lockProjectUI(true);const previous=projects.slice();
   try{
-   if(file.size>50*1024*1024)throw Error('File exceeds 50 MB.');
-   const incoming=decodeProjects(JSON.parse(await file.text()));
+   const incoming=await archiveIO.decodeProjects(file);
    const workspace=activeProjectWorkspace(),names=incoming.flatMap(p=>[p.name,...p.patches.map(x=>x.name),...p.sequences.map(x=>x.name)]);
    await reserveImportedNames(names);
    if(projectSwitchBusy||activeProjectWorkspace()!==workspace)return;
@@ -3462,8 +3680,9 @@ function setupProjects(){
    for(const p of incoming){const key=p.name.toLowerCase();if(used.has(key))conflicts.push(p);else used.add(key);}
    if(conflicts.length){const assigned=await generatedNames(conflicts.length,names);if(!assigned)return;conflicts.forEach((p,i)=>p.name=assigned[i]);}
    projects.push(...incoming);
-   persistProjectCatalog();renderProjects();
-  }catch(err){error('Project import failed: '+err.message);}
+   await persistProjectCatalog(incoming);renderProjects();
+  }catch(err){projects=previous;error('Project import failed: '+err.message);}
+  finally{projectSaveBusy=false;lockProjectUI(false);renderProjects();}
  });
  syncActiveProjectLibraries();renderProjects();
 }
@@ -3471,14 +3690,14 @@ function renderSequenceHistory(){
  const btn=$('sequence-undo');btn.disabled=sequenceHistory.length===0;
  btn.title='Undo sequencer change ('+sequenceHistory.length+')';updateRedoButtons();refreshOpenDrawer();
 }
-async function saveSequence(forceNew=false){
+async function saveSequence(forceNew=false,requestedName=null){
  stopSequenceNumberControls();finishSliderEdit();sequenceGesture=null;
  const picker=$('saved-sequences'),active=savedSequences.find(item=>item.name===picker.value);
  const snapshot=encodeSequenceRecord(sequenceSnapshot());
  // Save commits to the active name. Save As always creates an independent
  // library entry, even when its content is identical to the original.
- if(!forceNew&&active&&JSON.stringify(encodeSequenceRecord(active.sequence))===JSON.stringify(snapshot)){renderSavedSequences();return active.name;}
- const assigned=!forceNew&&active?[active.name]:await generatedNames();if(!assigned)return false;
+ if(!forceNew&&active&&sameData(encodeSequenceRecord(active.sequence),snapshot)){renderSavedSequences();return active.name;}
+ const assigned=!forceNew&&active?[active.name]:await saveNames(requestedName);if(!assigned)return false;
  const name=assigned[0];
  pushSequenceUndo({saved:clone(savedSequences),selectedSequence:picker.value});
  if(!forceNew&&active)savedSequences=savedSequences.map(item=>item===active?{...item,sequence:snapshot}:item);
@@ -3504,6 +3723,7 @@ function normalizeSequenceSteps(steps,saved=new Set(presets.map(p=>'saved:'+p.na
  });
 }
 function renderRowActions(){
+ if(!visibleConsole('sequencer-panel'))return;
  const count=sequence.steps.length;
  $('sequence-step-count').textContent=count+' '+(count===1?'step':'steps')+(selectedRows.size?' · '+selectedRows.size+' selected':'');
  $('sequence-row-actions').classList.toggle('has-selection',selectedRows.size>0);
@@ -3682,6 +3902,7 @@ function setSequenceMode(value){
 }
 const sequenceNumberControls=new Map();
 function renderSequenceNumberControls(){
+ if(!visibleConsole('sequencer-panel'))return;
  for(const [field,id,format] of [['tempo','sequence-tempo',v=>fmt(v)+' BPM'],['masterPitch','sequence-master-pitch',pitchText]]){
   const el=$(id),value=format(sequence[field]);
   el.textContent=value;el.setAttribute('aria-valuetext',value);sequenceNumberControls.get(field)?.refresh();
@@ -3701,6 +3922,7 @@ function setupSequenceNumberControls(){
  renderSequenceNumberControls();
 }
 function renderSequenceSettings(){
+ if(!visibleConsole('sequencer-panel')){sequenceRowsDirty=true;return;}
  renderSequenceNumberControls();
  renderSequencePitchMode();
  renderSequencePlayMode();
@@ -3850,6 +4072,8 @@ function setupSequence(){
  $('sequence-play').addEventListener('click',toggleSequence);setupSequenceView();renderSequenceTransport();
 }
 function reconcileSequenceRows(){
+ if(!visibleConsole('sequencer-panel')){sequenceRowsDirty=true;return;}
+ if(sequenceRowsDirty){rebuildSequenceRows();return;}
  if(renderedRowSize!==sequenceRowSize||seqCards.length!==sequence.steps.length){rebuildSequenceRows(true);return;}
  sequence.steps.forEach((step,i)=>showStepPitch(i,step.pitch));
  renderSequenceAssignments();updateStepSelectionUI();renderRowActions();scheduleSequenceFollow(true);
@@ -3860,6 +4084,7 @@ function rebuildSequenceRows(reuse=false){
   const saved=new Set(presets.map(p=>'saved:'+p.name));
   for(const step of sequence.steps)cleanStepAssignments(step,saved);
  }
+ if(!visibleConsole('sequencer-panel')){sequenceRowsDirty=true;return;}sequenceRowsDirty=false;
  const container=$('sequence-steps');
  const keep=reuse&&renderedRowSize===sequenceRowSize?Math.floor(Math.min(seqCards.length,sequence.steps.length)/sequenceRowSize)*sequenceRowSize:0;
  if(!keep)container.replaceChildren();
@@ -4171,6 +4396,7 @@ function editCenterFrequency(v){
  updateCenterFrequencySummary();
 }
 function renderSelectedStepStatus(){
+ if(!visibleConsole('sequencer-panel'))return;
  const step=sequence?.steps[seqSelected];if(!step)return false;
  const audition=step.playMode==='solo'&&step.fixedPatch;
  const last=seqLastRandomNames.get(seqSelected);
@@ -4181,6 +4407,7 @@ function renderSelectedStepStatus(){
  return true;
 }
 function renderNoteStatus(){
+ if(!visibleConsole('sequencer-panel'))return;
  if(renderSelectedStepStatus())return;
  if(seqPaused){$('sequence-status').textContent='Paused · step '+Math.max(1,seqActive+1);return;}
  if(!seqRunning||!seqLastNote){if(!seqRunning)renderSequenceTransport();else $('sequence-status').textContent='Playing';return;}
@@ -4462,7 +4689,7 @@ async function startAudioTest(kind){
    gain.gain.setValueAtTime(.055,t+7.96);gain.gain.linearRampToValueAtTime(0,t+8);
    osc.connect(gain);gain.connect(audio.destination);osc.start(t);osc.stop(t+8.01);
   }else{
-   await audio.audioWorklet.addModule(new URL('./engine-v140.mjs',import.meta.url));
+   await audio.audioWorklet.addModule(new URL('./engine-v141.mjs',import.meta.url));
    if(audioTest!==test)return;
    const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:1,level:1,release:null,endLevel:1,enabled:false};
    const patch={name:'Audio diagnostic',topology:topologyStamp(t),frequency:[440,440,1,1],pins:[{source:0,row:t.output,gain:.5,pan:-1,ampEnv:env},{source:3,row:t.output,gain:.5,pan:1,ampEnv:env}],sourceEnvs:Array(4).fill(env),masterEnv:env,volume:.12,wet:0,decay:.1};
@@ -4487,7 +4714,7 @@ async function startPlayback(mode='matrix',stepVolume=1){
   await resumeAudio(audio);
   if(audio.state!=='running')throw Error('Audio device is not running. Tap Start again.');
   if(!node){
-   await ctx.audioWorklet.addModule(new URL('./engine-v140.mjs',import.meta.url));
+   await ctx.audioWorklet.addModule(new URL('./engine-v141.mjs',import.meta.url));
    activeDSPFactor=dspFactor();
    $('audio-rate').textContent=audio.sampleRate.toLocaleString()+' Hz · DSP '+(audio.sampleRate*activeDSPFactor).toLocaleString()+' Hz';
    const capture=beginDiagnostic(audio,mode);
@@ -4545,19 +4772,25 @@ async function boot(){
  try{
   updateChecker=createUpdateChecker({currentVersion:APPLICATION_VERSION,fetchVersion:fetchDeployedVersion,online:()=>navigator.onLine!==false,onAvailable:value=>$('update-available').hidden=!value,claimStartup:claimStartupUpdate,install:reloadForUpdate});
   if(await updateChecker.check(true))return;
-  const actions={patch:as=>{if(seqPreviewPending){error('Patch is loading; retry when it is ready.');return;}return savePreset(as);},sequence:saveSequence,project:saveProject};
-  for(const host of document.querySelectorAll('[data-save-kind]')){const kind=host.dataset.saveKind;consoleSaves.set(kind,mountSaveControl(host,kind,actions[kind]));}
-  const response=await fetch(new URL('./config-v140.ini',import.meta.url));if(!response.ok)throw Error('Cannot load configuration');const ini=await response.text();
-  config=parseIni(ini);readStartingTopology();readDSPPreference();readPerformancePreferences();
+  lockProjectUI(true);
+  for(const panel of document.querySelectorAll('.popup-panel'))mountPopupClose(panel,{doc:document});
+  nameDialog=mountLibraryNameDialog({doc:document});
+  const actions={patch:(as,name)=>{if(seqPreviewPending){error('Patch is loading; retry when it is ready.');return;}return savePreset(as,name);},sequence:saveSequence,project:saveProject};
+  for(const host of document.querySelectorAll('[data-save-kind]')){const kind=host.dataset.saveKind;consoleSaves.set(kind,mountSaveControl(host,kind,actions[kind],{chooseName:kind=>nameDialog.open({title:'Save '+kind+' as',initial:'',action:'Save',validate:nameValidation})}));}
+  const response=await fetch(new URL('./config-v141.ini',import.meta.url));if(!response.ok)throw Error('Cannot load configuration');const ini=await response.text();
+  config=parseIni(ini);mountEnvelopeEditors($('envelope-grid'));readStartingTopology();readDSPPreference();readPerformancePreferences();
   readDiagnosticPreference();renderAudioDiagnostics();
   $('diagnostic-download').addEventListener('click',downloadDiagnostic);
+  $('project-timings-download').addEventListener('click',()=>downloadData('Pin-Synth-project-timings.json',{applicationVersion:APPLICATION_VERSION,units:'milliseconds from operation start',timings:projectTimings}));
   for(const action of ['click','input','change','keydown','pointerdown','pointerup'])document.addEventListener(action,recordDiagnosticUI,true);
   $('feedback-trace').addEventListener('click',clickFeedbackTrace);$('test-native').addEventListener('click',()=>startAudioTest('native'));$('test-worklet').addEventListener('click',()=>startAudioTest('worklet'));
-  mountEnvelopeEditors($('envelope-grid'));registerPowerList();registerEnvelopeGraph(config);
-   const scaleButton=$('freq-scale');const sc=config.freqEnvelopeScale;let scale=sc.default;try{const saved=Number(localStorage.getItem('pin-synth-frequency-viewport-scale'));if(saved>=sc.min&&saved<=sc.max)scale=saved;}catch{}const applyScale=v=>{scale=v;scaleButton.textContent=String(v);$('freq-graph').setScale(v);try{localStorage.setItem('pin-synth-frequency-viewport-scale',String(v));}catch{}};const scaleBinding=bindNumberSpinner(scaleButton,{...sc,getValue:()=>scale,setValue:v=>{applyScale(v);scaleBinding.refresh();},pixelsPerTick:12,fling:false});applyScale(scale);scaleBinding.refresh();setFrequencyViewportScale=v=>{applyScale(v);scaleBinding.refresh();};
+  registerPowerList();registerEnvelopeGraph(config);
+   const scaleButton=$('freq-scale');const sc=config.freqEnvelopeScale;let scale=sc.default;try{const saved=Number(localStorage.getItem('pin-synth-frequency-viewport-scale'));if(saved>=sc.min&&saved<=sc.max)scale=saved;}catch{}const applyScale=v=>{scale=v;scaleButton.textContent=String(v);$('freq-graph').setScale(v);try{localStorage.setItem('pin-synth-frequency-viewport-scale',String(v));}catch{}};const scaleBinding=bindNumberSpinner(scaleButton,{...sc,getValue:()=>scale,setValue:v=>{applyScale(v);scaleBinding.refresh();},isEnabled:()=>!selectedMaster||allEnvelopeScope(),pixelsPerTick:12,fling:false});applyScale(scale);scaleBinding.refresh();setFrequencyViewportScale=v=>{applyScale(v);scaleBinding.refresh();};
   if(typeof IntersectionObserver==='function'){try{outputScope=new ScopeComparison({modeSelect:$('scope-implementation'),canvas:$('scope-canvas'),freeze:$('scope-freeze'),windowSelect:$('scope-window'),rangeSelect:$('scope-range'),edgeSelect:$('scope-edge'),independent:$('scope-independent'),rangeLabel:$('scope-range-label'),status:$('scope-status'),onAutoActive:enabled=>node?.port.postMessage({type:'scope-active',enabled})});}catch{$('scope-status').textContent='Scope unavailable';}}
   // Load existing browser data before enabling editing or painting the matrix.
-  const storageMode=await storage.open([presetKey,stateKey,sequenceKey,savedSequencesKey,envelopeProfileKey,projectCatalogKey]);
+  archiveIO=createArchiveClient();await archiveIO.open();
+  const storageMode=await storage.open([presetKey,stateKey,sequenceKey,savedSequencesKey,envelopeProfileKey,projectManifestKey,redoKey]);
+  if(storageMode!=='indexeddb')throw Error('Persistent storage unavailable. Reload to retry.');
   $('update-available').addEventListener('click',async()=>{
    if(storageMode!=='indexeddb'){error('Cannot confirm that current edits will survive the update. Export a backup before reloading.');return;}
    if(!approve('Install update? Your current unsaved settings will be retained. Playback will stop.'))return;
@@ -4566,8 +4799,9 @@ async function boot(){
    await reloadForUpdate();
   });
    envelopeProfiles=storage.read(envelopeProfileKey,{amp:{},freq:{}});setupEnvelopeProfiles();
-  history=storage.readUndo('patch').filter(entry=>(!entry.saved||entry.libraryDelete)&&(!entry.editor||validPreset(entry.editor)));sequenceHistory=storage.readUndo('sequence');
+  history=storage.readUndo('patch');sequenceHistory=storage.readUndo('sequence');
   undoSerial=Math.max(history.at(-1)?.undoOrder??0,sequenceHistory.at(-1)?.undoOrder??0);
+  const redo=storage.read(redoKey,{patch:[],sequence:[]});for(const e of redo.patch)patchRedo.push(e);for(const e of redo.sequence)sequenceRedo.push(e);for(const entries of [patchRedo,sequenceRedo])for(const e of entries)redoSerial=Math.max(redoSerial,e.redoOrder??0);
   const savedState=storage.read(stateKey,null);
   if(savedState?.current&&!validPreset(savedState.current)){storage.write(stateKey+':unsupported',savedState);error('The previous working patch uses an unsupported format and was retained separately.');}
   let size=startingTopology;
@@ -4608,11 +4842,10 @@ async function boot(){
     distributionSpinners.set(kind+'-'+field,binding);
    }
   }
-  $('envelope-enabled').addEventListener('change',e=>setScopedEnvelopeEnabled(e.target.checked));
-   $('master-envelope-enabled').addEventListener('change',e=>{const before=beginPatchChange('Master envelope enabled');applyEnvelopeValues('amp',['master'],{enabled:e.target.checked});renderEnvelopeUI();commitPatchChange(before);});
+  for(const kind of envelopeKinds)$(kind+'-envelope-enabled').addEventListener('change',e=>setScopedEnvelopeEnabled(kind,e.target.checked));
+  for(const mode of ['pin','master','all','random'])$('envelope-target-'+mode).addEventListener('click',()=>setEnvelopeEditTarget(mode));
   $('global-amplitude-envelopes').addEventListener('change',e=>setGlobalEnvelopeEnabled('amp',e.target.checked));
   $('global-frequency-envelopes').addEventListener('change',e=>setGlobalEnvelopeEnabled('freq',e.target.checked));
-  $('envelope-new-random').addEventListener('click',()=>setNewRandomMode(!newRandomMode));
   $('random-envelopes').addEventListener('click',randomEnvelopes);
   $('trigger').addEventListener('click',triggerEnvelopes);
   wireSlider('output-volume',v=>editOutputField('volume',v));
@@ -4620,7 +4853,9 @@ async function boot(){
   wireSlider('tail',v=>editOutputField('decay',v));
   $('play').addEventListener('click',startStop);$('output-stop-audio').addEventListener('click',stopOutputAudio);$('reset').addEventListener('click',newPatch);$('reset').disabled=false;$('random').addEventListener('click',randomPatch);$('random').disabled=false;$('back').addEventListener('click',()=>backPatch());$('redo').addEventListener('click',redoPatch);updateSaveButton();
   wireFileExchange(null,'patch-file','patches');wirePickerAudio($('saved-patches'));
-  readPresets();setupSequence();setupProjects();setupInstrumentSettings();updateBack();transport();
+  document.addEventListener('keydown',e=>{if(projectSwitchBusy||projectSaveBusy){e.preventDefault();e.stopImmediatePropagation();}},true);
+  lazyRendering=true;readPresets();setupSequence();await setupProjects(storageMode);setupInstrumentSettings();updateBack();transport();
+  lockProjectUI(false);
   void nameAllocator.requestPersistence();
   void nameAllocator.reserveExisting(allLibraryNames()).catch(e=>error('Naming history: '+e.message));
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){finishSliderEdit();persistState();if(sequence)persistSequence();void storage.flush()}if(seqRunning){logSync('visibility',{state:document.visibilityState,...deviceClockDiagnostics(ctx)});if(document.visibilityState==='visible'){acquireScreenWake();recoverAudio();}}});

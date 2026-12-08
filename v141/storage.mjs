@@ -1,16 +1,25 @@
-/** Local, asynchronously persisted editor data. No storage on the audio thread. */
+import {encodeArchive,decodeArchive} from './archive-codec.mjs';
+/** Local, asynchronously persisted editor data. No storage on the audio thread.
+ * Database namespace is a storage format identifier, not an app release number.
+ * Future app releases must continue using it. */
 /** @typedef {'patch'|'sequence'} UndoKind */
 /** @typedef {{undoOrder:number,[key:string]:any}} UndoEntry */
 /** @typedef {{key:string,value:any}} RecordEntry */
-/** @typedef {{factory?:IDBFactory,journal?:Storage,onError?:(message:string)=>void,dbName?:string}} StoreOptions */
-const recoveryKey='patch-matrix-pagehide-journal-v1';
-const journalKey=(kind,id)=>'undo:'+kind+':'+id;
+/** @typedef {{factory?:IDBFactory,journal?:Storage,onError?:(message:string)=>void,dbName?:string,codec?:any}} StoreOptions */
+const recoveryKey='pin-synth-pagehide-journal-v2';
+const undoBlock=32;
+const journalKey=(kind,block)=>'undo:'+kind+':'+block;
 /** @template T @param {IDBRequest<T>} req @returns {Promise<T>} */
 function request(req){return new Promise((resolve,reject)=>{req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
 /** @param {IDBTransaction} tx */
 function transactionDone(tx){return new Promise((resolve,reject)=>{tx.oncomplete=()=>resolve(true);tx.onabort=tx.onerror=()=>reject(tx.error??Error('Storage transaction aborted'));});}
 /** @param {Storage|undefined} journal @param {string} key @param {any} fallback */
-function journalRead(journal,key,fallback){try{const value=journal?.getItem(key);return value==null?fallback:JSON.parse(value);}catch{return fallback;}}
+function journalRead(journal,key,fallback){const value=journal?.getItem(key);return value==null?fallback:decodeArchive(Uint8Array.from(atob(value),c=>c.charCodeAt(0)));}
+function journalWrite(journal,key,value){
+ const bytes=encodeArchive(value);let binary='';
+ for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384));
+ journal.setItem(key,btoa(binary));
+}
 /** @param {unknown} value @returns {UndoEntry[]} */
 function validUndo(value){
  if(!Array.isArray(value))return [];
@@ -18,14 +27,14 @@ function validUndo(value){
 }
 /** @param {StoreOptions} [options] */
 export function createPersistentStore(options={}){
- const {factory,journal,onError=()=>{},dbName='patch-matrix-storage-v1'}=options;
+ const {factory,journal,onError=()=>{},dbName='pin-synth-storage-v2',codec}=options;
  /** @type {IDBDatabase|null} */ let db=null;
  /** @type {Map<string,any>} */ const values=new Map();
  /** @type {Map<string,any>} */ const pending=new Map();
  /** @type {{patch:UndoEntry[],sequence:UndoEntry[]}} */ const restored={patch:[],sequence:[]};
  /** @type {{patch:number[],sequence:number[]}} */ const known={patch:[],sequence:[]};
  const removed=Symbol('delete');
- let scheduled=false,mode='memory',failureWarned=false;
+ let scheduled=false,held=false,mode='memory',failureWarned=false;
  let lastFlush=Promise.resolve(true);
  const latest=new Map();
  function report(e){if(!failureWarned){failureWarned=true;onError('Browser storage: '+(e?.message??String(e)));}}
@@ -44,7 +53,7 @@ export function createPersistentStore(options={}){
    });
    db.onversionchange=()=>{db?.close();db=null;mode='memory';report(Error('Database version changed; reload to restore persistent storage.'));};
    let records=await request(db.transaction('records','readonly').objectStore('records').getAll());
-   const data=new Map(records.map(r=>[r.key,r.value]));
+   const data=new Map(await codec.decodeRecords(records.map(r=>[r.key,r.value])));
    const checkpoint=journalRead(journal,recoveryKey,[]);
    const recovery=new Map();
    if(Array.isArray(checkpoint))for(const record of checkpoint){
@@ -56,12 +65,13 @@ export function createPersistentStore(options={}){
    for(const key of keys)if(data.has(key))values.set(key,data.get(key));
    for(const kind of ['patch','sequence']){
     const prefix='undo:'+kind+':';
-    const entries=validUndo(records.filter(r=>r.key.startsWith(prefix)).map(r=>r.value));
+    const entries=validUndo(records.filter(r=>r.key.startsWith(prefix)).flatMap(r=>r.value));
     restored[kind]=entries;known[kind]=entries.map(e=>e.undoOrder);
    }
    if(recovery.size){
+    const encoded=new Map(await codec.encodeRecords([...recovery].filter(([,value])=>value!==removed)));
     const tx=db.transaction('records','readwrite'),done=transactionDone(tx),store=tx.objectStore('records');
-    for(const [key,value] of recovery)if(value===removed)store.delete(key);else store.put({key,value});
+    for(const [key,value] of recovery)if(value===removed)store.delete(key);else store.put({key,value:encoded.get(key)});
     await done;
    }
    try{journal?.removeItem(recoveryKey);}catch{}
@@ -74,7 +84,11 @@ export function createPersistentStore(options={}){
  function readUndo(kind){
   const entries=restored[kind];restored[kind]=[];return entries;
  }
- function schedule(){if(!scheduled){scheduled=true;queueMicrotask(()=>{scheduled=false;void flush();});}}
+ function schedule(){if(!scheduled&&!held){scheduled=true;queueMicrotask(()=>{scheduled=false;if(!held)void flush();});}}
+ function hold(){held=true;}
+ function release(){held=false;if(pending.size)schedule();}
+ function resetUndo(kind){if(db)for(let block=0;block<Math.ceil(known[kind].length/undoBlock);block++)pending.set(journalKey(kind,block),removed);known[kind].length=0;restored[kind]=[];if(db)schedule();}
+ function remove(key){values.delete(key);if(db){pending.set(key,removed);schedule();}}
  function write(key,value){
   values.set(key,value);
   if(db){pending.set(key,value);schedule();}
@@ -82,7 +96,7 @@ export function createPersistentStore(options={}){
  // The undo stack is append/pop only. Its ordered unique IDs allow us to
  // find the unchanged prefix in constant time for the usual push/pop, or
  // logarithmic time for a multi-entry divergence. Never serialize the full
- // history on each edit in IndexedDB mode.
+ // history on each edit in IndexedDB mode; just the changed block(s).
  /** @param {UndoKind} kind @param {UndoEntry[]} entries */
  function syncUndo(kind,entries){
   const ids=known[kind];let common=Math.min(ids.length,entries.length);
@@ -93,30 +107,33 @@ export function createPersistentStore(options={}){
   }
   if(common===ids.length&&common===entries.length)return;
   if(db){
-   for(let i=common;i<ids.length;i++)pending.set(journalKey(kind,ids[i]),removed);
-   for(let i=common;i<entries.length;i++)pending.set(journalKey(kind,entries[i].undoOrder),entries[i]);
+   // Blocks keep full-project switches from creating tens of thousands of
+   // transactions/codec structures. Normal append/pop touches one block.
+   const first=Math.floor(common/undoBlock),end=Math.ceil(entries.length/undoBlock);
+   for(let block=end;block<Math.ceil(ids.length/undoBlock);block++)pending.set(journalKey(kind,block),removed);
+   for(let block=first;block<end;block++)pending.set(journalKey(kind,block),entries.slice(block*undoBlock,(block+1)*undoBlock));
    schedule();
   }
   ids.length=common;for(let i=common;i<entries.length;i++)ids.push(entries[i].undoOrder);
  }
- // Creation of the transaction is synchronous (also safe on pagehide);
- // actual disk I/O is asynchronous. All queued state/history changes in
- // this edit are committed together; a failed transaction never half-writes.
+ // Snapshot queued deltas in the worker immediately. Commit transactions in
+ // enqueue order; an index is never committed before its project files.
  function flush(){
   if(!db||!pending.size)return lastFlush;
   const batch=new Map(pending);pending.clear();
   const token={};for(const key of batch.keys())latest.set(key,{token,value:batch.get(key)});
   const prior=lastFlush;
-  let tx,done;
-  try{
-   tx=db.transaction('records','readwrite');done=transactionDone(tx);
-   const store=tx.objectStore('records');
-   for(const [key,value] of batch)if(value===removed)store.delete(key);else store.put({key,value});
-  }catch(e){
-   if(tx){try{tx.abort();}catch{}}
-   done=Promise.resolve(done).catch(()=>{}).then(()=>{throw e;});
-  }
-  const outcome=done.then(()=>{
+  const encoding=codec.encodeRecords([...batch].filter(([,value])=>value!==removed));
+  // Handle an early worker error while an earlier transaction is pending.
+  const encoded=encoding.then(value=>({value}),error=>({error}));
+  const outcome=prior.then(async()=>{
+   const result=await encoded;if(result.error)throw result.error;
+   if(!db)throw Error('Storage database closed.');
+   const packed=new Map(result.value),tx=db.transaction('records','readwrite'),done=transactionDone(tx),store=tx.objectStore('records');
+   try{for(const [key,value] of batch)if(value===removed)store.delete(key);else store.put({key,value:packed.get(key)});}
+   catch(e){try{tx.abort();}catch{}await done.catch(()=>{});throw e;}
+   await done;
+  }).then(()=>{
    for(const key of batch.keys())if(latest.get(key)?.token===token)latest.delete(key);
    failureWarned=false;return true;
   },e=>{
@@ -125,8 +142,7 @@ export function createPersistentStore(options={}){
    }
    report(Error('Changes could not be saved. Export a backup. '+(e?.message??e)));return false;
   });
-  lastFlush=Promise.all([prior,outcome]).then(([,ok])=>ok);
-  return lastFlush;
+  lastFlush=outcome;return outcome;
  }
  // On pagehide only, write a small replayable journal of uncommitted deltas.
  // This covers an immediate refresh, where a pending IDB transaction may
@@ -136,9 +152,9 @@ export function createPersistentStore(options={}){
   try{
    const remaining=new Map([...latest].map(([key,entry])=>[key,entry.value]));
    for(const [key,value] of pending)remaining.set(key,value);
-   if(remaining.size)journal.setItem(recoveryKey,JSON.stringify([...remaining].map(([key,value])=>value===removed?{key,deleted:true}:{key,value})));
+   if(remaining.size)journalWrite(journal,recoveryKey,[...remaining].map(([key,value])=>value===removed?{key,deleted:true}:{key,value}));
    else journal.removeItem(recoveryKey);
   }catch(e){report(Error('Unable to checkpoint pending edits: '+(e?.message??e)));}
  }
- return {open,read,write,readUndo,syncUndo,flush,checkpoint};
+ return {open,read,write,remove,readUndo,syncUndo,resetUndo,hold,release,flush,checkpoint};
 }

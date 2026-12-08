@@ -1,25 +1,25 @@
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
-import {bindNumberSpinner} from '../v140/ui-components.mjs';
-import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v140/model.mjs';
-import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v140/frequency-envelope.mjs';
-import {clampEnvelopeTimes,envelopeDuration} from '../v140/envelope-time.mjs';
-import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,fitFrequencyViewport} from '../v140/envelope-graph.mjs';
-import {projectRecord,uniqueProjectName,factoryDemoProject,projectExport,decodeProjects} from '../v140/projects.mjs';
-import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v140/modulation-demos.mjs';
-import {createTopology,topologyStamp} from '../v140/topology-v103.mjs';
-import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v140/envelope-profiles.mjs';
-import {DiagnosticSession} from '../v140/diagnostic-archive.mjs';
+import {bindNumberSpinner} from '../v141/ui-components.mjs';
+import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v141/model.mjs';
+import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v141/frequency-envelope.mjs';
+import {clampEnvelopeTimes,envelopeDuration} from '../v141/envelope-time.mjs';
+import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,fitFrequencyViewport} from '../v141/envelope-graph.mjs';
+import {projectRecord,uniqueProjectName,factoryDemoProject,projectExport,decodeProjects} from '../v141/projects.mjs';
+import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v141/modulation-demos.mjs';
+import {createTopology,topologyStamp} from '../v141/topology-v103.mjs';
+import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v141/envelope-profiles.mjs';
+import {DiagnosticSession} from '../v141/diagnostic-archive.mjs';
 import {inflateRawSync} from 'node:zlib';
 
-const config=parseIni(readFileSync(new URL('../v140/config-v140.ini',import.meta.url),'utf8'));
+const config=parseIni(readFileSync(new URL('../v141/config-v141.ini',import.meta.url),'utf8'));
 const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:0,level:1,release:1,endLevel:0,enabled:true};
 let checks=0;
 function check(condition,label){assert.ok(condition,label);checks++;console.log('PASS',label);}
 
 // Import the actual editor's functions without booting its browser UI. This adapter
 // is test-only; production has no test hooks or extra call path.
-const appURL=new URL('../v140/app.mjs',import.meta.url);
+const appURL=new URL('../v141/app.mjs',import.meta.url);
 const appText=readFileSync(appURL,'utf8');
 const appAdapter=appText.replace("const nameAllocator=createNameAllocator();","const nameAllocator={next:async(_names,count)=>Array.from({length:count},()=>['Amber','Reef','Grove','Fern','Moss','Iris','Cedar','Aspen','Birch','Willow','Spruce','Pine'][testNameIndex++]),reserveExisting:async()=>{}};let testNameIndex=0;").replace(/from\s+(['"])(\.\/[^'"]+)\1/g,(_m,q,p)=>'from '+q+new URL(p,appURL).href+q).replace(/\bboot\(\);\s*$/,`
 export function testSequenceSpinners(c,tempoEl,pitchEl){
@@ -287,13 +287,16 @@ export async function testProjectSwitch(c,raw){
  seqWorkingPatch=clone(p);presets=[p];savedSequences=[{name:'First Sequence',sequence:sequenceSnapshot()}];workingPresetName=p.name;unsupportedPresets=[];unsupportedSequences=[];
  seqSelected=-1;seqRunning=false;seqStarting=false;namedStepEdit=null;reverbUnlocked=false;history=[];sequenceHistory=[];
  const picker={value:'First Sequence'},elements=new Map();const el=id=>id==='saved-sequences'?picker:elements.get(id)??elements.set(id,{textContent:'',hidden:false,setAttribute(){},classList:{toggle(){}}}).get(id);
- const old=[globalThis.document,updatePins,updateFrequencyUI,renderOutput,renderEnvelopeUI,updateBack,updateSaveButton,renderPresets,renderSavedSequences,renderSequenceHistory,renderSequenceSettings,renderSequenceTransport,renderProjects,transport,stopEnvelopeGestures,stopSequenceNumberControls,shutdownForEdit,closeSavedPatchList,closeSequenceMenu,closeStepPane,updateSequence,renderRowActions,renderNoteStatus,syncEditedLibrary];
+ const old=[globalThis.document,updatePins,updateFrequencyUI,renderOutput,renderEnvelopeUI,updateBack,updateSaveButton,renderPresets,renderSavedSequences,renderSequenceHistory,renderSequenceSettings,renderSequenceTransport,renderProjects,transport,stopEnvelopeGestures,stopSequenceNumberControls,shutdownForEdit,closeSavedPatchList,closeSequenceMenu,closeStepPane,updateSequence,renderRowActions,renderNoteStatus,syncEditedLibrary,persistProjectCatalog];
+ persistProjectCatalog=async()=>true;
  globalThis.document={getElementById:el};
  [updatePins,updateFrequencyUI,renderOutput,renderEnvelopeUI,updateBack,updateSaveButton,renderPresets,renderSavedSequences,renderSequenceHistory,renderSequenceSettings,renderSequenceTransport,renderProjects,transport,stopEnvelopeGestures,stopSequenceNumberControls,shutdownForEdit,closeSavedPatchList,closeSequenceMenu,closeStepPane,updateSequence,renderRowActions,renderNoteStatus,syncEditedLibrary]=Array(23).fill(()=>{});
  try{
   restorePreset(p,false,false,false,true);
   const original=clone(currentPreset('Current'));const firstSequence=clone(sequenceSnapshot());
-  initializeProjectCatalog(null);const fresh=projects.length===1&&projects[0].name==='Demo'&&activeProjectName===null&&unnamedProject.patches[0].name===p.name;
+  initializeProjectCatalog();const fresh=projects.length===1&&projects[0].name==='Demo'&&activeProjectName===null&&unnamedProject.patches.length===0;
+  // In-memory fixture for the otherwise worker-backed project index.
+  unnamedProject=projectRecord(null,presets,savedSequences);
   projects=[projectRecord('First',presets,savedSequences),projectRecord('Second',[q],[{name:'Second Sequence',sequence:{performanceData:{tempo:90,masterPitch:-2,mode:'forward'},steps:[{patch:'saved:Second',pitch:1}],currentPatch:q,voiceDrafts:{}}}])];activeProjectName='First';projectsReady=true;projectSwitchBusy=false;
   frequency[0]=c.osc1.min;sequence.tempo=145;pushPatchUndo({editor:original,action:'unsaved change'});const unsaved=frequency[0];
   const switched=await loadProject('Second');
@@ -312,7 +315,7 @@ export async function testProjectSwitch(c,raw){
   const savedUnnamed=await saveProject(false),named=!!savedUnnamed&&activeProjectName===savedUnnamed&&unnamedProject===null&&projects.find(x=>x.name===savedUnnamed)?.patches.length===1;
   return {switched,isolated,back,retained,originalSaved,fresh,draftOnly,independent,overwritten,legacyRetained,named};
  }finally{
-  [globalThis.document,updatePins,updateFrequencyUI,renderOutput,renderEnvelopeUI,updateBack,updateSaveButton,renderPresets,renderSavedSequences,renderSequenceHistory,renderSequenceSettings,renderSequenceTransport,renderProjects,transport,stopEnvelopeGestures,stopSequenceNumberControls,shutdownForEdit,closeSavedPatchList,closeSequenceMenu,closeStepPane,updateSequence,renderRowActions,renderNoteStatus,syncEditedLibrary]=old;
+  [globalThis.document,updatePins,updateFrequencyUI,renderOutput,renderEnvelopeUI,updateBack,updateSaveButton,renderPresets,renderSavedSequences,renderSequenceHistory,renderSequenceSettings,renderSequenceTransport,renderProjects,transport,stopEnvelopeGestures,stopSequenceNumberControls,shutdownForEdit,closeSavedPatchList,closeSequenceMenu,closeStepPane,updateSequence,renderRowActions,renderNoteStatus,syncEditedLibrary,persistProjectCatalog]=old;
   projectsReady=false;projects=[];activeProjectName=null;unnamedProject=null;projectSwitchBusy=false;sequence=null;presets=[];savedSequences=[];history=[];sequenceHistory=[];
  }
 }
@@ -541,7 +544,7 @@ globalThis.sampleRate=48000;globalThis.currentFrame=0;
 const processors={};
 globalThis.AudioWorkletProcessor=class{constructor(){this.messages=[];this.port={postMessage:m=>this.messages.push(m),onmessage:null};}};
 globalThis.registerProcessor=(name,cls)=>processors[name]=cls;
-await import('../v140/engine-v140.mjs');
+await import('../v141/engine-v141.mjs');
 const Engine=processors['patch-matrix'],Probe=processors['patch-output-probe'];
 const held={...env,startLevel:1,sustain:0,release:null};
 const freq={...env,startLevel:1,level:1,endLevel:1};
@@ -636,7 +639,7 @@ check(telemetry?.triggerChannel===1&&Math.abs(Math.min(...telemetry.frequencies)
   post({type:'envelope-enable',kind:'freq',enabled:false});tick(30);const bypass=rates();
   const close=(a,b)=>Math.abs(a-b)<1e-4;
   check(close(base[0],500)&&close(offset[0],1000)&&close(base[2],1)&&close(offset[2],1)&&close(offset[3],3),'actual '+factor+'x global Matrix Frequency Offset affects audio OSC only');
-  check(close(bypass[0],500)&&close(bypass[2],1)&&close(bypass[3],3),'actual '+factor+'x Global freq bypass affects audio OSC envelopes only');
+  check(close(bypass[0],500)&&close(bypass[2],.5)&&close(bypass[3],1.5),'actual '+factor+'x Global frequency bypass affects audio oscillators and LFOs');
  }
 }
 const hold=make(1,0),energy=render(hold,100);globalThis.currentFrame=12800;hold.port.onmessage({data:{type:'source',on:false,id:1}});
@@ -645,7 +648,7 @@ check(energy[0]>0&&releasing[0]>0&&render(hold,30,19200).every(x=>x===0)&&hold.m
 
 function unzipLocal(zip){const data=Buffer.from(zip),out=new Map();let offset=0;while(data.readUInt32LE(offset)===0x04034b50){const m=data.readUInt16LE(offset+8),len=data.readUInt32LE(offset+18),nameLen=data.readUInt16LE(offset+26),extra=data.readUInt16LE(offset+28),name=data.subarray(offset+30,offset+30+nameLen).toString(),start=offset+30+nameLen+extra,bytes=data.subarray(start,start+len);out.set(name,(m===8?inflateRawSync(bytes):bytes).toString());offset=start+len;}return out;}
 for(const mode of ['light','heavy']){
- const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:140});
+ const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:141});
  render(e,110,0,probe);session.markStop(110*128/sampleRate);e.port.onmessage({data:{type:'source',on:false,id:1}});
  probe.port.onmessage({data:{type:'diagnostic-postroll',seconds:1}});
  render(e,380,110*128,probe);e.port.onmessage({data:{type:'diagnostic-flush',flushId:'test'}});
@@ -691,19 +694,19 @@ check(good&&pans.size>10,'400 random patches have contiguous used oscillators, e
  check(single.kind==='project'&&decoded.length===1&&JSON.stringify(decoded[0])===JSON.stringify(demoProject),'single project JSON roundtrips all patch and sequence records together');
  copy.workspace={private:'local unsaved draft'};
  const multiple=projectExport([demoProject,copy]);
- check(decodeProjects(multiple).length===2&&!JSON.stringify(multiple).includes('local unsaved draft'),'multiple-project export and import preserves project boundaries and excludes local workspace');
+ check(decodeProjects(multiple).length===2&&decodeProjects(multiple)[1].workspace.private==='local unsaved draft','multiple-project export and import preserves project boundaries and local workspace');
  check(uniqueProjectName('Demo',[demoProject])==='Demo 2','matching imported project name is safely uniquified');
  const invalid=structuredClone(single);invalid.patches[0].pins[0].gain='not numeric';
  check((()=>{try{decodeProjects(invalid);return false;}catch{return true;}})(),'invalid project rejected before switching libraries');
  const r=await app.testProjectSwitch(config,demoProject.patches[0]);
  check(r.switched&&r.isolated&&r.back&&r.retained&&r.originalSaved,'project switching isolates libraries and restores unsaved patch, sequence, selection and undo history');
- check(r.fresh&&r.legacyRetained&&r.named,'fresh catalog has only Demo, legacy library retained as unnamed workspace until Save');
+ check(r.fresh&&r.legacyRetained&&r.named,'fresh catalog has only Demo; unnamed workspace can be saved');
  check(r.draftOnly&&r.independent&&r.overwritten,'Project Save commits named snapshot; Save As creates independent project without overwriting original');
 }
 check(app.testRandomEnabled(config),'actual editor random generation preserves master, source and remembered pin enable flags');
 const root=new URL('../',import.meta.url);
 const sw=readFileSync(new URL('sw.js',root),'utf8');
 check([...sw.matchAll(/"\.\/([^"]*)"/g)].every(m=>!m[1]||existsSync(new URL(m[1],root))),'all service-worker asset paths resolve');
-const dir=new URL('v140/',root);
+const dir=new URL('v141/',root);
 check(readdirSync(dir).filter(x=>x.endsWith('.mjs')).every(f=>[...readFileSync(new URL(f,dir),'utf8').matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)].every(m=>existsSync(new URL(m[1],dir)))),'all static imports resolve');
 console.log(checks+' regression checks passed');

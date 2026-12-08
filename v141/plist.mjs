@@ -89,8 +89,7 @@ export function bindPowerList(list,search,toolbar,actions){
  const all=make('Select all',()=>{mode=true;for(const [key] of visible)if(available.has(key))highlights.add(key);actions.render();});
  const duplicate=make('Copy',async()=>{if(await actions.duplicate(selectedKeys())){clear();actions.render();}});
  duplicate.title='Create independent saved copies of the selected items';
- const copyName=make('Copy name',()=>{void copyLabels(selectedLabels());});
- copyName.title='Copy selected item names to the clipboard';
+ const rename=actions.rename?make('Rename',async()=>{const keys=selectedKeys().filter(key=>available.has(key));if(keys.length===1&&await actions.rename(keys[0])){clear();actions.render();}}):null;
  const selected=make('Export Selected',()=>actions.exportSelected([...highlights]));
  const everything=make('Export All',()=>actions.exportAll());
  const current=actions.exportCurrent?make('Export current',()=>actions.exportCurrent()):null;
@@ -99,7 +98,8 @@ export function bindPowerList(list,search,toolbar,actions){
  const deleting=make('Delete',()=>{const keys=deletionKeys();if(keys.length&&actions.delete(keys)){clear();actions.render();}});
  deleting.classList.add('library-delete');deleting.title='Permanently remove selected saved items (confirmation required)';
  const summary=list.ownerDocument?.createElement('span')??document.createElement('span');summary.className='library-selected-count';
- toolbar.replaceChildren(...(creating?[creating]:[]),select,all,summary,duplicate,copyName,selected,everything,...(current?[current]:[]),importing,deleting);
+ toolbar.replaceChildren(...(creating?[creating]:[]),select,all,duplicate,...(rename?[rename]:[]),selected,everything,...(current?[current]:[]),importing,deleting);
+ if(list.after)list.after(summary);else toolbar.prepend?.(summary);
  function clear(){mode=false;highlights.clear();anchor=null;suppress=null;}
  function selectedKeys(){return mode?[...highlights]:typeof activeKey==='string'?[activeKey]:[];}
  // Outside multi-select mode, delete only the visible, active library
@@ -108,17 +108,17 @@ export function bindPowerList(list,search,toolbar,actions){
  function selectedLabels(){const keys=new Set(selectedKeys());return visible.filter(([key])=>keys.has(key)).map(([,label])=>label);}
  async function copyLabels(labels){
   if(!labels.length)return;
-  try{await navigator.clipboard.writeText(labels.join('\n'));copyName.textContent='Copied';setTimeout(()=>{copyName.textContent='Copy name';},1500);}
-  catch{copyName.textContent='Copy failed';setTimeout(()=>{copyName.textContent='Copy name';},1500);}
+  try{await navigator.clipboard.writeText(labels.join('\n'));}catch{}
  }
  function update(){
   for(const key of highlights)if(!available.has(key))highlights.delete(key);
   const busy=actions.busy?.()===true;
   list.classList.toggle('library-selecting',mode);list.setAttribute('aria-multiselectable',String(mode));
   select.textContent=mode?'Done':'Select';select.setAttribute('aria-pressed',String(mode));
-  all.hidden=summary.hidden=selected.hidden=copyName.hidden=!mode;
+  all.hidden=summary.hidden=selected.hidden=!mode;
+  if(rename){rename.hidden=!mode;rename.disabled=selectedKeys().filter(key=>available.has(key)).length!==1;}
   duplicate.hidden=!mode;
-  duplicate.disabled=!selectedKeys().some(key=>available.has(key));copyName.disabled=!selectedLabels().length;
+  duplicate.disabled=!selectedKeys().some(key=>available.has(key));
   selected.disabled=!highlights.size;deleting.disabled=!deletionKeys().length;all.disabled=!visible.some(([key])=>available.has(key));
   everything.disabled=!actions.hasItems();summary.textContent=highlights.size+' selected';
   if(current)current.hidden=mode;

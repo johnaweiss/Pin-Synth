@@ -33,13 +33,13 @@ dialog.popup-panel::backdrop{background:var(--popup-backdrop)}
 }
 .popup-header{flex:none;min-width:0}
 .popup-header :is(h2,h3,h4){margin:0;font-size:.9rem;color:var(--accent);font-weight:750}
-.popup-panel .popup-header .popup-close{
+.popup-panel .popup-close{
  display:grid;place-items:center;width:var(--popup-close-size);height:var(--popup-close-size);
  min-width:var(--popup-close-size);min-height:var(--popup-close-size);flex:0 0 var(--popup-close-size);
  padding:0;background:var(--well);color:var(--text);border:1px solid var(--line);
  border-radius:var(--control-radius);font-size:1.2rem;line-height:1;cursor:pointer;
 }
-.popup-panel .popup-header .popup-close:hover{border-color:var(--accent);color:var(--accent)}
+.popup-panel .popup-close:hover{border-color:var(--accent);color:var(--accent)}
 .popup-grip{
  height:var(--popup-grip-height);min-height:var(--popup-grip-height);
  display:flex;flex:none;align-items:center;justify-content:center;grid-column:1/-1;
@@ -48,6 +48,8 @@ dialog.popup-panel::backdrop{background:var(--popup-backdrop)}
 }
 .popup-grip>span{pointer-events:none;width:var(--popup-grip-width);height:5px;border-radius:5px;background:var(--muted);opacity:.85}
 .popup-dragging .popup-grip{cursor:grabbing}
+.popup-grip-with-close{height:var(--popup-close-size);min-height:var(--popup-close-size)}
+.popup-grip-with-close .popup-close{position:absolute;right:0;top:0;cursor:pointer;touch-action:manipulation}
 .popup-resize-top{
  position:absolute;right:0;top:0;width:40px;height:var(--popup-grip-height);
  display:grid;place-items:center;cursor:ns-resize;touch-action:none;color:var(--muted);font-weight:bold;font-size:1rem
@@ -209,5 +211,14 @@ dialog.pin-scope-dialog{width:min(36rem,calc(100vw - 16px));max-width:calc(100vw
 .octave-semitone-readout:empty{display:none}
 
 /* Full-screen Power List uses the same flexible list and action row. */
-.project-library{display:flex;flex-direction:column;gap:var(--panel-gap);flex:1;min-height:0}
+.project-library{display:flex;flex-direction:column;gap:var(--panel-gap);flex:1;min-height:0;width:25%;min-width:min(12rem,100%);align-self:flex-start}
 .project-library .step-listbox{flex:1 1 0;min-height:0}
+
+/* One reusable segmented target picker. */
+.envelope-target-picker{display:flex;align-items:stretch;border:1px solid var(--line);background:var(--well);border-radius:999px;padding:2px;gap:2px;margin:0 0 4px}
+.envelope-target-picker button{flex:1 1 0;min-width:0;border:0;border-radius:999px;background:transparent;color:var(--text);font:inherit;font-weight:650;font-size:.78rem;padding:6px 3px;min-height:32px;cursor:pointer}
+.envelope-target-picker button[aria-pressed=true]{background:var(--accent);color:var(--panel)}
+.envelope-target-picker button:disabled{opacity:.45;cursor:default}
+.envelope-editor-toggles{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:0 0 4px}
+.envelope-editor.target-unavailable .env-heading,.envelope-editor.target-unavailable .env-profile,.envelope-editor.target-unavailable synth-envelope,.envelope-editor.target-unavailable .env-values,.envelope-editor.target-unavailable .freq-scale-control,.envelope-editor.target-unavailable .target-envelope-toggle{opacity:.42}
+.envelope-editor.target-unavailable .freq-scale-control{pointer-events:none}

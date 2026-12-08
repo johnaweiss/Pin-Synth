@@ -7,9 +7,22 @@ export function popupOffset(rect,bounds,dx,dy){
   y:clamp(dy,bounds.top-rect.top,bounds.bottom-rect.bottom)
  };
 }
+// Every floating panel receives the same close control. The header may
+// provide an accessible label and legacy ID, never its own button markup.
+const popupCloses=new WeakMap();
+export function mountPopupClose(panel,{doc=panel.ownerDocument??globalThis.document}={}){
+ if(popupCloses.has(panel))return popupCloses.get(panel);
+ const container=panel.querySelector(':scope > form')??panel;
+ let header=container.querySelector(':scope > .popup-header');
+ if(!header){header=doc.createElement('header');header.className='popup-header';container.prepend(header);}
+ const button=doc.createElement('button');button.type='button';button.className='popup-close';button.textContent='×';
+ const id=header.getAttribute?.('data-popup-close-id'),label=header.getAttribute?.('data-popup-close-label')??'Close panel';
+ if(id)button.id=id;button.setAttribute('aria-label',label);header.append(button);
+ const result={header,button};popupCloses.set(panel,result);return result;
+}
 // Single shared structural component. Only anchoring, contents and minimum
 // achievable height are supplied by console-specific code.
-export function mountPopupChrome(panel,{resizable=false,resizeFromTop=true,doc=panel.ownerDocument}={}){
+export function mountPopupChrome(panel,{resizable=false,resizeFromTop=true,compactClose=false,doc=panel.ownerDocument}={}){
  const container=panel.querySelector(':scope > form')??panel;
  const make=(className,title,content)=>{
   const element=doc.createElement('div');element.className=className;
@@ -17,20 +30,23 @@ export function mountPopupChrome(panel,{resizable=false,resizeFromTop=true,doc=p
   if(content==='bar')element.append(doc.createElement('span'));else element.textContent=content;
   return element;
  };
+ const {header,button:closeButton}=mountPopupClose(panel,{doc});
  const handle=make('popup-grip','Drag to move panel','bar');
+ if(compactClose){handle.classList.add('popup-grip-with-close');handle.removeAttribute?.('aria-hidden');handle.append(closeButton);header.remove?.();}
  const resizeTop=resizable&&resizeFromTop?make('popup-resize-top','Drag vertically to resize panel','↕'):null;
  const resizeBottom=resizable?make('popup-resize-bottom','Drag vertically to resize panel','bar'):null;
  if(resizeTop)handle.append(resizeTop);
  if(resizeBottom&&!resizeFromTop)resizeBottom.append(make('popup-resize-icon','Drag vertically to resize panel','↕'));
  container.prepend(handle);if(resizeBottom)container.append(resizeBottom);
  panel.classList.add('popup-panel');if(resizable)panel.classList.add('popup-resizable');
- return {handle,resizeTop,resizeBottom};
+ return {handle,resizeTop,resizeBottom,closeButton};
 }
-export function bindPopupPanel(panel,{close,closeButton,triggers=()=>[],modal=false,dialog=modal,dismissOutside=true,resizable=false,resizeFromTop=true,resizeContent=null,resizeMinimum=()=>null,minHeight=210,host=globalThis.window,doc=globalThis.document}={}){
+export function bindPopupPanel(panel,{close,closeButton,triggers=()=>[],modal=false,dialog=modal,dismissOutside=true,resizable=false,resizeFromTop=true,compactClose=false,resizeContent=null,resizeMinimum=()=>null,minHeight=210,host=globalThis.window,doc=globalThis.document}={}){
  if(!panel)return;
- const {handle,resizeTop,resizeBottom}=mountPopupChrome(panel,{resizable,resizeFromTop,doc});
+ const {handle,resizeTop,resizeBottom,closeButton:sharedClose}=mountPopupChrome(panel,{resizable,resizeFromTop,compactClose,doc});
+ const dismiss=close??(()=>{if(dialog)panel.close?.('cancel');else panel.hidden=true;});
  resizeContent?.classList.add('popup-scroll-content');
- closeButton?.addEventListener('click',()=>close?.());
+ if(closeButton!==false)(closeButton??sharedClose).addEventListener('click',dismiss);
  let x=0,y=0,drag=null,resize=null,requestedHeight=null;
  const visible=()=>dialog?panel.open:!panel.hidden;
  if(dialog&&!modal)panel.classList.add('modeless');
@@ -45,7 +61,7 @@ export function bindPopupPanel(panel,{close,closeButton,triggers=()=>[],modal=fa
   panel.style.setProperty('--popup-offset',x+'px '+y+'px');
  }
  handle.addEventListener('pointerdown',e=>{
-  if(e.button!==0||drag||resize||e.target===resizeTop||!visible())return;
+  if(e.button!==0||drag||resize||e.target===resizeTop||sharedClose.contains?.(e.target)||!visible())return;
   drag={id:e.pointerId,x:e.clientX,y:e.clientY};
   handle.setPointerCapture?.(e.pointerId);panel.classList.add('popup-dragging');
   e.preventDefault();
@@ -110,7 +126,7 @@ export function bindPopupPanel(panel,{close,closeButton,triggers=()=>[],modal=fa
    const r=panel.getBoundingClientRect();
    if(e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom)return;
   }else if(panel.contains?.(e.target)||triggers().some(t=>t&&(t===e.target||t.contains?.(e.target))))return;
-  close?.();
+  dismiss();
  };
  if(dismissOutside){if(modal)panel.addEventListener('pointerdown',outside);
  else doc?.addEventListener?.('pointerdown',outside);}

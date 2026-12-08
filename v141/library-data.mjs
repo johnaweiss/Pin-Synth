@@ -102,3 +102,24 @@ export function clearNamedPatchDrafts(arrangement,voice){
  if(Object.hasOwn(voiceDrafts??{},voice)){voiceDrafts={...voiceDrafts};delete voiceDrafts[voice];changed=true;}
  return changed?{...arrangement,steps,voiceDrafts:voiceDrafts??{}}:arrangement;
 }
+
+/** Rename the reference, not its sound or other step settings. */
+export function renamePatchReferences(a,oldName,newName){
+ const before='saved:'+oldName,after='saved:'+newName;
+ const voice=v=>v===before?after:v;
+ const draftMap=drafts=>{
+  if(!drafts||!Object.hasOwn(drafts,before))return drafts;
+  return Object.fromEntries(Object.entries(drafts).map(([key,p])=>[voice(key),p?.name===oldName?{...p,name:newName}:p]));
+ };
+ let changed=false;
+ const steps=a.steps.map(step=>{
+  const next={...step};
+  for(const k of ['patch','fixedPatch','resumePatch'])if(step[k]===before)next[k]=after;
+  if(step.randomGroup?.includes(before))next.randomGroup=step.randomGroup.map(voice);
+  if(step.drafts)next.drafts=draftMap(step.drafts);
+  if(Object.keys(next).every(k=>next[k]===step[k]))return step;
+  changed=true;return next;
+ });
+ const drafts=draftMap(a.voiceDrafts);
+ return changed||drafts!==a.voiceDrafts?{...a,steps,...(a.voiceDrafts?{voiceDrafts:drafts}:{})}:a;
+}

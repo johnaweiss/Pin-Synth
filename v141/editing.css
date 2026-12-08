@@ -127,7 +127,7 @@
 .library-list-actions{display:flex;align-items:center;flex-wrap:wrap;gap:4px;flex:none}
 .library-list-actions button{flex:1 1 auto;min-height:32px;padding:5px 7px;font-size:.78rem;white-space:nowrap}
 .library-list-actions button[hidden],.library-list-actions span[hidden]{display:none!important}
-.library-selected-count{font-size:.75rem;color:var(--accent);margin-inline:auto}
+.library-selected-count{display:block;flex:none;font-size:.75rem;color:var(--accent);margin:2px 0}
 .library-list-actions .library-delete{color:#ef9999;border-color:#9a5a5a}
 .library-selecting .step-list-option{display:flex;align-items:center;gap:6px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .library-selecting .step-list-option::before{content:"";display:inline-block;border:1px solid currentColor;width:.8em;height:.8em;flex:none;border-radius:2px}
@@ -150,3 +150,5 @@
 
 .shortcut-dialog dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;margin:8px 0 0;font-size:.83rem}.shortcut-dialog dd{margin:0;text-align:right;color:var(--accent);font-weight:650}
 @media(max-height:560px){.global-menu{width:min(380px,95vw);gap:2px}.global-menu-content{grid-template-columns:repeat(2,minmax(0,1fr));gap:2px}.drawer-heading,.drawer-actions{grid-column:1/-1}.global-menu button{min-height:28px;font-size:.76rem}.drawer-heading{padding-top:2px}.shortcut-dialog dl{font-size:.72rem;gap:3px 6px}}
+
+.library-selected-count[hidden]{display:none!important}
