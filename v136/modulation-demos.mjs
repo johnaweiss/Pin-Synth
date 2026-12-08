@@ -26,11 +26,11 @@ export function modulationDemoBundle(){
  return {...exportHeader('patches'),patches};
 }
 
-/** One beat per demo: 20 seconds of sound plus 0.48 seconds of silence.
+/** One beat per demo: 20 seconds at 3 BPM.
  * Use explicit dry reverb settings without changing listening preferences. */
 export function modulationDemoSequenceBundle(){
  const {patches}=modulationDemoBundle();
- const sequence={performanceData:{tempo:2.93,masterPitch:0,mode:'forward',playMode:'once',reverbUnlocked:true,wet:0,decay:.05},
+ const sequence={performanceData:{tempo:3,masterPitch:0,mode:'forward',playMode:'once',reverbUnlocked:true,wet:0,decay:.05},
   steps:patches.map(p=>({patch:'saved:'+p.name,pitch:0})),
   voiceDrafts:{},currentPatch:patches[0]};
  return {...exportHeader('sequences','current'),patches,

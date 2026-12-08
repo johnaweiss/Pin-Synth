@@ -33,7 +33,7 @@ async function run(){
    const bounds=panel.getBoundingClientRect(),grip=panel.querySelector('.popup-resize-bottom').getBoundingClientRect();
    return {height:bounds.height,gap:bounds.bottom-grip.bottom,
     bottomInset:parseFloat(getComputedStyle(panel).paddingBottom)+parseFloat(getComputedStyle(panel).borderBottomWidth),
-    lists:[...panel.querySelectorAll('synth-listbox')].map(list=>({id:list.id,height:list.getBoundingClientRect().height,max:getComputedStyle(list).maxHeight}))};
+    lists:[...panel.querySelectorAll('synth-plist')].map(list=>({id:list.id,height:list.getBoundingClientRect().height,max:getComputedStyle(list).maxHeight}))};
   },{id,height});
   for(const id of ['saved-patch-pane','envelope-profile-dialog','sequence-more','step-pane']){
    if(id==='sequence-more'){

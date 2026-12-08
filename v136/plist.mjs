@@ -1,4 +1,4 @@
-/** Reusable accessible listbox, with keyed DOM reuse and selection-state updates. */
+/** Power List (plist): reusable accessible listbox, with keyed DOM reuse and selection-state updates. */
 /** @typedef {[string,string]} Choice */
 /** @typedef {string|Set<string>|null|undefined} Selection */
 /** @typedef {boolean|((value:string)=>boolean)} Disabled */
@@ -13,7 +13,7 @@ const lists=new WeakMap();
  * @param {(value:string,event?:MouseEvent)=>void} choose
  * @param {Disabled} [disabled]
  */
-export function renderListbox(list,choices,selected,choose,disabled=false){
+export function renderPowerList(list,choices,selected,choose,disabled=false){
  let state=lists.get(list);
  if(!state){state={options:new Map(),keys:[],reveal:true,choose};lists.set(list,state);}
  state.choose=choose;
@@ -59,23 +59,23 @@ export function renderListbox(list,choices,selected,choose,disabled=false){
  }
 }
 /** Start a fresh opening, without discarding keyed option nodes. */
-export function reopenListbox(list){
+export function reopenPowerList(list){
  const state=lists.get(list);if(state)state.reveal=true;
 }
 /** Register a native element without an extra framework or shadow-tree cost. */
-export function registerSynthListbox(){
- if(typeof customElements==='undefined'||customElements.get('synth-listbox'))return;
- customElements.define('synth-listbox',class extends HTMLElement{
+export function registerPowerList(){
+ if(typeof customElements==='undefined'||customElements.get('synth-plist'))return;
+ customElements.define('synth-plist',class extends HTMLElement{
   /** @param {Choice[]} choices @param {Selection} selected @param {(value:string,event?:MouseEvent)=>void} choose @param {Disabled} [disabled] */
   connectedCallback(){setListVisibleLines(this,Number(this.getAttribute('visible-lines')));}
-  render(choices,selected,choose,disabled=false){renderListbox(this,choices,selected,choose,disabled);}
+  render(choices,selected,choose,disabled=false){renderPowerList(this,choices,selected,choose,disabled);}
  });
 }
 
 /** @typedef {{availableKeys:()=>string[],render:()=>void,delete:(keys:string[])=>boolean,duplicate:(keys:string[])=>boolean,exportSelected:(keys:string[])=>void,exportAll:()=>void,exportCurrent?:()=>void,import:()=>void,hasItems:()=>boolean}} LibraryActions */
 /** Shared library management mode, separate from ordinary audition/recall.
  * @param {HTMLElement} list @param {HTMLInputElement} search @param {HTMLElement} toolbar @param {LibraryActions} actions */
-export function bindLibraryList(list,search,toolbar,actions){
+export function bindPowerList(list,search,toolbar,actions){
  /** @type {Set<string>} */ const highlights=new Set();
  let mode=false,anchor=null,hold=null,suppress=null;
  /** @type {Selection} */ let activeKey=null;
@@ -94,11 +94,12 @@ export function bindLibraryList(list,search,toolbar,actions){
  const selected=make('Export Selected',()=>actions.exportSelected([...highlights]));
  const everything=make('Export All',()=>actions.exportAll());
  const current=actions.exportCurrent?make('Export current',()=>actions.exportCurrent()):null;
+ const creating=actions.create?make(actions.createLabel??'New',()=>actions.create()):null;
  const importing=make('Import',()=>actions.import());
  const deleting=make('Delete',()=>{const keys=deletionKeys();if(keys.length&&actions.delete(keys)){clear();actions.render();}});
  deleting.classList.add('library-delete');deleting.title='Permanently remove selected saved items (confirmation required)';
  const summary=list.ownerDocument?.createElement('span')??document.createElement('span');summary.className='library-selected-count';
- toolbar.replaceChildren(select,all,summary,duplicate,copyName,selected,everything,...(current?[current]:[]),importing,deleting);
+ toolbar.replaceChildren(...(creating?[creating]:[]),select,all,summary,duplicate,copyName,selected,everything,...(current?[current]:[]),importing,deleting);
  function clear(){mode=false;highlights.clear();anchor=null;suppress=null;}
  function selectedKeys(){return mode?[...highlights]:typeof activeKey==='string'?[activeKey]:[];}
  // Outside multi-select mode, delete only the visible, active library
@@ -112,6 +113,7 @@ export function bindLibraryList(list,search,toolbar,actions){
  }
  function update(){
   for(const key of highlights)if(!available.has(key))highlights.delete(key);
+  const busy=actions.busy?.()===true;
   list.classList.toggle('library-selecting',mode);list.setAttribute('aria-multiselectable',String(mode));
   select.textContent=mode?'Done':'Select';select.setAttribute('aria-pressed',String(mode));
   all.hidden=summary.hidden=selected.hidden=copyName.hidden=!mode;
@@ -120,7 +122,9 @@ export function bindLibraryList(list,search,toolbar,actions){
   selected.disabled=!highlights.size;deleting.disabled=!deletionKeys().length;all.disabled=!visible.some(([key])=>available.has(key));
   everything.disabled=!actions.hasItems();summary.textContent=highlights.size+' selected';
   if(current)current.hidden=mode;
-  importing.hidden=mode;
+  importing.hidden=mode;if(creating)creating.hidden=mode;
+  if(busy){for(const el of toolbar.children)if(el.tagName==='BUTTON')el.disabled=true;}
+  else {select.disabled=false;importing.disabled=false;if(creating)creating.disabled=false;if(current)current.disabled=!actions.hasItems();}
  }
  function toggle(key,range=false){
   if(!available.has(key))return;
@@ -167,15 +171,15 @@ export function bindLibraryList(list,search,toolbar,actions){
   option.focus();if(!mode)option.click();else if(e.shiftKey)toggle(option.value,true);
  });
  return {
-  clear(){cancelHold();clear();reopenListbox(list);},
+  clear(){cancelHold();clear();reopenPowerList(list);},
   /** @param {Choice[]} choices @param {Selection} active @param {(key:string)=>void} choose @param {Disabled} disabled */
   render(choices,active,choose,disabled=false){
    visible=choices;activeKey=active;available=new Set(actions.availableKeys());update();
-   renderListbox(list,choices,mode?highlights:active,(key,e)=>{
+   renderPowerList(list,choices,mode?highlights:active,(key,e)=>{
     if(suppress===key){suppress=null;return;}
     if(mode||e?.ctrlKey||e?.metaKey||e?.shiftKey){toggle(key,!!e?.shiftKey);return;}
     choose(key);
-   },mode?key=>!available.has(key):disabled);
+   },actions.busy?.()?true:mode?key=>!available.has(key):disabled);
   },
   get highlighted(){return [...highlights];},
   get selecting(){return mode;}

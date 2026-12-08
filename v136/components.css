@@ -72,7 +72,7 @@ dialog.popup-panel::backdrop{background:var(--popup-backdrop)}
 .scope-content{display:flex;flex-direction:column;gap:var(--panel-gap)}
 .scope-heading select{font:inherit;color:var(--text);background:var(--well);border:1px solid var(--line);border-radius:var(--control-radius);padding:4px}
 
-/* Same focus and section rhythm throughout all three consoles. */
+/* Same focus and section rhythm throughout all consoles. */
 :is(button,input,select,output,[tabindex]):focus-visible{outline: none;box-shadow:inset 0 0 0 2px var(--focus-color)}
 synth-envelope circle:focus-visible{box-shadow:none;stroke:var(--focus-color);stroke-width:3}
 /* visible-lines caps a standalone list. In a resizable list panel it is
@@ -207,3 +207,7 @@ dialog.pin-scope-dialog{width:min(36rem,calc(100vw - 16px));max-width:calc(100vw
 /* Shared secondary readout for all semitone controls. */
 .octave-semitone-readout{display:block;font:600 .72rem ui-monospace,monospace;color:var(--text);white-space:nowrap;text-align:center;line-height:1.2}
 .octave-semitone-readout:empty{display:none}
+
+/* Full-screen Power List uses the same flexible list and action row. */
+.project-library{display:flex;flex-direction:column;gap:var(--panel-gap);flex:1;min-height:0}
+.project-library .step-listbox{flex:1 1 0;min-height:0}

@@ -141,7 +141,7 @@ export function validPreset(p){
   [p.volume,p.wet,p.decay].every(Number.isFinite);
 }
 export const exchangeFormat='patch-matrix-synth';
-export const APPLICATION_VERSION=135;
+export const APPLICATION_VERSION=136;
 export function exportHeader(kind,scope='all'){return {format:exchangeFormat,version:1,applicationVersion:APPLICATION_VERSION,kind,scope};}
 /** @param {any} item @returns {item is SavedSequence} */
 export function validSequenceItem(item){
