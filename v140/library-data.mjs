@@ -1,20 +1,5 @@
 /** Small pure helpers shared by patch and sequence libraries. */
-const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const words='Aether Alloy Amber Arc Aurora Bloom Bramble Cascade Chroma Cinder Cirrus Coral Cosmos Dusk Echo Ember Fable Fjord Flint Flux Frost Glimmer Glint Halcyon Halo Haze Hush Ion Iris Jade Juniper Kestrel Lattice Lumen Lunar Lyra Mirage Mist Moss Nebula Nimbus Nova Obsidian Onyx Opal Orbit Oriel Prism Pulse Quartz Raven Reef Rime Ripple Sable Saffron Serein Shiver Solstice Sonar Spark Spectra Spire Stasis Stellar Stratus Sundial Sylvan Tide Umber Vela Velvet Vesper Violet Vortex Zephyr Zenith'.split(' ');
 const canonical=s=>s.toLowerCase();
-/** @param {{name:string}[]} items @param {(a:Uint8Array)=>Uint8Array} [entropy] */
-export function generateLibraryName(items,entropy=a=>{
- if(globalThis.crypto?.getRandomValues)return globalThis.crypto.getRandomValues(a);
- for(let i=0;i<a.length;i++)a[i]=Math.floor(Math.random()*256);return a;
-}){
- const used=new Set(items.map(x=>canonical(x.name)));
- for(;;){
-  const bytes=entropy(new Uint8Array(15));
-  const word=words[(bytes[0]*256+bytes[1])%words.length];
-  const suffix=Array.from(bytes.subarray(2),b=>alphabet[b&31]).join('');
-  const name=word+'-'+suffix;if(!used.has(canonical(name)))return name;
- }
-}
 /** @template T @param {T[]} items @param {(item:T)=>string} getName @param {string} query */
 export function literalFilter(items,getName,query){
  const needle=canonical(query),parts=needle.split('*');

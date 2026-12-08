@@ -1,0 +1,2 @@
+name-dictionaries/[0-9]*.txt -text -diff
+name-dictionaries/WORDNET-LICENSE.txt whitespace=-blank-at-eol

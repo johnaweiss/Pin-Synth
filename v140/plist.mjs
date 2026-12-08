@@ -72,7 +72,7 @@ export function registerPowerList(){
  });
 }
 
-/** @typedef {{availableKeys:()=>string[],render:()=>void,delete:(keys:string[])=>boolean,duplicate:(keys:string[])=>boolean,exportSelected:(keys:string[])=>void,exportAll:()=>void,exportCurrent?:()=>void,import:()=>void,hasItems:()=>boolean}} LibraryActions */
+/** @typedef {{availableKeys:()=>string[],render:()=>void,delete:(keys:string[])=>boolean,duplicate:(keys:string[])=>boolean|Promise<boolean>,exportSelected:(keys:string[])=>void,exportAll:()=>void,exportCurrent?:()=>void,import:()=>void,hasItems:()=>boolean}} LibraryActions */
 /** Shared library management mode, separate from ordinary audition/recall.
  * @param {HTMLElement} list @param {HTMLInputElement} search @param {HTMLElement} toolbar @param {LibraryActions} actions */
 export function bindPowerList(list,search,toolbar,actions){
@@ -87,7 +87,7 @@ export function bindPowerList(list,search,toolbar,actions){
  };
  const select=make('Select',()=>{mode=!mode;highlights.clear();anchor=null;actions.render();});
  const all=make('Select all',()=>{mode=true;for(const [key] of visible)if(available.has(key))highlights.add(key);actions.render();});
- const duplicate=make('Copy',()=>{if(actions.duplicate(selectedKeys())){clear();actions.render();}});
+ const duplicate=make('Copy',async()=>{if(await actions.duplicate(selectedKeys())){clear();actions.render();}});
  duplicate.title='Create independent saved copies of the selected items';
  const copyName=make('Copy name',()=>{void copyLabels(selectedLabels());});
  copyName.title='Copy selected item names to the clipboard';
