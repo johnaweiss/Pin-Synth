@@ -1,25 +1,25 @@
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,existsSync} from 'node:fs';
-import {bindNumberSpinner} from '../v136/ui-components.mjs';
-import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v136/model.mjs';
-import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v136/frequency-envelope.mjs';
-import {clampEnvelopeTimes,envelopeDuration} from '../v136/envelope-time.mjs';
-import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,fitFrequencyViewport} from '../v136/envelope-graph.mjs';
-import {projectRecord,uniqueProjectName,factoryDemoProject,projectExport,decodeProjects} from '../v136/projects.mjs';
-import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v136/modulation-demos.mjs';
-import {createTopology,topologyStamp} from '../v136/topology-v103.mjs';
-import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v136/envelope-profiles.mjs';
-import {DiagnosticSession} from '../v136/diagnostic-archive.mjs';
+import {bindNumberSpinner} from '../v137/ui-components.mjs';
+import {parseIni,validPreset,validEnvelope,validSequenceItem,decodeBundle,generateEnvelope,APPLICATION_VERSION,exportHeader,scaleModulationRoutes,randomPatchRoutes} from '../v137/model.mjs';
+import {limitFrequencyEnvelope,frequencyEnvelopeLimits} from '../v137/frequency-envelope.mjs';
+import {clampEnvelopeTimes,envelopeDuration} from '../v137/envelope-time.mjs';
+import {envelopeGeometry,shiftFrequencyEnvelope,shiftEnvelopeLevels,visibleEnvelopeLegs,fitFrequencyViewport} from '../v137/envelope-graph.mjs';
+import {projectRecord,uniqueProjectName,factoryDemoProject,projectExport,decodeProjects} from '../v137/projects.mjs';
+import {modulationDemoBundle,modulationDemoSequenceBundle} from '../v137/modulation-demos.mjs';
+import {createTopology,topologyStamp} from '../v137/topology-v103.mjs';
+import {builtinNames,builtinProfiles,profileBundle,decodeProfileBundle} from '../v137/envelope-profiles.mjs';
+import {DiagnosticSession} from '../v137/diagnostic-archive.mjs';
 import {inflateRawSync} from 'node:zlib';
 
-const config=parseIni(readFileSync(new URL('../v136/config-v136.ini',import.meta.url),'utf8'));
+const config=parseIni(readFileSync(new URL('../v137/config-v137.ini',import.meta.url),'utf8'));
 const t=createTopology(2,2),env={delay:0,attack:0,sustain:0,startLevel:0,level:1,release:1,endLevel:0,enabled:true};
 let checks=0;
 function check(condition,label){assert.ok(condition,label);checks++;console.log('PASS',label);}
 
 // Import the actual editor's functions without booting its browser UI. This adapter
 // is test-only; production has no test hooks or extra call path.
-const appURL=new URL('../v136/app.mjs',import.meta.url);
+const appURL=new URL('../v137/app.mjs',import.meta.url);
 const appText=readFileSync(appURL,'utf8');
 const appAdapter=appText.replace(/from\s+(['"])(\.\/[^'"]+)\1/g,(_m,q,p)=>'from '+q+new URL(p,appURL).href+q).replace(/\bboot\(\);\s*$/,`
 export function testSequenceSpinners(c,tempoEl,pitchEl){
@@ -47,11 +47,35 @@ export function testSequenceSave(){
   return {first,initial,firstUndo,overwritten,afterOverwrite,overwriteUndo,noChange,unchangedUndo,newName,afterSaveAs,asUndo,selected:picker.value};
  }finally{[globalThis.document,sequenceSnapshot,finishSliderEdit,persistSavedSequences,renderSequenceHistory,renderSavedSequences,savedSequences,sequenceHistory,sequenceGesture,presets,undoSerial]=old;}
 }
+export function testReverbCaption(){
+ const old=[globalThis.document,reverbUnlocked],elements=new Map();
+ const el=id=>{if(!elements.has(id))elements.set(id,{setAttribute(){}});return elements.get(id);};
+ globalThis.document={getElementById:el};
+ try{
+  reverbUnlocked=false;renderReverbMode();const locked=el('reverb-mode-description').hidden&&el('reverb-mode-description').textContent==='';
+  reverbUnlocked=true;renderReverbMode();const unlocked=!el('reverb-mode-description').hidden&&el('reverb-mode-description').textContent.startsWith('Independent wet send');
+  return {locked,unlocked};
+ }finally{[globalThis.document,reverbUnlocked]=old;}
+}
+export function testMainMenu(){
+ const old=[globalThis.document,switchPalette,renderDrawerClipboard,undoLatest,redoLatest,activePalette];
+ const elements=new Map(),actions=[];
+ const el=id=>{if(!elements.has(id))elements.set(id,{hidden:true,attrs:{},listeners:{},setAttribute(k,v){this.attrs[k]=v;},addEventListener(k,f){this.listeners[k]=f;},click(){this.listeners.click?.();},show(){this.open=true;}});return elements.get(id);};
+ globalThis.document={getElementById:el,documentElement:el('root'),addEventListener(){}};
+ switchPalette=id=>{actions.push(id);activePalette=id;};renderDrawerClipboard=()=>actions.push('refresh');undoLatest=()=>actions.push('undo');redoLatest=()=>actions.push('redo');
+ try{
+  setupGlobalMenu();const menu=el('global-menu'),toggle=el('global-menu-toggle');
+  toggle.click();el('global-projects').click();el('global-output').click();el('global-undo').click();el('global-redo').click();el('global-shortcuts').click();
+  const persistent=!menu.hidden&&el('shortcut-dialog').open&&actions.includes('projects-palette')&&actions.includes('output-palette')&&actions.includes('undo')&&actions.includes('redo');
+  el('global-menu-close').click();const closed=menu.hidden&&toggle.attrs['aria-expanded']==='false';
+  return {persistent,closed};
+ }finally{[globalThis.document,switchPalette,renderDrawerClipboard,undoLatest,redoLatest,activePalette]=old;}
+}
 export function testPalettePersistence(){
  const elements=new Map();
  const el=id=>{if(!elements.has(id))elements.set(id,{hidden:false,query:'search',scrollTop:123,attrs:{},setAttribute(k,v){this.attrs[k]=v;}});return elements.get(id);};
  const old=[globalThis.document,activePalette,seqMore,seqExplicitEdit,stepPaneIndex,seqSelected,stopEnvelopeGestures,finishSequenceChange,setAddMenu,clearPinDrag,cancelPointerDrag,stopDragScroll,clearStepPreview,syncMatrixControls,renderEnvelopeUI,renderAudioDiagnostics,renderSequenceView,syncSequenceRowSize,scheduleSequenceFollow,renderStepPane,renderSavedPatchList,closeSavedPatchList,closeSequenceMenu,closeStepPane];
- globalThis.document={getElementById:el};
+ globalThis.document={getElementById:el};el('global-menu').hidden=true;
  activePalette='matrix-palette';seqMore=true;seqExplicitEdit=false;stepPaneIndex=2;seqSelected=2;
  [stopEnvelopeGestures,finishSequenceChange,setAddMenu,clearPinDrag,cancelPointerDrag,stopDragScroll,clearStepPreview,syncMatrixControls,renderEnvelopeUI,renderAudioDiagnostics,renderSequenceView,syncSequenceRowSize,scheduleSequenceFollow,renderStepPane,renderSavedPatchList]=Array(15).fill(()=>{});
  const closeCalls=[];
@@ -65,6 +89,24 @@ export function testPalettePersistence(){
   el('saved-patch-pane').hidden=true;toggleSavedPatchList();
   return {preserved,menu,seqMore,stepPaneIndex,closeCalls};
  }finally{[globalThis.document,activePalette,seqMore,seqExplicitEdit,stepPaneIndex,seqSelected,stopEnvelopeGestures,finishSequenceChange,setAddMenu,clearPinDrag,cancelPointerDrag,stopDragScroll,clearStepPreview,syncMatrixControls,renderEnvelopeUI,renderAudioDiagnostics,renderSequenceView,syncSequenceRowSize,scheduleSequenceFollow,renderStepPane,renderSavedPatchList,closeSavedPatchList,closeSequenceMenu,closeStepPane]=old;}
+}
+export function testPinContextVisibility(){
+ const old=[globalThis.document,globalThis.window,seqRunning,seqSelected,seqPreviewPending,newRandomMode,pinContextKey,pinEnvelopeClipboard,soloPinKey];
+ const elements=new Map(),rect={left:20,bottom:50,width:180,height:145};
+ const el=id=>{if(!elements.has(id))elements.set(id,{hidden:true,style:{setProperty(k,v){this[k]=v;}},getBoundingClientRect:()=>rect});return elements.get(id);};
+ globalThis.document={getElementById:el};globalThis.window={innerWidth:500,innerHeight:350};
+ seqRunning=false;seqSelected=-1;seqPreviewPending=false;newRandomMode=false;pinEnvelopeClipboard=null;soloPinKey=null;
+ const a=pinKey(0,topology.output),b=pinKey(1,topology.output);pins.set(a,.65);cells.set(a,el('pin'));
+ let prevented=0;const event={clientX:499,clientY:349,preventDefault(){prevented++;}};
+ try{
+  openPinContext(event,a);const menu=el('pin-context-menu');
+  const visible=!menu.hidden&&pinContextKey===a&&el('pin-menu-solo').textContent==='Solo'&&el('pin-menu-delete').textContent==='Delete'&&el('pin-menu-paste-env').disabled&&el('pin-context-label').textContent.includes('OUT');
+  const fits=menu.style['--pin-menu-x']==='316px'&&menu.style['--pin-menu-y']==='201px';
+  closePinContext();openPinContext(event,b);const empty=menu.hidden&&prevented===1;
+  newRandomMode=true;openPinContext(event,a);const template=menu.hidden&&prevented===1;
+  newRandomMode=false;seqPreviewPending=true;openPinContext(event,a);const pending=menu.hidden&&prevented===1;
+  return {visible,fits,empty,template,pending};
+ }finally{pins.delete(a);cells.delete(a);[globalThis.document,globalThis.window,seqRunning,seqSelected,seqPreviewPending,newRandomMode,pinContextKey,pinEnvelopeClipboard,soloPinKey]=old;}
 }
 export function testPinEnvelopeActions(c){
  const before=[config,sourceEnvs,seqSelected,seqRunning,seqPreviewPending,newRandomMode,selectedPin,selectedSource,selectedMaster,matrixAllMode,globalThis.confirm,stopEnvelopeGestures,beginPatchChange,commitPatchChange,updatePins,updateFrequencyUI,sendPatch,pinEnvelopeClipboard];
@@ -243,6 +285,10 @@ export function testActual(kind,field){return envelopeTargets(kind).map(k=>getEn
 const app=await import('data:text/javascript;base64,'+Buffer.from(appAdapter).toString('base64'));
 
 {
+ const caption=app.testReverbCaption();
+ check(caption.locked&&caption.unlocked&&!appText.includes('Wet send follows output amplitude envelopes and recalled patches.'),'remove locked reverb caption while preserving independent-mode explanation');
+ const menu=app.testMainMenu();
+ check(menu.persistent&&menu.closed,'actual main menu wiring preserves navigation, history actions and shortcuts until explicit close');
  const result=app.testPalettePersistence();
  check(result.preserved&&result.menu&&result.seqMore&&result.stepPaneIndex===2&&result.closeCalls.length===0,'screen switches and opening another screen picker preserve hidden dialog state');
 }
@@ -254,6 +300,9 @@ const app=await import('data:text/javascript;base64,'+Buffer.from(appAdapter).to
  check(result.newName!==result.first&&result.afterSaveAs.length===2&&result.selected===result.newName&&result.asUndo.selectedSequence===result.first&&JSON.stringify(result.afterSaveAs[0].sequence)===JSON.stringify(result.afterSaveAs[1].sequence),'Save As creates independent named entry even for identical sequence, preserves original and selection in Undo');
 }
 {
+ const visibility=app.testPinContextVisibility();
+ check(visibility.visible&&visibility.fits,'connected pin right-click opens actions fully within viewport');
+ check(visibility.empty&&visibility.template&&visibility.pending,'right-click actions restricted to editable connected pins, not empty sockets, New Random or a pending preview');
  const result=app.testPinEnvelopeActions(config);
  check(result.copied&&result.rejected===false&&result.unchanged&&result.grouped.length===2,'right-click pin actions preserve multiselection and rejected paste changes nothing');
  check(result.pasted&&result.amp.delay===0&&result.amp.level===.5&&JSON.stringify(result.freq)===JSON.stringify(result.sourceFreq),'envelope-only paste copies amplitude and shared source envelope, respecting OUT delay constraint');
@@ -450,7 +499,7 @@ globalThis.sampleRate=48000;globalThis.currentFrame=0;
 const processors={};
 globalThis.AudioWorkletProcessor=class{constructor(){this.messages=[];this.port={postMessage:m=>this.messages.push(m),onmessage:null};}};
 globalThis.registerProcessor=(name,cls)=>processors[name]=cls;
-await import('../v136/engine-v136.mjs');
+await import('../v137/engine-v137.mjs');
 const Engine=processors['patch-matrix'],Probe=processors['patch-output-probe'];
 const held={...env,startLevel:1,sustain:0,release:null};
 const freq={...env,startLevel:1,level:1,endLevel:1};
@@ -522,7 +571,7 @@ check(energy[0]>0&&releasing[0]>0&&render(hold,30,19200).every(x=>x===0)&&hold.m
 
 function unzipLocal(zip){const data=Buffer.from(zip),out=new Map();let offset=0;while(data.readUInt32LE(offset)===0x04034b50){const m=data.readUInt16LE(offset+8),len=data.readUInt32LE(offset+18),nameLen=data.readUInt16LE(offset+26),extra=data.readUInt16LE(offset+28),name=data.subarray(offset+30,offset+30+nameLen).toString(),start=offset+30+nameLen+extra,bytes=data.subarray(start,start+len);out.set(name,(m===8?inflateRawSync(bytes):bytes).toString());offset=start+len;}return out;}
 for(const mode of ['light','heavy']){
- const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:136});
+ const e=make(1,0,mode),probe=new Probe(),session=new DiagnosticSession({diagnosticMode:mode,engineRevision:137});
  render(e,110,0,probe);session.markStop(110*128/sampleRate);e.port.onmessage({data:{type:'source',on:false,id:1}});
  probe.port.onmessage({data:{type:'diagnostic-postroll',seconds:1}});
  render(e,380,110*128,probe);e.port.onmessage({data:{type:'diagnostic-flush',flushId:'test'}});
@@ -579,6 +628,6 @@ check(app.testRandomEnabled(config),'actual editor random generation preserves m
 const root=new URL('../',import.meta.url);
 const sw=readFileSync(new URL('sw.js',root),'utf8');
 check([...sw.matchAll(/"\.\/([^"]*)"/g)].every(m=>!m[1]||existsSync(new URL(m[1],root))),'all service-worker asset paths resolve');
-const dir=new URL('v136/',root);
+const dir=new URL('v137/',root);
 check(readdirSync(dir).filter(x=>x.endsWith('.mjs')).every(f=>[...readFileSync(new URL(f,dir),'utf8').matchAll(/from\s+['"](\.\/[^'"]+)['"]/g)].every(m=>existsSync(new URL(m[1],dir)))),'all static imports resolve');
 console.log(checks+' regression checks passed');
