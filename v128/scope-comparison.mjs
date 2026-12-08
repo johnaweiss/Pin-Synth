@@ -1,4 +1,4 @@
-import { scopeWindows, scopeAmplitudeRange, autoScopeMilliseconds, lowestScopeFrequency, drawOriginalGrid, drawOriginalTrace } from './output-scope.mjs';
+import { scopeWindows, scopeAmplitudeRange, autoScopeMilliseconds, lowestScopeFrequency, drawOriginalGrid, drawOriginalTrace, drawDenseScopeTrace } from './output-scope.mjs';
 import Oscilloscope from './vendor/oscilloscope.mjs';
 
 export const scopeModes=Object.freeze(['original','vanilla','library']);
@@ -6,6 +6,7 @@ export const scopeColors=['#36e88b','#76a8ff'];
 // Retain the supplied single Canvas path; normalized Float32 avoids byte quantization.
 export function drawVanillaScope(ctx,data,from=0,count=data.length,range=1){
  const {width,height}=ctx.canvas;
+ if(count>width*2){drawDenseScopeTrace(ctx,data,from,count,range,0,0,width,height);return;}
  ctx.beginPath();const sliceWidth=(width-1)/Math.max(1,count-1);
  let x=0;
  for(let i=0;i<count;i++){
@@ -18,10 +19,10 @@ export class ScopeComparison{
  constructor({modeSelect,canvas,freeze,windowSelect,rangeSelect,edgeSelect,independent,rangeLabel,status,onAutoActive=()=>{}}){
   Object.assign(this,{modeSelect,canvas,freeze,windowSelect,rangeSelect,edgeSelect,independent,rangeLabel,status,onAutoActive});
   this.mode=modeSelect.value||'original';this.audio=null;this.source=null;this.visible=false;this.frozen=false;this.autoActive=false;
-  this.splitter=null;this.analysers=[];this.libraries=[];this.buffers=[];this.heldBuffers=[];this.heldWindows=[];this.frame=null;this.last=-Infinity;this.frequencies=[];this.triggerChannel=0;
+  this.splitter=null;this.analysers=[];this.libraries=[];this.buffers=[];this.heldBuffers=[];this.heldWindows=[];this.frame=null;this.last=-Infinity;this.frequencies=[];this.triggerChannel=0;this.resetFrameMeter();
   this.g=canvas.getContext('2d',{alpha:false});
   modeSelect.addEventListener('change',()=>this.select(modeSelect.value));
-  freeze.addEventListener('click',()=>{this.frozen=!this.frozen;freeze.setAttribute('aria-pressed',String(this.frozen));freeze.textContent=this.frozen?'Frozen':'Freeze';if(!this.frozen){this.last=-Infinity;this.resizeBuffers();}this.sync();});
+  freeze.addEventListener('click',()=>{this.frozen=!this.frozen;freeze.setAttribute('aria-pressed',String(this.frozen));freeze.textContent=this.frozen?'Frozen':'Freeze';if(!this.frozen){this.last=-Infinity;this.resetFrameMeter();this.resizeBuffers();}this.sync();});
   edgeSelect.addEventListener('change',()=>{this.heldWindows=[];this.sync();});
   independent.addEventListener('change',()=>{this.heldWindows=[];this.sync();});
   windowSelect.addEventListener('change',()=>{this.heldWindows=[];if(!this.frozen)this.resizeBuffers();this.sync();});
@@ -32,6 +33,7 @@ export class ScopeComparison{
   this.resizeObserver.observe(canvas);
   this.clear();
  }
+ resetFrameMeter(){this.fpsStart=null;this.fpsFrames=0;this.drawFps=null;}
  select(mode){if(!scopeModes.includes(mode)||mode===this.mode)return;this.detach();this.mode=mode;this.sync();}
  setGraph(audio,source){this.detach();this.audio=audio;this.source=source;this.frequencies=[];this.triggerChannel=0;this.sync();}
  setFrequencies(frequencies,triggerChannel=0){this.frequencies=frequencies;if(triggerChannel!==this.triggerChannel&&!this.independent.checked)this.heldWindows=[];this.triggerChannel=triggerChannel;if(!this.frozen)this.resizeBuffers();}
@@ -42,7 +44,7 @@ export class ScopeComparison{
  }
  clear(){if(this.mode==='original')drawOriginalGrid(this.g);else{this.g.fillStyle='#000';this.g.fillRect(0,0,this.canvas.width,this.canvas.height);}}
  detach(){
-  if(this.frame!==null)cancelAnimationFrame(this.frame);this.frame=null;
+  if(this.frame!==null)cancelAnimationFrame(this.frame);this.frame=null;this.resetFrameMeter();
   if(this.splitter){try{this.source.disconnect(this.splitter);}catch{}try{this.splitter.disconnect();}catch{}}
   for(const library of this.libraries)library.analyser.disconnect();
   this.splitter=null;this.analysers=[];this.libraries=[];this.buffers=[];this.heldBuffers=[];this.heldWindows=[];
@@ -109,7 +111,9 @@ export class ScopeComparison{
    const format=v=>Number(v.toPrecision(3));
    const label='L ±'+format(ranges[0])+' · R ±'+format(ranges[1])+' · '+format(duration*1000)+' ms'+(this.windowSelect.value==='auto'&&Number.isFinite(lowest)?' · '+format(duration*lowest)+' cycles':'');
    if(this.rangeLabel.textContent!==label)this.rangeLabel.textContent=label;
-   const status=rate/1000+' kHz · '+this.analysers[0].fftSize+' samples'+(edge==='free'?' · Free run':(independent?'':' · Shared '+(this.triggerChannel?'R':'L'))+windows.map((w,c)=>' · '+(c?'R':'L')+' '+(fresh[c]?'locked':w.triggered?'held':'waiting')).join(''));
+   if(this.fpsStart===null)this.fpsStart=time;
+   else{this.fpsFrames++;if(time-this.fpsStart>=1000){this.drawFps=Math.round(1000*this.fpsFrames/(time-this.fpsStart));this.fpsFrames=0;this.fpsStart=time;}}
+   const status=(this.drawFps===null?'':this.drawFps+' draw fps · ')+rate/1000+' kHz · '+this.analysers[0].fftSize+' samples'+(edge==='free'?' · Free run':(independent?'':' · Shared '+(this.triggerChannel?'R':'L'))+windows.map((w,c)=>' · '+(c?'R':'L')+' '+(fresh[c]?'locked':w.triggered?'held':'waiting')).join(''));
    if(this.status.textContent!==status)this.status.textContent=status;
   }
   if(this.splitter)this.frame=requestAnimationFrame(t=>this.tick(t));

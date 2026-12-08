@@ -21,6 +21,10 @@ export function createTopology(audioCount=2,lfoCount=2){
  const allowed=(s,r)=>Number.isInteger(s)&&Number.isInteger(r)&&s>=0&&s<sources.length&&r>=0&&r<ports.length&&(ports[r].type==='sync'?sources[s].wave==='Square':ports[r].type==='out'?sources[s].audio:!sources[s].syncOnly);
  return {version:1,audioCount,lfoCount,oscillators,sources,ports,output,allowed};
 }
+/** Display order only: keep the stable numeric source coordinates untouched. */
+export function matrixSourceOrder(t){
+ return t.oscillators.flatMap(o=>o.audio?[o.sourceOffset,o.sourceOffset+1,o.sourceOffset+2]:[o.sourceOffset,o.squareSourceOffset]);
+}
 export const topology=createTopology();
 const topologies=new Map([[topology.audioCount+':'+topology.lfoCount,topology]]);
 export function topologyStamp(t=topology){return {version:t.version,audioCount:t.audioCount,lfoCount:t.lfoCount}}

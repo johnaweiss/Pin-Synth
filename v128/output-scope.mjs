@@ -39,24 +39,30 @@ export function drawOriginalGrid(g){
  g.beginPath();for(let i=0;i<=8;i++){const x=.5+i*(w-1)/8;g.moveTo(x,0);g.lineTo(x,h);}
  for(let i=0;i<=4;i++){const y=.5+i*(h-1)/4;g.moveTo(0,y);g.lineTo(w,y);}g.stroke();g.globalAlpha=1;
 }
+/** Dense views retain the actual first/last samples and in-order bucket
+ * extrema. At most two vertices per horizontal pixel, plus endpoints.
+ * No allocation or intermediate resampling buffer in the drawing loop. */
+export function drawDenseScopeTrace(g,samples,from,count,range,x0,y0,w,h,clip=false){
+ const dx=(w-1)/(count-1),gain=(h/2-2)/range,center=y0+h/2;
+ const y=clip?v=>center-Math.max(-range,Math.min(range,v))*gain:v=>center-v*gain;
+ g.beginPath();g.moveTo(x0,y(samples[from]));
+ for(let x=0;x<w;x++){
+  const start=from+Math.floor(x*count/w),end=from+Math.floor((x+1)*count/w);
+  let lo=samples[start],hi=lo,low=start,high=start;
+  for(let i=start+1;i<end;i++){
+   const v=samples[i];if(v<lo){lo=v;low=i;}if(v>hi){hi=v;high=i;}
+  }
+  if(low<=high){g.lineTo(x0+(low-from)*dx,y(lo));if(high!==low)g.lineTo(x0+(high-from)*dx,y(hi));}
+  else{g.lineTo(x0+(high-from)*dx,y(hi));g.lineTo(x0+(low-from)*dx,y(lo));}
+ }
+ g.lineTo(x0+w-1,y(samples[from+count-1]));g.stroke();
+}
 export function drawOriginalTrace(g,samples,{from,count},range){
  const {width:w,height:h}=g.canvas;
- g.lineWidth=1.5;g.beginPath();
+ g.lineWidth=1.5;
+ if(count>w*2){drawDenseScopeTrace(g,samples,from,count,range,0,0,w,h,true);return;}
+ g.beginPath();
  const y=v=>h/2-Math.max(-1,Math.min(1,v/range))*(h/2-2);
- if(count<=w*2){
-  for(let i=0;i<count;i++){const x=i*(w-1)/(count-1),sy=y(samples[from+i]);if(i)g.lineTo(x,sy);else g.moveTo(x,sy);}
- }else{
-  for(let x=0;x<w;x++){
-   let lo=Infinity,hi=-Infinity;const start=from+Math.floor(x*count/w),end=from+Math.floor((x+1)*count/w);
-   for(let i=start;i<end;i++){const v=samples[i];lo=Math.min(lo,v);hi=Math.max(hi,v);}
-   // Join adjacent columns so shallow or constant traces don't become
-   // zero-length, invisible vertical segments. Preserve both extrema.
-   const first=y(samples[start]),last=y(samples[end-1]);
-   if(x)g.lineTo(x,first);else g.moveTo(x,first);
-   if(samples[start]<samples[end-1]){g.lineTo(x,y(lo));g.lineTo(x,y(hi));}
-   else{g.lineTo(x,y(hi));g.lineTo(x,y(lo));}
-   g.lineTo(x,last);
-  }
- }
+ for(let i=0;i<count;i++){const x=i*(w-1)/Math.max(1,count-1),sy=y(samples[from+i]);if(i)g.lineTo(x,sy);else g.moveTo(x,sy);}
  g.stroke();
 }

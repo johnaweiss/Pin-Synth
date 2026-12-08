@@ -1,3 +1,5 @@
+import { drawDenseScopeTrace } from '../output-scope.mjs'
+
 export default class Oscilloscope {
   constructor (source, options = {}) {
     if (!(source instanceof window.AudioNode)) {
@@ -54,11 +56,15 @@ export default class Oscilloscope {
 
   drawWindow (ctx, x0, y0, width, height, from, count, range = 1) {
     const float = this.timeDomain instanceof Float32Array
+    if (float && count > 2 * width) {
+      drawDenseScopeTrace(ctx, this.timeDomain, from, count, range, x0, y0, width, height)
+      return
+    }
     const step = (width - 1) / Math.max(1, count - 1)
 
     ctx.beginPath()
     // Upstream skips alternate records; use every sample for short float windows.
-    for (let i = 0; i < count; i += float && count <= 2 * width ? 1 : 2) {
+    for (let i = 0; i < count; i += float ? 1 : 2) {
       const percent = float ? .5 - this.timeDomain[from + i] * (.5 - 2 / height) / range : .5 + (this.timeDomain[from + i] / 256 - .5) / range
       const x = x0 + (i * step)
       const y = y0 + (height * percent)

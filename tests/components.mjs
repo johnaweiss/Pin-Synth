@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {mountEnvelopeEditors,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../v127/ui-components.mjs';
-import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v127/popup-panel.mjs';
-import {ScopeComparison,drawVanillaScope} from '../v127/scope-comparison.mjs';
-import {scopeWindow,scopeWindows,scopeAmplitudeRange,autoScopeMilliseconds,drawOriginalTrace} from '../v127/output-scope.mjs';
+import {mountEnvelopeEditors,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../v128/ui-components.mjs';
+import {mountPopupChrome,bindPopupPanel,popupOffset} from '../v128/popup-panel.mjs';
+import {ScopeComparison,drawVanillaScope} from '../v128/scope-comparison.mjs';
+import {scopeWindow,scopeWindows,scopeAmplitudeRange,autoScopeMilliseconds,drawOriginalTrace} from '../v128/output-scope.mjs';
+import {createTopology,matrixSourceOrder} from '../v128/topology-v103.mjs';
 let checks=0;
 function check(value,label){assert.ok(value,label);checks++;console.log('PASS',label);}
 class El{
@@ -82,7 +83,20 @@ check(analysers.every((a,i)=>a.buffers.length===2&&a.buffers.every(b=>b===buffer
 comparison.select('library');
 check(comparison.libraries.length===2&&comparison.libraries.every((l,i)=>l.timeDomain===comparison.buffers[i])&&source.connections.size===2,'Mathiasvr uses native float buffers for both channels');
 frame(180);
-check(canvas.ctx.points.length===840,'upstream renderer draws every second sample of selected window');
+check(canvas.ctx.points.length<=2*canvas.width+2,'library dense float trace uses at most two extrema per pixel plus endpoints');
+const long=Float32Array.from({length:24000},(_,i)=>Math.sin(i*.21)*.01);long[115]=.9;long[223]=-.8;
+const perfCanvas=new El();const perfContext=perfCanvas.getContext();
+drawVanillaScope(perfContext,long,0,long.length,1);const vanillaPoints=perfContext.points.length;
+check(vanillaPoints<=642&&perfContext.points.some(p=>Math.abs(p[1]-(75-.9*73))<.001)&&perfContext.points.some(p=>Math.abs(p[1]-(75+.8*73))<.001),'vanilla 500 ms trace preserves both single-sample peaks with bounded path size');
+const nativeLibrary=comparison.libraries[0];const originalBuffer=nativeLibrary.timeDomain;nativeLibrary.timeDomain=long;nativeLibrary.drawWindow(perfContext,0,0,320,150,0,long.length,1);
+check(perfContext.points.length===vanillaPoints&&perfContext.points.some(p=>Math.abs(p[1]-(75-.9*73))<.001),'library dense path shares peak-preserving renderer without skipping spikes');nativeLibrary.timeDomain=originalBuffer;
+check(perfContext.points.every((p,i,arr)=>i===0||p[0]>=arr[i-1][0]),'dense peak vertices retain time ordering');
+drawVanillaScope(perfContext,Float32Array.from([.1,-.2,.3]),0,3,1);
+check(perfContext.points.length===3&&perfContext.points.at(-1)[0]===319,'short windows retain all samples');
+console.log('500 ms / 48 kHz / 320 px: per-channel path vertices v2 24000 → '+vanillaPoints+', v3 12000 → '+vanillaPoints);
+const t=createTopology(3,3),order=matrixSourceOrder(t);
+check(order.length===t.sources.length&&new Set(order).size===order.length&&order.map(i=>t.sources[i].id).slice(9).join(',')==='lfo1:triangle,lfo1:square,lfo2:triangle,lfo2:square,lfo3:triangle,lfo3:square','LFO rows interleaved by instrument without changing pin indices');
+check(t.sources[9].id==='lfo1:triangle'&&t.sources[12].id==='lfo1:square'&&t.allowed(12,3),'stable LFO wire IDs and sync eligibility preserved');
 const left=Float32Array.from([-1,-1,1,1,1,-1,-1,1,1,1,1,1]);
 const right=Float32Array.from([-1,-1,-1,1,1,1,-1,-1,1,1,1,1]);
 check(scopeWindow(left,1000,3).from===7&&scopeWindow(right,1000,3).from===8,'independent rising channel triggers');
@@ -116,6 +130,8 @@ freeze.emit('click');
 for(const a of originals)a.getFloatTimeDomainData=b=>b.fill(.4);
 freeze.emit('click');frame(560);
 check(comparison.heldWindows.every((w,i)=>w===previous[i]&&w.triggered)&&comparison.status.textContent.includes('L held')&&comparison.edgeSelect.value==='rising','original scope retains individually locked traces through freeze and a missing edge');
+for(let i=1;i<=65;i++)frame(560+i*48);
+check(comparison.drawFps===21&&comparison.status.textContent.includes('draw fps'),'scope reports measured render cadence');
 comparison.setGraph(null,null);
 check(source.connections.size===1&&raf.size===0,'audio stop releases all scope resources');
 const repeat=new El();renderRepeatButton(repeat,true);
@@ -128,6 +144,7 @@ check(followScrollTarget(200,1000,400,140)===340,'Follow centers an interior row
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 check((html.match(/class="popup-panel /g)||[]).length===10&&!html.includes('class="popup-grip"'),'all ten popups use shared generated chrome');
 check(html.indexOf('id="matrix-tuners"')<html.indexOf('id="matrix-envelope-drawer"')&&html.indexOf('id="pin-pan-control"')<html.indexOf('id="pin-editor"')&&html.indexOf('id="pin-editor"')<html.indexOf('id="frequency-editor"'),'shared matrix tuner section above envelopes in pan/amplitude/frequency order');
-check((html.match(/src="v127\/logo.svg"/g)||[]).length===3&&html.indexOf('id="output-stop-audio"')>html.indexOf('id="output-screen-header"'),'shared logo on all three screens and stop-audio in Output');
+check((html.match(/src="v128\/logo.svg"/g)||[]).length===3&&html.indexOf('id="output-stop-audio"')>html.indexOf('id="output-screen-header"'),'shared logo on all three screens and stop-audio in Output');
+check(html.includes('class="scope-trigger-controls"><label>Trigger')&&html.includes('checked> Independent</label></div><label>Window'),'trigger and Independent checkbox share layout group');
 check(html.includes('id="scope-independent"')&&html.includes('<h2>Frequency Offset</h2>'),'independent trigger control and new frequency heading');
 console.log(checks+' component checks passed');

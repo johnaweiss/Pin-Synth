@@ -430,7 +430,8 @@ synth-envelope[data-bypassed] .env-line{stroke:var(--muted);stroke-dasharray:4 4
 .scope-heading,.scope-controls,.scope-caption{display:flex;justify-content:space-between;align-items:center;gap:5px;flex-wrap:wrap}
 .scope-heading h3{font-size:.85rem;margin:0;color:var(--accent)}
 .scope-heading label,.scope-controls label,.scope-caption{font-size:.72rem}
-.scope-heading label{display:flex;align-items:center;gap:5px}
+.scope-heading label,.scope-trigger-controls{display:flex;align-items:center;gap:5px}
+.scope-trigger-controls{gap:8px}
 .scope-heading input{accent-color:var(--accent)}
 .scope-controls select{font:inherit;color:var(--text);background:var(--well);border:1px solid var(--line);border-radius:4px;padding:4px}
 .output-scope canvas{display:block;width:100%;height:clamp(116px,20dvh,190px);background:var(--well);border:1px solid var(--line);border-radius:4px}
@@ -472,9 +473,17 @@ synth-envelope[data-no-vertical-drag] .env-drag-line,synth-envelope[data-disable
 .matrix-toolbar .saved-patch-anchor>button{max-width:170px;min-width:94px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .matrix-palette #matrix-screen-header .saved-patch-pane{position:absolute;top:calc(100% + 6px);left:0;right:auto;width:min(340px,90vw);max-height:70dvh;height:auto}
 #sequence-more-toggle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#pin-volume.mixed-values{accent-color:var(--muted)}
-#pin-volume.mixed-values::-webkit-slider-thumb{background:var(--muted)}
-#pin-volume.mixed-values::-moz-range-thumb{background:var(--muted)}
+/* Mixed values are still editable. Use a neutral, hatched track and a
+ * neutral thumb, so a displayed representative value isn't mistaken for unanimity. */
+.panel input[type=range].mixed-values{accent-color:var(--muted);appearance:none;-webkit-appearance:none;background:transparent}
+.panel input[type=range].mixed-values::-webkit-slider-runnable-track{height:6px;border-radius:4px;background:repeating-linear-gradient(135deg,var(--muted) 0 2px,var(--well) 2px 5px)}
+.panel input[type=range].mixed-values::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;border:1px solid var(--line);border-radius:50%;width:16px;height:16px;background:var(--muted);margin-top:-5px}
+.panel input[type=range].mixed-values::-moz-range-track{height:6px;border-radius:4px;background:repeating-linear-gradient(135deg,var(--muted) 0 2px,var(--well) 2px 5px)}
+.panel input[type=range].mixed-values::-moz-range-progress{background:transparent}
+.panel input[type=range].mixed-values::-moz-range-thumb{border:1px solid var(--line);border-radius:50%;width:16px;height:16px;background:var(--muted)}
+.editor:has(input.mixed-values) .readout output{color:var(--muted)}
+.env-value output.mixed-values{color:var(--muted);border-color:var(--muted);background:repeating-linear-gradient(135deg,var(--well) 0 5px,var(--line) 5px 8px)}
+
 
 .matrix-control-content .matrix-tuner-section{display:flex;flex-direction:column;gap:8px;padding:6px}
 .matrix-control-content .matrix-tuner-section .editor{margin:0;padding:4px 2px}
