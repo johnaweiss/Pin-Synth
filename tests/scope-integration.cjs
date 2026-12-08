@@ -81,6 +81,21 @@ const server=createServer(async(req,res)=>{
    await page.locator('#scope-independent').check();
    await page.locator('#scope-range').selectOption('auto');
   }
+  // New controls are checked against the real UI, graph, and Canvas.
+  await page.locator('#scope-window').selectOption('auto');
+  assert.equal(await page.locator('#scope-cycles').isEnabled(),true);
+  await page.locator('#scope-cycles').selectOption('3');
+  await page.locator('#scope-window').selectOption('5');
+  assert.equal(await page.locator('#scope-cycles').isDisabled(),true);
+  await page.locator('#scope-window').selectOption('auto');
+  assert.equal(await page.locator('#scope-cycles').inputValue(),'3');
+  await page.locator('#scope-presentation').selectOption('black');
+  assert.equal(await page.locator('#scope-black-duration').isEnabled(),true);
+  await page.locator('#scope-black-duration').evaluate(e=>{e.value='100';e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'));});
+  await page.waitForFunction(()=>document.querySelector('#scope-diag-timing').textContent.includes('black continuous'));
+  assert.ok(await page.locator('#scope-canvas').evaluate(c=>{const p=c.getContext('2d').getImageData(0,0,c.width,c.height).data;return p.every((v,i)=>v===(i%4===3?255:0));}));
+  await page.locator('#scope-presentation').selectOption('direct');
+  assert.equal(await page.locator('#scope-black-duration').isDisabled(),true);
   assert.deepEqual(await dims(),native);
   const graph=await page.evaluate(()=>({connections:scopeTestGraph,outputs:scopeTestNode.numberOfOutputs}));
   assert.equal(graph.outputs,2);assert.ok(graph.connections.some(r=>r[0]==='connect'&&r[2]==='GainNode'&&r[3]===0));assert.ok(graph.connections.some(r=>r[0]==='connect'&&r[2]==='ChannelSplitterNode'&&r[3]===1));
