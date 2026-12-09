@@ -21,12 +21,12 @@ const server=createServer(async(req,res)=>{
   const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
   await page.addInitScript(()=>{
    window.scopeTestGraph=[];
-   window.scopeTraceVertices=[];
+   window.scopeTraceVertices=[];window.scopeOverlayAtDraw=[];
    const proto=CanvasRenderingContext2D.prototype,begin=proto.beginPath,move=proto.moveTo,line=proto.lineTo,stroke=proto.stroke;
    proto.beginPath=function(...args){if(this.canvas.id==='scope-canvas')this._scopeVertices=0;return begin.apply(this,args);};
    proto.moveTo=function(...args){if(this.canvas.id==='scope-canvas')this._scopeVertices++;return move.apply(this,args);};
    proto.lineTo=function(...args){if(this.canvas.id==='scope-canvas')this._scopeVertices++;return line.apply(this,args);};
-   proto.stroke=function(...args){if(this.canvas.id==='scope-canvas'&&['#36e88b','#76a8ff'].includes(this.strokeStyle)){window.scopeTraceVertices.push(this._scopeVertices);if(window.scopeTraceVertices.length>12)window.scopeTraceVertices.shift();}return stroke.apply(this,args);};
+   proto.stroke=function(...args){if(this.canvas.id==='scope-canvas'&&['#36e88b','#76a8ff'].includes(this.strokeStyle)){window.scopeTraceVertices.push(this._scopeVertices);const overlay=document.querySelector('#scope-black-overlay'),select=document.querySelector('#scope-presentation'),duration=document.querySelector('#scope-black-duration');if(select?.value==='overlay'&&Number(duration?.value)<100){window.scopeOverlayAtDraw.push(overlay.hidden);if(window.scopeOverlayAtDraw.length>100)window.scopeOverlayAtDraw.shift();}if(window.scopeTraceVertices.length>12)window.scopeTraceVertices.shift();}return stroke.apply(this,args);};
 
    const Native=AudioWorkletNode;
    window.AudioWorkletNode=class extends Native{
@@ -51,34 +51,50 @@ const server=createServer(async(req,res)=>{
   const dims=()=>page.locator('#scope-canvas').evaluate(c=>({w:c.width,h:c.height,cw:c.clientWidth,ch:c.clientHeight,dpr:devicePixelRatio}));
   const native=await dims(),rate=await page.evaluate(()=>scopeTestNode.context.sampleRate);
   const denseSamples=Math.min(Math.round(rate*.5),32768-Math.min(8192,Math.max(1,Math.round(rate*.03)))),shortMs=Number((Math.round(rate*.005)*1000/rate).toPrecision(3));
-  // Real browser must present the separate overlay without altering the canvas or page position.
-  await page.locator('#scope-refresh-rate').selectOption('12');
-  await page.locator('#scope-presentation').selectOption('overlay');
-  await page.locator('#scope-black-duration').evaluate(el=>{el.value='50';el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));});
-  await page.waitForFunction(()=>document.querySelector('#scope-black-overlay').getAnimations().length===1);
-  const overlay=page.locator('#scope-black-overlay');
-  const overlayTest=await overlay.evaluate(async el=>{
-   const a=el.getAnimations()[0],period=a.effect.getTiming().duration;
-   const rect=el.getBoundingClientRect(),canvas=document.querySelector('#scope-canvas').getBoundingClientRect();
-   const phases=[];const start=performance.now();
-   while(performance.now()-start<750){await new Promise(requestAnimationFrame);phases.push(Number(getComputedStyle(el).opacity));}
-   return {period,phases,same:el.getAnimations()[0]===a,rect:[rect.x,rect.y,rect.width,rect.height],canvas:[canvas.x,canvas.y,canvas.width,canvas.height]};
-  });
-  assert.ok(Math.abs(overlayTest.period-1000/12)<1e-6);assert.ok(overlayTest.same);assert.deepEqual(overlayTest.rect,overlayTest.canvas);
-  assert.ok(overlayTest.phases.every(x=>x===0||x===1));assert.ok(overlayTest.phases.includes(0)&&overlayTest.phases.includes(1));
-  await page.locator('#scope-black-duration').evaluate(el=>{el.value='100';el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));});
-  await page.waitForFunction(()=>{const el=document.querySelector('#scope-black-overlay');return getComputedStyle(el).opacity==='1'&&el.getAnimations().length===0;});
-  await page.locator('#scope-presentation').selectOption('direct');
-  await page.waitForFunction(()=>document.querySelector('#scope-black-overlay').hidden);
-  await page.locator('#scope-refresh-rate').selectOption('240');
-  await page.waitForFunction(()=>document.querySelector('#scope-status').textContent.includes('/ 240 target'));
-  await page.locator('#scope-presentation').selectOption('overlay');
-  await page.locator('#scope-black-duration').evaluate(e=>{e.value='1';e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'));});
-  await page.waitForFunction(()=>document.querySelector('#scope-black-duration-value').textContent==='0.042 ms'&&document.querySelector('#scope-black-overlay').getAnimations().length===1);
-  await page.locator('#scope-black-duration').evaluate(e=>{e.value='0';e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'));});
-  await page.waitForFunction(()=>document.querySelector('#scope-black-duration-value').textContent==='0.000 ms'&&document.querySelector('#scope-black-overlay').hidden);
-  await page.locator('#scope-presentation').selectOption('direct');
-  await page.locator('#scope-refresh-rate').selectOption('3');
+  const setBlack=async value=>page.locator('#scope-black-duration').evaluate((el,v)=>{el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));},String(value));
+  const exerciseOverlay=async()=>{
+   // Low target with spare callbacks: finite, actual browser animations and
+   // binary opacity, identical canvas geometry, reveal on every waveform.
+   await page.locator('#scope-refresh-rate').selectOption('3');
+   await page.locator('#scope-presentation').selectOption('overlay');
+   await setBlack(50);
+   await page.evaluate(()=>scopeOverlayAtDraw.length=0);
+   const checkPulse=await page.evaluate(async()=>{
+    const el=document.querySelector('#scope-black-overlay'),c=document.querySelector('#scope-canvas'),phases=[],pulses=new Set();
+    const rect=e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height];};
+    const start=performance.now();
+    while(performance.now()-start<1600){
+     await new Promise(requestAnimationFrame);
+     const opacity=Number(getComputedStyle(el).opacity);phases.push(el.hidden?0:opacity);
+     for(const a of el.getAnimations())if(!pulses.has(a)){
+      const timing=a.effect.getTiming();
+      if(timing.iterations!==1||timing.duration<=0||timing.duration>1000/3*.5+.25||timing.fill!=='forwards')throw Error('unexpected repeated or overlong overlay animation');
+      if(JSON.stringify(rect(el))!==JSON.stringify(rect(c)))throw Error('overlay bounds differ from the scope');
+      pulses.add(a);
+     }
+    }
+    return {phases,pulses:pulses.size,draws:scopeOverlayAtDraw.slice()};
+   });
+   assert.ok(checkPulse.pulses>0);assert.ok(checkPulse.phases.every(x=>x===0||x===1));
+   assert.ok(checkPulse.phases.includes(0)&&checkPulse.phases.includes(1));
+   assert.ok(checkPulse.draws.length>0&&checkPulse.draws.every(Boolean));
+   // User's 240-FPS permanent-black bug: full-black may hold only at 100%;
+   // lowering it must reveal instantly, and all subsequent draws stay visible.
+   await page.locator('#scope-refresh-rate').selectOption('240');
+   await setBlack(100);
+   await page.waitForFunction(()=>{const el=document.querySelector('#scope-black-overlay');return !el.hidden&&getComputedStyle(el).opacity==='1'&&el.getAnimations().length===0;});
+   const revealed=await page.locator('#scope-black-duration').evaluate(el=>{el.value='50';el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));window.scopeOverlayAtDraw.length=0;return document.querySelector('#scope-black-overlay').hidden;});
+   assert.ok(revealed);
+   await page.waitForFunction(()=>scopeOverlayAtDraw.length>=6);
+   assert.ok(await page.evaluate(()=>scopeOverlayAtDraw.every(Boolean)));
+   await setBlack(1);
+   assert.equal(await page.locator('#scope-black-duration-value').textContent(),'0.042 ms');
+   await setBlack(0);
+   await page.waitForFunction(()=>document.querySelector('#scope-black-duration-value').textContent==='0.000 ms'&&document.querySelector('#scope-black-overlay').hidden);
+   await page.locator('#scope-presentation').selectOption('direct');
+   await page.locator('#scope-refresh-rate').selectOption('3');
+  };
+  await exerciseOverlay();
   await page.locator('#scope-window').selectOption('500');
   await page.locator('#scope-edge').selectOption('rising');
   for(const mode of ['original','vanilla','library']){
@@ -129,34 +145,7 @@ const server=createServer(async(req,res)=>{
    await page.locator('#scope-freeze').click();
    await page.waitForFunction(()=>document.querySelector('#scope-status').textContent==='Frozen');
    await page.locator('#scope-freeze').click();
-   // Real browser must present the separate overlay without altering the canvas or page position.
-  await page.locator('#scope-refresh-rate').selectOption('12');
-  await page.locator('#scope-presentation').selectOption('overlay');
-  await page.locator('#scope-black-duration').evaluate(el=>{el.value='50';el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));});
-  await page.waitForFunction(()=>document.querySelector('#scope-black-overlay').getAnimations().length===1);
-  const overlay=page.locator('#scope-black-overlay');
-  const overlayTest=await overlay.evaluate(async el=>{
-   const a=el.getAnimations()[0],period=a.effect.getTiming().duration;
-   const rect=el.getBoundingClientRect(),canvas=document.querySelector('#scope-canvas').getBoundingClientRect();
-   const phases=[];const start=performance.now();
-   while(performance.now()-start<750){await new Promise(requestAnimationFrame);phases.push(Number(getComputedStyle(el).opacity));}
-   return {period,phases,same:el.getAnimations()[0]===a,rect:[rect.x,rect.y,rect.width,rect.height],canvas:[canvas.x,canvas.y,canvas.width,canvas.height]};
-  });
-  assert.ok(Math.abs(overlayTest.period-1000/12)<1e-6);assert.ok(overlayTest.same);assert.deepEqual(overlayTest.rect,overlayTest.canvas);
-  assert.ok(overlayTest.phases.every(x=>x===0||x===1));assert.ok(overlayTest.phases.includes(0)&&overlayTest.phases.includes(1));
-  await page.locator('#scope-black-duration').evaluate(el=>{el.value='100';el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));});
-  await page.waitForFunction(()=>{const el=document.querySelector('#scope-black-overlay');return getComputedStyle(el).opacity==='1'&&el.getAnimations().length===0;});
-  await page.locator('#scope-presentation').selectOption('direct');
-  await page.waitForFunction(()=>document.querySelector('#scope-black-overlay').hidden);
-  await page.locator('#scope-refresh-rate').selectOption('240');
-  await page.waitForFunction(()=>document.querySelector('#scope-status').textContent.includes('/ 240 target'));
-  await page.locator('#scope-presentation').selectOption('overlay');
-  await page.locator('#scope-black-duration').evaluate(e=>{e.value='1';e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'));});
-  await page.waitForFunction(()=>document.querySelector('#scope-black-duration-value').textContent==='0.042 ms'&&document.querySelector('#scope-black-overlay').getAnimations().length===1);
-  await page.locator('#scope-black-duration').evaluate(e=>{e.value='0';e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'));});
-  await page.waitForFunction(()=>document.querySelector('#scope-black-duration-value').textContent==='0.000 ms'&&document.querySelector('#scope-black-overlay').hidden);
-  await page.locator('#scope-presentation').selectOption('direct');
-  await page.locator('#scope-refresh-rate').selectOption('3');
+   await exerciseOverlay();
    await page.locator('#scope-window').selectOption('500');
    await page.locator('#scope-edge').selectOption('rising');
    await page.locator('#scope-independent').check();
@@ -184,6 +173,6 @@ const server=createServer(async(req,res)=>{
   await page.waitForFunction(()=>document.querySelector('#scope-canvas').width===1&&document.querySelector('#scope-canvas').height===1);
   assert.ok(await page.evaluate(()=>scopeTestGraph.some(r=>r[0]==='disconnect'&&r[2]==='ChannelSplitterNode'&&r[3]===1)));
   assert.deepEqual(errors,[]);
-  console.log('PASS actual app: distinct waveform paths and all options in every mode, isolated pre-effects branch, fixed and native backing resolution, zero and sub-millisecond black duration, hidden release');
+  console.log('PASS actual app: distinct waveform paths and all options in every mode, isolated pre-effects branch, fixed and native backing resolution, finite overlay pulses with waveform priority, full-black recovery, zero and sub-millisecond black duration, hidden release');
  }finally{await browser?.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

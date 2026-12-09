@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash,webcrypto} from 'node:crypto';
-import {createNameAllocator,mergeNameMetadata,validateNameMetadata} from '../v154/name-allocator.mjs';
+import {createNameAllocator,mergeNameMetadata,validateNameMetadata} from '../v155/name-allocator.mjs';
 
 let checks=0;
 function check(value,label){assert.ok(value,label);console.log('PASS '+label);checks++;}

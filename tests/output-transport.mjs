@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-const url=new URL('../v154/app.mjs',import.meta.url);
+const url=new URL('../v155/app.mjs',import.meta.url);
 const source=readFileSync(url,'utf8');
 const app=source.replace('const nameAllocator=createNameAllocator();','const nameAllocator={};').replace(/from\s+(['"])(\.\/[^'"]+)\1/g,(_m,q,p)=>'from '+q+new URL(p,url).href+q).replace(/\bboot\(\);\s*$/, `
 export function exercise(){
@@ -40,7 +40,7 @@ assert.equal(r.stale.text,'Step 2 · Before edit');
 assert.equal(r.sequencePlay,'pause');assert.deepEqual(r.returned,r.stale);
 assert.equal(r.standalone.text,'Standalone');assert.equal(r.tail.text,'');assert.ok(r.empty.playDisabled&&r.empty.stopDisabled);
 assert.ok(r.deleteHidden&&r.deleteVisible&&r.deleteDisabled);
-const html=readFileSync(new URL('../index.html',import.meta.url),'utf8'),css=readFileSync(new URL('../v154/components.css',import.meta.url),'utf8');
+const html=readFileSync(new URL('../index.html',import.meta.url),'utf8'),css=readFileSync(new URL('../v155/components.css',import.meta.url),'utf8');
 for(const id of ['output-sequence-play','output-sequence-stop','output-playback','sequence-delete-steps'])assert.equal(html.match(new RegExp('id="'+id+'"','g')).length,1);
 assert.ok(html.includes('<label for="sequence-mode">Order</label>')&&!html.includes('Actual left/right signal after master'));
 assert.ok(css.includes('[role="spinbutton"]:not(circle):focus'));

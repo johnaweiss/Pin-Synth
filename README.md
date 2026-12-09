@@ -36,7 +36,7 @@ Reproduce the triggered-mode benchmark using the same 48 kHz stereo signal,
 500 ms auto-range window, canvas backing resolution and cadence for all modes:
 
 ```sh
-MATRIX=1 EQUAL_FPS=1 WORKLOADS=dense-auto RATES=3,12,24 TRIALS=1 MS=2200 node tests/scope-benchmark.cjs v154
+MATRIX=1 EQUAL_FPS=1 WORKLOADS=dense-auto RATES=3,12,24 TRIALS=1 MS=2200 node tests/scope-benchmark.cjs v155
 ```
 
 The matrix mode measures all three renderers at 320×150, 960×300, and
@@ -51,7 +51,7 @@ assumed from the requested cap. Physical audio-device underruns are not measured
 Current waveform-coordinate regression against the previous version, and retained-sample fidelity tests for all three independent modes:
 
 ```sh
-node tests/scope-fidelity.mjs v153 v154
+node tests/scope-fidelity.mjs v154 v155
 node tests/scope-black.mjs
 ```
 
