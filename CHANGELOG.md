@@ -20,9 +20,7 @@
 | Save modified project | 616 | 262 | 1307 | 598 |
 | Switch to Demo | 571 | 40 | 1177 | 61 |
 | Switch back | 750 | 490 | 1508 | 894 |
-
 - Dense 10+10 longest main-thread task (median per operation, ms): load 1300 → 166; unchanged save 1161 → 122; export 1026 → no long task >=50 ms; modified patch save 2825 → 126; changed project save 1214 → 173. Modified patch UI ready at 2859 → 142 ms; complete write 2868 → 494 ms. Actual exports 5+5: 33,035,193 → 5,532,655 bytes; 10+10: 64,483,913 → 10,777,374 bytes, including workspace on v142 side. Size and responsiveness gains reflect both codec and storage/render changes; not an isolated codec comparison. First opening some consoles remains slower due to deferred rendering. No real speaker playback or device-underrun claim from headless tests.
-
 - Separate exploratory playback (one trial/version, same 10+10 patch library at 120 BPM): each sequencer reached step index 29 after 15 seconds at reported 44.1 kHz. Longest UI task was 158 → 150 ms, 15 tasks ≥50 ms in each. Audio render-gap/device diagnostics were unavailable (v140 measuring; v142 empty). No demonstrated playback speed or audio-quality gain from the new storage format; headless execution cannot validate physical speaker output.
 
 ## Batch 2 — scopes
@@ -45,7 +43,6 @@
 - v134 completed: right-click connected pin menu with Solo, Delete, and amplitude/source-frequency envelope-only Copy/Paste. Preserve multiselection and confirmation before paste; do not change gain, pan or center frequency.
 - v135 completed: Redo beside Undo on Matrix and Sequencer plus main-menu and keyboard shortcuts. Capture inverse state at Undo, preserving exact random results without regenerating them; a new edit clears Redo. Redo stacks are session-only; existing Undo persistence is unchanged.
 - v135 completed: integer-only BPM (including rounded legacy values on recall), secondary octave/semitone decomposition by all semitone controls.
-- v134 completed: OUT pins glow at 10 Hz according to measured route peaks, only while Matrix plays and without extra per-sample allocations. Modulation pin glows deferred until the cost is measured.
 - v126 completed: compact random-patch audio oscillators at top, verify OUT only from modulated oscillators, and independently draw stereo pan rather than recall existing/global pan. Explicit New Random distribution templates remain in effect. Grouped pan, amplitude and frequency above envelopes; moved post-reverb stop to Output; shared supplied logo; ten-octave frequency-envelope data and viewport limit.
 
 ## Projects / Power List batch
