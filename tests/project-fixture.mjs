@@ -1,4 +1,4 @@
-import {factoryDemoProject} from '../v153/projects.mjs';
+import {factoryDemoProject} from '../v154/projects.mjs';
 const demo=factoryDemoProject(), base=demo.sequences[0].sequence;
 const deep=structuredClone;
 export function fixture(name, patchCount, sequenceCount, stepsPerSequence, undoCount) {

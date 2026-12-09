@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {CurrentScope,scopeWindow,scopeAmplitudeRange} from '../v153/output-scope.mjs';
-import {VanillaScope,vanillaWindow,vanillaRange} from '../v153/vanilla-scope.mjs';
-import {MathiasScope,mathiasWindow,mathiasRange} from '../v153/vendor/oscilloscope.mjs';
-import {ScopeComparison,scopeTraceColors} from '../v153/scope-comparison.mjs';
+import {CurrentScope,scopeWindow,scopeAmplitudeRange} from '../v154/output-scope.mjs';
+import {VanillaScope,vanillaWindow,vanillaRange} from '../v154/vanilla-scope.mjs';
+import {MathiasScope,mathiasWindow,mathiasRange} from '../v154/vendor/oscilloscope.mjs';
+import {ScopeComparison,scopeTraceColors} from '../v154/scope-comparison.mjs';
+import {resizeScopeCanvas,scopePixelRatio} from '../v154/scope-canvas.mjs';
 const {createCanvas}=createRequire(import.meta.url)('@napi-rs/canvas');
 class Node{connect(){}disconnect(){}}
 let signals=[],channel=0;
@@ -99,6 +100,22 @@ for(const [C,find,range] of [[CurrentScope,scopeWindow,scopeAmplitudeRange],[Van
   for(const method of ['buffer','clear','opaque','overlay']){
    assert.deepEqual(render(method,options),colorBaseline);
    assert.deepEqual(pixels(g),reference);checks++;
+  }
+ }
+ // Native backing size follows a device-pixel ratio, but all presentation
+ // methods must use identical scale and PCM-derived geometry at that size.
+ canvas.clientWidth=600;canvas.clientHeight=200;
+ for(const dpr of [1,1.5,2]){
+  resizeScopeCanvas(canvas,dpr);
+  assert.equal(canvas.width,600*dpr);assert.equal(canvas.height,200*dpr);
+  assert.equal(scopePixelRatio(g),dpr);
+  assert.deepEqual(render('direct'),colorBaseline);
+  const capture=()=>Buffer.from(g.getImageData(0,0,canvas.width,canvas.height).data);
+  const reference=capture();assert.equal(g.lineWidth,1.5*dpr);
+  for(const method of ['buffer','clear','opaque','overlay']){
+   assert.deepEqual(render(method),colorBaseline);
+   assert.deepEqual(capture(),reference, C.name+' '+method+' native scale '+dpr);
+   checks++;
   }
  }
  present.releaseBackBuffer();scope.dispose();assert.equal(scope.buffers.length,0);

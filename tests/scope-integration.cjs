@@ -72,6 +72,12 @@ const server=createServer(async(req,res)=>{
   await page.waitForFunction(()=>document.querySelector('#scope-black-overlay').hidden);
   await page.locator('#scope-refresh-rate').selectOption('240');
   await page.waitForFunction(()=>document.querySelector('#scope-status').textContent.includes('/ 240 target'));
+  await page.locator('#scope-presentation').selectOption('overlay');
+  await page.locator('#scope-black-duration').evaluate(e=>{e.value='1';e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'));});
+  await page.waitForFunction(()=>document.querySelector('#scope-black-duration-value').textContent==='0.042 ms'&&document.querySelector('#scope-black-overlay').getAnimations().length===1);
+  await page.locator('#scope-black-duration').evaluate(e=>{e.value='0';e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'));});
+  await page.waitForFunction(()=>document.querySelector('#scope-black-duration-value').textContent==='0.000 ms'&&document.querySelector('#scope-black-overlay').hidden);
+  await page.locator('#scope-presentation').selectOption('direct');
   await page.locator('#scope-refresh-rate').selectOption('3');
   await page.locator('#scope-window').selectOption('500');
   await page.locator('#scope-edge').selectOption('rising');
@@ -90,7 +96,13 @@ const server=createServer(async(req,res)=>{
    },mode);
    for(const entry of positions.samples)assert.deepEqual(entry,positions.before,mode+' switching must not shift canvas or diagnostic footer');
    await page.waitForFunction(()=>{const c=document.querySelector('#scope-canvas');return c.width===960&&c.height===300&&document.querySelector('#scope-status').textContent.includes('960×300 px')});
-   assert.equal(await page.locator('#scope-resolution').count(),0);
+   assert.deepEqual(await page.locator('#scope-resolution option').evaluateAll(options=>options.map(o=>o.value)),['960x300','native']);
+   await page.locator('#scope-resolution').selectOption('native');
+   await page.waitForFunction(()=>{const c=document.querySelector('#scope-canvas');return c.width===Math.round(c.clientWidth*devicePixelRatio)&&c.height===Math.round(c.clientHeight*devicePixelRatio);});
+   const nativeBacking=await dims();assert.equal(nativeBacking.cw,native.cw);assert.equal(nativeBacking.ch,native.ch);
+   await page.locator('#scope-resolution').selectOption('960x300');
+   await page.waitForFunction(()=>{const c=document.querySelector('#scope-canvas');return c.width===960&&c.height===300;});
+   assert.deepEqual(await dims(),native);
    for(const width of ['0.5','1','2.5','5']){
     await page.locator('#scope-line-width').selectOption(width);
     await page.waitForFunction(width=>document.querySelector('#scope-canvas').getContext('2d').lineWidth===1.5*Number(width),width);
@@ -138,6 +150,12 @@ const server=createServer(async(req,res)=>{
   await page.waitForFunction(()=>document.querySelector('#scope-black-overlay').hidden);
   await page.locator('#scope-refresh-rate').selectOption('240');
   await page.waitForFunction(()=>document.querySelector('#scope-status').textContent.includes('/ 240 target'));
+  await page.locator('#scope-presentation').selectOption('overlay');
+  await page.locator('#scope-black-duration').evaluate(e=>{e.value='1';e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'));});
+  await page.waitForFunction(()=>document.querySelector('#scope-black-duration-value').textContent==='0.042 ms'&&document.querySelector('#scope-black-overlay').getAnimations().length===1);
+  await page.locator('#scope-black-duration').evaluate(e=>{e.value='0';e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'));});
+  await page.waitForFunction(()=>document.querySelector('#scope-black-duration-value').textContent==='0.000 ms'&&document.querySelector('#scope-black-overlay').hidden);
+  await page.locator('#scope-presentation').selectOption('direct');
   await page.locator('#scope-refresh-rate').selectOption('3');
    await page.locator('#scope-window').selectOption('500');
    await page.locator('#scope-edge').selectOption('rising');
@@ -166,6 +184,6 @@ const server=createServer(async(req,res)=>{
   await page.waitForFunction(()=>document.querySelector('#scope-canvas').width===1&&document.querySelector('#scope-canvas').height===1);
   assert.ok(await page.evaluate(()=>scopeTestGraph.some(r=>r[0]==='disconnect'&&r[2]==='ChannelSplitterNode'&&r[3]===1)));
   assert.deepEqual(errors,[]);
-  console.log('PASS actual app: distinct waveform paths and all options in every mode, isolated pre-effects branch, fixed backing independent of DPR, hidden release');
+  console.log('PASS actual app: distinct waveform paths and all options in every mode, isolated pre-effects branch, fixed and native backing resolution, zero and sub-millisecond black duration, hidden release');
  }finally{await browser?.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
