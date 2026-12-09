@@ -7,6 +7,7 @@
 - 256 component, 183 regression, 35 recall, 21 clipping, 18 naming and 144 scope fidelity checks pass. Center limit tests passed for 1×/2×/4×/8×. No actual browser layout or device test available in this environment. No storage schema changes.
 
 ## v148 — small transport and interface update
+- Output has Sequencer play/pause and stop using the same actions, icon styling and state as the Sequencer console; the existing post-reverb Output stop is separate. Actual audio-aligned step and patch name (including resolved Random voices, Mute, Open and pause/resume) appear above the waveform. Standalone playback shows the patch name. Removed explanatory scope caption. Hidden console rendering remains deferred.
 - Sequencer Playback label renamed Order; shared number spinner uses visible focus on click as well as keyboard focus. Delete steps appears for selected steps and invokes existing undoable transfer-removal path, independently of row deletion.
 
 ## v147 — independent capped scopes, data ownership, source zero-frequency fix

@@ -1,5 +1,8 @@
 # Changelog
 
+## December 8, 2026 — documentation-only pending review
+- Moved the intact v148 Output sequencer transport and playback-status bullet from PENDING.md to proposed-done.md, based on the recorded completion and commit history. Kept mixed, deferred and unverified work pending. No source inspection, app testing, or application changes.
+
 ## v140 JSON vs. v142 MessagePack — completed comparison (December 8, 2026)
 - Actual UI handlers in temporary headless Chromium copies of v140 (`d5c6d71`) and v142 (`d65422e`); three fresh browser trials per version per configuration, alternated version order. Measured action-to-UI-ready and storage flush / download, not just codec microbenchmarks. No production app changes for this test.
 - Original 2 OSC + 1 LFO baseline: 2,000 patches, 60 × 1,000 steps; matched topology because the original mixed-size fixture did not activate in v140. Median durable times in ms (v140 → v142): import 646 → 901; load 767 → 524; save unchanged 437 → 314; export 537 → 18; save modified patch 1,180 → 220. Export file 30.25 → 2.52 MiB.

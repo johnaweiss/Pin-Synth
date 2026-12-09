@@ -3,7 +3,6 @@
 Standing preferences: spell out visible labels unless space prevents it; accumulate small changes into batches; retain new-format saved data through every future update.
 
 ## v148 — small transport and interface update
-- Output has Sequencer play/pause and stop using the same actions, icon styling and state as the Sequencer console; the existing post-reverb Output stop is separate. Actual audio-aligned step and patch name (including resolved Random voices, Mute, Open and pause/resume) appear above the waveform. Standalone playback shows the patch name. Removed explanatory scope caption. Hidden console rendering remains deferred.
 - Component, app regression, patch recall, naming, scope fidelity and new output transport state regressions pass. Physical browser visual test unavailable (Chromium executable missing). No DSP or storage schema changes beyond version metadata; no data purge. Larger drag/drop, frequency offset, scope ghosting and static markup batches remain queued.
 
 ## v147 — independent capped scopes, data ownership, source zero-frequency fix
