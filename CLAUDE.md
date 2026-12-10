@@ -1,1 +1,2 @@
-User does not require older-project compatibility and authorized deleting incompatible data if necessary; no migration or deletion performed.
+- User does not require older-project compatibility and authorized deleting incompatible data if necessary; no migration or deletion performed.
+- Until this repository has its first GitHub Release (any entry in GitHub's Releases section), commit all new development directly to main; do not create branches. After the first Release exists, create a branch before committing.
