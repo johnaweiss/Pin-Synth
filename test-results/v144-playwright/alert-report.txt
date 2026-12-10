@@ -1,0 +1,22 @@
+Answer to: did you send the v144 done-alert to session "Markdown file visibility", and how?
+
+(1) Attempted: yes, once, after pushing branch test-results/v144-playwright-20261210-223526. Not delivered.
+
+(2) Tool: SendMessage (Claude Code cross-session messaging tool).
+    Recipient value passed in "to": bridge:session_0116ZbiSryrJ8XZejtoVj2E9
+    (copied from the "from" attribute of the incoming message).
+    Body: branch name, then each run's command, exit code (all 0) and every PASS line verbatim.
+
+(3) Result, verbatim:
+{"success":false,"message":"Nothing was sent to 'bridge:session_0116ZbiSryrJ8XZejtoVj2E9': the post from this cloud session was refused (HTTP 401). This target may be reachable with mcp__claude-code-remote__send_message, the session service's own tool, if your user has allowed this cloud session to reach that computer; that session's id there is \"session_0116ZbiSryrJ8XZejtoVj2E9\". A tool of that name on any other server is not it."}
+
+Not retried via mcp__claude-code-remote__send_message for v144. During the earlier
+v141 large-project job, that tool (session_id "session_0116ZbiSryrJ8XZejtoVj2E9")
+returned, verbatim (first part of the error):
+"non-retryable (elevated_session_untrusted_device): a message from a cloud session into a session that runs on its owner's own computer is allowed only for a session that may reach its owner's other sessions, and this one may not. Nothing was sent."
+Allowing it needs the owner to approve a trust card in person on a trusted device;
+another session's authorization cannot grant that, so it was not requested.
+
+Reply to this question: sent once with SendMessage, same recipient value
+(bridge:session_0116ZbiSryrJ8XZejtoVj2E9). Failure text, verbatim:
+{"success":false,"message":"Nothing was sent to 'bridge:session_0116ZbiSryrJ8XZejtoVj2E9': the post from this cloud session was refused (HTTP 401). This target may be reachable with mcp__claude-code-remote__send_message, the session service's own tool, if your user has allowed this cloud session to reach that computer; that session's id there is \"session_0116ZbiSryrJ8XZejtoVj2E9\". A tool of that name on any other server is not it."}
