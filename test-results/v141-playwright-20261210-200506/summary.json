@@ -1,0 +1,44 @@
+{
+  "commit": "0d27b1d",
+  "node": "v22.23.5",
+  "playwright": "Version 1.65.2",
+  "browser": "Google Chrome for Testing 158.0.8127.88",
+  "browserPath": "/usr/bin/google-chrome",
+  "tests": [
+    {
+      "file": "tests/list-layout.cjs",
+      "exitCode": 0,
+      "wallSeconds": 2.851,
+      "passLines": [
+        "PASS actual main menu navigation, constrained resize and move-only top grip",
+        "PASS repeated instrument adds, shared close and outside dismissal",
+        "PASS saved-patch-pane 500 saved-patch-list: 202px",
+        "PASS saved-patch-pane 700 saved-patch-list: 402px",
+        "PASS saved-patch-pane 550 saved-patch-list: 252px",
+        "PASS envelope-profile-dialog 500 envelope-profile-list: 252px",
+        "PASS envelope-profile-dialog 700 envelope-profile-list: 452px",
+        "PASS envelope-profile-dialog 550 envelope-profile-list: 302px",
+        "PASS sequence-more 500 saved-sequence-list: 214px",
+        "PASS sequence-more 700 saved-sequence-list: 414px",
+        "PASS sequence-more 550 saved-sequence-list: 264px",
+        "PASS step-pane 500 step-patch-list: 42px, step-random-group: 4px",
+        "PASS step-pane 700 step-patch-list: 242px, step-random-group: 204px",
+        "PASS step-pane 550 step-patch-list: 92px, step-random-group: 54px"
+      ],
+      "failure": null
+    },
+    {
+      "file": "tests/project-storage.cjs",
+      "exitCode": 0,
+      "wallSeconds": 4.503,
+      "passLines": [
+        "PASS fresh binary storage ignores old app data",
+        "PASS shared blank Save As, binary project export with editor state and undo",
+        "PASS unchanged project save retains file, reimport restores workspace and undo, patch/sequence MessagePack exports",
+        "PASS long-press rename, hidden row deferral, switching and reload preserve new-format data and undo"
+      ],
+      "failure": null
+    }
+  ],
+  "environmentNotes": "Preinstalled browser used: CHROMIUM_PATH=/usr/bin/google-chrome (a shell wrapper that execs /opt/pw-browsers/chromium, adding --no-sandbox when run as root, which these runs were). npx playwright install was not run. Playwright installed in /tmp/v141 via npm init -y and PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install playwright. Each test run once from /tmp/v141 (extracted with git archive 0d27b1d), with stdout+stderr captured together; no reruns. project-storage.cjs ran under timeout 1200. Wall time measured with date +%s.%N around each node command. Linux container, kernel 6.18.44."
+}

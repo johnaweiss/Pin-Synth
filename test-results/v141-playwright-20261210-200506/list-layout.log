@@ -1,0 +1,14 @@
+PASS actual main menu navigation, constrained resize and move-only top grip
+PASS repeated instrument adds, shared close and outside dismissal
+PASS saved-patch-pane 500 saved-patch-list: 202px
+PASS saved-patch-pane 700 saved-patch-list: 402px
+PASS saved-patch-pane 550 saved-patch-list: 252px
+PASS envelope-profile-dialog 500 envelope-profile-list: 252px
+PASS envelope-profile-dialog 700 envelope-profile-list: 452px
+PASS envelope-profile-dialog 550 envelope-profile-list: 302px
+PASS sequence-more 500 saved-sequence-list: 214px
+PASS sequence-more 700 saved-sequence-list: 414px
+PASS sequence-more 550 saved-sequence-list: 264px
+PASS step-pane 500 step-patch-list: 42px, step-random-group: 4px
+PASS step-pane 700 step-patch-list: 242px, step-random-group: 204px
+PASS step-pane 550 step-patch-list: 92px, step-random-group: 54px
