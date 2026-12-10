@@ -1,0 +1,56 @@
+PASS fresh binary storage ignores old app data
+Pin Synth project save {operation: save, capture: 34, commit: 40.7, total: 40.8} { operation: 'save', capture: 34, commit: 40.7, total: 40.8 }
+PASS shared blank Save As, binary project export with editor state and undo
+Pin Synth project load {project: Demo, stage: 13.3, captureOutgoing: 13.7, writeOutgoing: 15.6, restore: 18.9} {
+  project: 'Demo',
+  stage: 13.3,
+  captureOutgoing: 13.7,
+  writeOutgoing: 15.6,
+  restore: 18.9,
+  commit: 22.5,
+  total: 22.6
+}
+Pin Synth project load {project: Renamed Project, stage: 15.1, captureOutgoing: 15.3, writeOutgoing: 19.9, restore: 21.1} {
+  project: 'Renamed Project',
+  stage: 15.1,
+  captureOutgoing: 15.3,
+  writeOutgoing: 19.9,
+  restore: 21.1,
+  commit: 23.1,
+  total: 23.1
+}
+Pin Synth project save {operation: save, capture: 9.8, commit: 11.9, total: 12} { operation: 'save', capture: 9.8, commit: 11.9, total: 12 }
+Pin Synth project load {project: Test Project, stage: 14.1, captureOutgoing: 14.3, writeOutgoing: 16.1, restore: 17.1} {
+  project: 'Test Project',
+  stage: 14.1,
+  captureOutgoing: 14.3,
+  writeOutgoing: 16.1,
+  restore: 17.1,
+  commit: 19.6,
+  total: 19.6
+}
+PASS unchanged project save retains file, reimport restores workspace and undo, patch/sequence MessagePack exports
+Large project export bytes: 5067784
+Pin Synth project load {project: Large Project, stage: 578.9, captureOutgoing: 582.2, writeOutgoing: 588.4, restore: 604.6} {
+  project: 'Large Project',
+  stage: 578.9,
+  captureOutgoing: 582.2,
+  writeOutgoing: 588.4,
+  restore: 604.6,
+  commit: 1154.4,
+  total: 1154.5
+}
+Import/activate long tasks: [ 484, 167, 165, 260, 176 ]
+Pin Synth project save {operation: save, capture: 12.4, commit: 600.3, total: 600.3} { operation: 'save', capture: 12.4, commit: 600.3, total: 600.3 }
+Pin Synth project load {project: Demo, stage: 10.4, captureOutgoing: 12.9, writeOutgoing: 17.6, restore: 18.8} {
+  project: 'Demo',
+  stage: 10.4,
+  captureOutgoing: 12.9,
+  writeOutgoing: 17.6,
+  restore: 18.8,
+  commit: 70,
+  total: 70
+}
+Large project long-task durations (ms): [ 169 ]
+PASS large project import, activation, save and switch with 24,000 undo entries
+PASS long-press rename, hidden row deferral, switching and reload preserve new-format data and undo
