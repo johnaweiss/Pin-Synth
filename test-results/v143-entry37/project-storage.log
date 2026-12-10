@@ -1,0 +1,34 @@
+PASS fresh binary storage ignores old app data
+Pin Synth project save {operation: save, capture: 19.2, commit: 23.1, total: 23.1} { operation: 'save', capture: 19.2, commit: 23.1, total: 23.1 }
+PASS real v142 to v143 reload retains project files, catalog and working selection
+PASS shared blank Save As, binary project export with editor state and undo
+Pin Synth project load {project: Demo, stage: 14.5, captureOutgoing: 15, writeOutgoing: 16.5, restore: 18.4} {
+  project: 'Demo',
+  stage: 14.5,
+  captureOutgoing: 15,
+  writeOutgoing: 16.5,
+  restore: 18.4,
+  commit: 21.7,
+  total: 21.8
+}
+Pin Synth project load {project: Renamed Project, stage: 15, captureOutgoing: 15.3, writeOutgoing: 19.8, restore: 21.4} {
+  project: 'Renamed Project',
+  stage: 15,
+  captureOutgoing: 15.3,
+  writeOutgoing: 19.8,
+  restore: 21.4,
+  commit: 24.2,
+  total: 24.2
+}
+Pin Synth project save {operation: save, capture: 9.6, commit: 16.1, total: 16.2} { operation: 'save', capture: 9.6, commit: 16.1, total: 16.2 }
+Pin Synth project load {project: Test Project, stage: 14.7, captureOutgoing: 15, writeOutgoing: 16.3, restore: 17.2} {
+  project: 'Test Project',
+  stage: 14.7,
+  captureOutgoing: 15,
+  writeOutgoing: 16.3,
+  restore: 17.2,
+  commit: 19,
+  total: 19
+}
+PASS unchanged project save retains file, reimport restores workspace and undo, patch/sequence MessagePack exports
+PASS long-press rename, hidden row deferral, switching and reload preserve new-format data and undo

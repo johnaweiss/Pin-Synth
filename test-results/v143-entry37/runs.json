@@ -1,0 +1,67 @@
+{
+  "runs": [
+    {
+      "output": "project-storage.log",
+      "command": "PREVIOUS_APP_ROOT=/tmp/v142 node tests/project-storage.cjs",
+      "exitCode": 0,
+      "startUtc": "2026-12-10T23:00:27.032Z",
+      "endUtc": "2026-12-10T23:00:31.680Z",
+      "node": "v22.23.5",
+      "playwright": "1.65.2",
+      "chromium": "Google Chrome for Testing 158.0.8127.88",
+      "chromiumPath": "/usr/bin/google-chrome (shell wrapper exec-ing /opt/pw-browsers/chromium, adds --no-sandbox when run as root, which these runs were)",
+      "commits": {
+        "current": "fb80deadea14a0d8846faccb387e1478adf5513b9f5702985a933c854718a67f",
+        "currentShort": "fb80dea",
+        "currentVersion": "v143",
+        "previous": "9fb644bc5e857e9cc91dab293833a38745972afd70c30b89bd6309e33bc15a79",
+        "previousShort": "9fb644b",
+        "previousVersion": "v142"
+      }
+    },
+    {
+      "output": "list-layout.log",
+      "command": "node tests/list-layout.cjs",
+      "exitCode": 0,
+      "startUtc": "2026-12-10T23:00:31.683Z",
+      "endUtc": "2026-12-10T23:00:34.683Z",
+      "node": "v22.23.5",
+      "playwright": "1.65.2",
+      "chromium": "Google Chrome for Testing 158.0.8127.88",
+      "chromiumPath": "/usr/bin/google-chrome (shell wrapper exec-ing /opt/pw-browsers/chromium, adds --no-sandbox when run as root, which these runs were)",
+      "commits": {
+        "current": "fb80deadea14a0d8846faccb387e1478adf5513b9f5702985a933c854718a67f",
+        "currentShort": "fb80dea",
+        "currentVersion": "v143",
+        "previous": "9fb644bc5e857e9cc91dab293833a38745972afd70c30b89bd6309e33bc15a79",
+        "previousShort": "9fb644b",
+        "previousVersion": "v142"
+      }
+    },
+    {
+      "output": "scope-benchmark.log",
+      "command": "SCREENSHOT_DIR=/tmp/claude-0/s/695442131613/scratchpad/v143/out/screens WORKLOADS=sine TRIALS=1 DPR=2 EQUAL_FPS=1 node tests/scope-benchmark.cjs /tmp/v143c/v143 v143-sine",
+      "exitCode": 0,
+      "startUtc": "2026-12-10T23:00:34.686Z",
+      "endUtc": "2026-12-10T23:00:44.360Z",
+      "node": "v22.23.5",
+      "playwright": "1.65.2",
+      "chromium": "Google Chrome for Testing 158.0.8127.88",
+      "chromiumPath": "/usr/bin/google-chrome (shell wrapper exec-ing /opt/pw-browsers/chromium, adds --no-sandbox when run as root, which these runs were)",
+      "commits": {
+        "current": "fb80deadea14a0d8846faccb387e1478adf5513b9f5702985a933c854718a67f",
+        "currentShort": "fb80dea",
+        "currentVersion": "v143",
+        "previous": "9fb644bc5e857e9cc91dab293833a38745972afd70c30b89bd6309e33bc15a79",
+        "previousShort": "9fb644b",
+        "previousVersion": "v142"
+      },
+      "screenshots": [
+        "screens/sine-library-1.png",
+        "screens/sine-original-1.png",
+        "screens/sine-vanilla-1.png"
+      ]
+    }
+  ],
+  "notes": "CUR=/tmp/v143c (git archive fb80dea; /tmp/v143 was already in use as the v144 job PREV tree), PREV=/tmp/v142 (git archive fb80dea~1). Each command run once from CUR, sequentially, with CHROMIUM_PATH=/usr/bin/google-chrome and wrapped in timeout 1800; stdout+stderr captured together, unaltered. Playwright installed into CUR via npm init -y and PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install playwright@1.65.2 (same as the v144 run). PNGs copied unmodified from SCREENSHOT_DIR into screens/. Start/end times from date -u immediately around each command."
+}
