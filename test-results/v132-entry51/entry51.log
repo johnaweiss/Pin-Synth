@@ -1,0 +1,136 @@
+{
+ "pageErrors": [],
+ "dialogs": [
+  {
+   "type": "prompt",
+   "message": "Enter a value (1–1000)"
+  },
+  {
+   "type": "prompt",
+   "message": "Enter a value (1–1000)"
+  },
+  {
+   "type": "prompt",
+   "message": "Enter a value (1–1000)"
+  },
+  {
+   "type": "prompt",
+   "message": "Enter a value (1–1000)"
+  },
+  {
+   "type": "prompt",
+   "message": "Enter a value (1–1000)"
+  }
+ ],
+ "layout": {
+  "save": {
+   "x": 650.234375,
+   "y": 14,
+   "w": 54.484375,
+   "h": 40
+  },
+  "toggle": {
+   "x": 704.71875,
+   "y": 14,
+   "w": 26,
+   "h": 40
+  },
+  "sameParent": true
+ },
+ "steps": [
+  {
+   "step": "initial",
+   "active": "",
+   "toggleLabel": "Sequence · Unsaved",
+   "saveTitle": "Save and name this sequence",
+   "saveEnabled": true,
+   "optionsEnabled": true,
+   "undoEnabled": false,
+   "savedOptions": [],
+   "savedListText": "",
+   "tempo": "120"
+  },
+  {
+   "step": "Save (unnamed)",
+   "active": "Flint-9T6YB6EYVVW2X",
+   "toggleLabel": "Flint-9T6YB6EYVVW2X",
+   "saveTitle": "Overwrite Flint-9T6YB6EYVVW2X",
+   "saveEnabled": true,
+   "optionsEnabled": true,
+   "undoEnabled": true,
+   "savedOptions": [],
+   "savedListText": "",
+   "tempo": "120"
+  },
+  {
+   "step": "tempo set to 125",
+   "active": "Flint-9T6YB6EYVVW2X",
+   "toggleLabel": "Flint-9T6YB6EYVVW2X",
+   "saveTitle": "Overwrite Flint-9T6YB6EYVVW2X",
+   "saveEnabled": true,
+   "optionsEnabled": true,
+   "undoEnabled": true,
+   "savedOptions": [],
+   "savedListText": "",
+   "tempo": "120"
+  },
+  {
+   "step": "Save (named, changed)",
+   "active": "Flint-9T6YB6EYVVW2X",
+   "toggleLabel": "Flint-9T6YB6EYVVW2X",
+   "saveTitle": "Overwrite Flint-9T6YB6EYVVW2X",
+   "saveEnabled": true,
+   "optionsEnabled": true,
+   "undoEnabled": true,
+   "savedOptions": [],
+   "savedListText": "",
+   "tempo": "120"
+  },
+  {
+   "step": "dropdown opened",
+   "menuHidden": false,
+   "items": [
+    "Save As"
+   ]
+  },
+  {
+   "step": "Save As",
+   "active": "Mist-VP72E78LHYE7G",
+   "toggleLabel": "Mist-VP72E78LHYE7G",
+   "saveTitle": "Overwrite Mist-VP72E78LHYE7G",
+   "saveEnabled": true,
+   "optionsEnabled": true,
+   "undoEnabled": true,
+   "savedOptions": [],
+   "savedListText": "",
+   "tempo": "120"
+  },
+  {
+   "step": "Undo 1",
+   "active": "Flint-9T6YB6EYVVW2X",
+   "toggleLabel": "Flint-9T6YB6EYVVW2X",
+   "saveTitle": "Overwrite Flint-9T6YB6EYVVW2X",
+   "saveEnabled": true,
+   "optionsEnabled": true,
+   "undoEnabled": true,
+   "savedOptions": [],
+   "savedListText": "",
+   "tempo": "120"
+  },
+  {
+   "step": "Undo 2",
+   "active": "",
+   "toggleLabel": "Sequence · Unsaved",
+   "saveTitle": "Save and name this sequence",
+   "saveEnabled": true,
+   "optionsEnabled": true,
+   "undoEnabled": false,
+   "savedOptions": [],
+   "savedListText": "",
+   "tempo": "120"
+  },
+  {
+   "step": "Undo 3 disabled"
+  }
+ ]
+}
