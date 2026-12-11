@@ -1,0 +1,12 @@
+PASS saved-patch-pane 500 saved-patch-list: 212px
+PASS saved-patch-pane 700 saved-patch-list: 412px
+PASS saved-patch-pane 550 saved-patch-list: 262px
+PASS envelope-profile-dialog 500 envelope-profile-list: 264px
+PASS envelope-profile-dialog 700 envelope-profile-list: 464px
+PASS envelope-profile-dialog 550 envelope-profile-list: 314px
+PASS sequence-more 500 saved-sequence-list: 223px
+PASS sequence-more 700 saved-sequence-list: 423px
+PASS sequence-more 550 saved-sequence-list: 273px
+PASS step-pane 500 step-patch-list: 51px, step-random-group: 13px
+PASS step-pane 700 step-patch-list: 251px, step-random-group: 213px
+PASS step-pane 550 step-patch-list: 101px, step-random-group: 63px

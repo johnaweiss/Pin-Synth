@@ -1,0 +1,43 @@
+{
+  "runs": [
+    {
+      "output": "list-layout.log",
+      "command": "node /tmp/v129/tests/list-layout.cjs > /tmp/claude-0/s/695442131613/scratchpad/v129/out/list-layout.log 2>&1",
+      "cwd": "/tmp/v129",
+      "exitCode": 0,
+      "startUtc": "2026-12-11T07:15:27.935Z",
+      "endUtc": "2026-12-11T07:15:29.814Z",
+      "node": "v22.23.5",
+      "playwright": "1.65.2",
+      "chromium": "Google Chrome for Testing 158.0.8127.88",
+      "chromiumPath": "/usr/bin/google-chrome (shell wrapper exec-ing /opt/pw-browsers/chromium, adds --no-sandbox when run as root, which these runs were)",
+      "commit": "da16942f542759f3ce628c58bfe01f1641428353a7899ad4d0a3875aff6fb661",
+      "commitShort": "da16942",
+      "commitVersion": "v129"
+    },
+    {
+      "output": "entry54.log",
+      "command": "node entry54-v129-list-layout.cjs /tmp/v129 /tmp/claude-0/s/695442131613/scratchpad/v129/out/screens > /tmp/claude-0/s/695442131613/scratchpad/v129/out/entry54.log 2>&1",
+      "cwd": "script scratch directory",
+      "exitCode": 0,
+      "startUtc": "2026-12-11T07:15:29.819Z",
+      "endUtc": "2026-12-11T07:15:33.653Z",
+      "node": "v22.23.5",
+      "playwright": "1.65.2",
+      "chromium": "Google Chrome for Testing 158.0.8127.88",
+      "chromiumPath": "/usr/bin/google-chrome (shell wrapper exec-ing /opt/pw-browsers/chromium, adds --no-sandbox when run as root, which these runs were)",
+      "commit": "da16942f542759f3ce628c58bfe01f1641428353a7899ad4d0a3875aff6fb661",
+      "commitShort": "da16942",
+      "commitVersion": "v129",
+      "script": "entry54-v129-list-layout.cjs",
+      "scriptSha256": "af86b823dcae85255789466bca5ee575281ccebafb68826475f07eeb30a1b5f3",
+      "screenshots": [
+        "screens/envelope-profile-dialog-900.png",
+        "screens/saved-patch-pane-900.png",
+        "screens/sequence-more-900.png",
+        "screens/step-pane-900.png"
+      ]
+    }
+  ],
+  "notes": "CUR=/tmp/v129 (fresh git archive da16942). tests/list-layout.cjs run unmodified (it serves the tree at its own ../ path), with Playwright installed into CUR. entry54 script saved verbatim from the request into a separate scratch directory, with Playwright installed beside it. Both installs: npm init -y and PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install playwright@1.65.2 (same version as the earlier runs). Each command run once, sequentially (list-layout first), with CHROMIUM_PATH=/usr/bin/google-chrome and wrapped in timeout 1800; stdout+stderr captured together, unaltered. Headless run in a Linux container (no display); PNGs copied unmodified. Start/end times from date -u immediately around each command."
+}
