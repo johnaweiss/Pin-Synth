@@ -1,0 +1,457 @@
+{
+ "pageErrors": [],
+ "views": {
+  "desktop": {
+   "boxes": {
+    "random": {
+     "text": "Random Patch",
+     "x": 762,
+     "y": 15,
+     "w": 121,
+     "h": 40,
+     "visible": true
+    },
+    "random-envelopes": {
+     "text": "Random Envelopes",
+     "x": 887,
+     "y": 15,
+     "w": 154,
+     "h": 40,
+     "visible": true
+    },
+    "back": {
+     "text": "Undo",
+     "x": 1045,
+     "y": 15,
+     "w": 57,
+     "h": 40,
+     "visible": true
+    },
+    "trigger": {
+     "text": "Trigger",
+     "x": 1107,
+     "y": 15,
+     "w": 71,
+     "h": 40,
+     "visible": true
+    },
+    "play": {
+     "text": "",
+     "x": 1182,
+     "y": 15,
+     "w": 40,
+     "h": 40,
+     "visible": true
+    }
+   },
+   "visibleButtonsTopToBottomLeftToRight": [
+    {
+     "id": "global-menu-toggle",
+     "text": "☰",
+     "x": 1237,
+     "y": 5
+    },
+    {
+     "id": "saved-patches",
+     "text": "Patch · Unsaved",
+     "x": 276,
+     "y": 15
+    },
+    {
+     "id": "reset",
+     "text": "New",
+     "x": 428,
+     "y": 15
+    },
+    {
+     "id": "save",
+     "text": "Save",
+     "x": 483,
+     "y": 15
+    },
+    {
+     "id": "save-new",
+     "text": "Save As",
+     "x": 542,
+     "y": 15
+    },
+    {
+     "id": "matrix-remove-instrument",
+     "text": "Remove",
+     "x": 622,
+     "y": 15
+    },
+    {
+     "id": "matrix-add-toggle",
+     "text": "Add ▾",
+     "x": 703,
+     "y": 15
+    },
+    {
+     "id": "random",
+     "text": "Random Patch",
+     "x": 762,
+     "y": 15
+    },
+    {
+     "id": "random-envelopes",
+     "text": "Random Envelopes",
+     "x": 887,
+     "y": 15
+    },
+    {
+     "id": "back",
+     "text": "Undo",
+     "x": 1045,
+     "y": 15
+    },
+    {
+     "id": "trigger",
+     "text": "Trigger",
+     "x": 1107,
+     "y": 15
+    },
+    {
+     "id": "play",
+     "text": "",
+     "x": 1182,
+     "y": 15
+    },
+    {
+     "id": "matrix-deselect",
+     "text": "Global",
+     "x": 1185,
+     "y": 74
+    },
+    {
+     "id": "instrument-heading-0",
+     "text": "OSC 1",
+     "x": 120,
+     "y": 111
+    },
+    {
+     "id": "instrument-heading-1",
+     "text": "OSC 2",
+     "x": 443,
+     "y": 111
+    },
+    {
+     "id": "master-select",
+     "text": "OUTENV",
+     "x": 765,
+     "y": 113
+    },
+    {
+     "id": "instrument-port-0",
+     "text": "PWM",
+     "x": 120,
+     "y": 141
+    },
+    {
+     "id": "instrument-port-1",
+     "text": "Amp",
+     "x": 200,
+     "y": 141
+    },
+    {
+     "id": "instrument-port-2",
+     "text": "Freq",
+     "x": 281,
+     "y": 141
+    },
+    {
+     "id": "instrument-port-3",
+     "text": "Sync",
+     "x": 361,
+     "y": 141
+    },
+    {
+     "id": "instrument-port-4",
+     "text": "PWM",
+     "x": 443,
+     "y": 141
+    },
+    {
+     "id": "instrument-port-5",
+     "text": "Amp",
+     "x": 522,
+     "y": 141
+    },
+    {
+     "id": "instrument-port-6",
+     "text": "Freq",
+     "x": 602,
+     "y": 141
+    },
+    {
+     "id": "instrument-port-7",
+     "text": "Sync",
+     "x": 682,
+     "y": 141
+    },
+    {
+     "id": "",
+     "text": "OSC 1Sine",
+     "x": 20,
+     "y": 174
+    },
+    {
+     "id": "",
+     "text": "",
+     "x": 120,
+     "y": 174
+    },
+    {
+     "id": "",
+     "text": "",
+     "x": 200,
+     "y": 174
+    },
+    {
+     "id": "",
+     "text": "",
+     "x": 281,
+     "y": 174
+    },
+    {
+     "id": "",
+     "text": "",
+     "x": 443,
+     "y": 174
+    },
+    {
+     "id": "",
+     "text": "",
+     "x": 522,
+     "y": 174
+    }
+   ]
+  },
+  "narrow": {
+   "boxes": {
+    "random": {
+     "text": "Random Patch",
+     "x": 459,
+     "y": 41,
+     "w": 101,
+     "h": 34,
+     "visible": true
+    },
+    "random-envelopes": {
+     "text": "Random Envelopes",
+     "x": 563,
+     "y": 41,
+     "w": 129,
+     "h": 34,
+     "visible": true
+    },
+    "back": {
+     "text": "Undo",
+     "x": 546,
+     "y": 79,
+     "w": 46,
+     "h": 34,
+     "visible": true
+    },
+    "trigger": {
+     "text": "Trigger",
+     "x": 596,
+     "y": 79,
+     "w": 58,
+     "h": 34,
+     "visible": true
+    },
+    "play": {
+     "text": "",
+     "x": 658,
+     "y": 79,
+     "w": 34,
+     "h": 34,
+     "visible": true
+    }
+   },
+   "visibleButtonsTopToBottomLeftToRight": [
+    {
+     "id": "global-menu-toggle",
+     "text": "☰",
+     "x": 347,
+     "y": 5
+    },
+    {
+     "id": "saved-patches",
+     "text": "Patch · Unsaved",
+     "x": 47,
+     "y": 41
+    },
+    {
+     "id": "reset",
+     "text": "New",
+     "x": 180,
+     "y": 41
+    },
+    {
+     "id": "save",
+     "text": "Save",
+     "x": 225,
+     "y": 41
+    },
+    {
+     "id": "save-new",
+     "text": "Save As",
+     "x": 273,
+     "y": 41
+    },
+    {
+     "id": "matrix-remove-instrument",
+     "text": "Remove",
+     "x": 339,
+     "y": 41
+    },
+    {
+     "id": "matrix-add-toggle",
+     "text": "Add ▾",
+     "x": 405,
+     "y": 41
+    },
+    {
+     "id": "random",
+     "text": "Random Patch",
+     "x": 459,
+     "y": 41
+    },
+    {
+     "id": "random-envelopes",
+     "text": "Random Envelopes",
+     "x": 563,
+     "y": 41
+    },
+    {
+     "id": "back",
+     "text": "Undo",
+     "x": 546,
+     "y": 79
+    },
+    {
+     "id": "trigger",
+     "text": "Trigger",
+     "x": 596,
+     "y": 79
+    },
+    {
+     "id": "play",
+     "text": "",
+     "x": 658,
+     "y": 79
+    },
+    {
+     "id": "matrix-deselect",
+     "text": "Global",
+     "x": 655,
+     "y": 132
+    },
+    {
+     "id": "instrument-heading-0",
+     "text": "OSC 1",
+     "x": 120,
+     "y": 169
+    },
+    {
+     "id": "instrument-heading-1",
+     "text": "OSC 2",
+     "x": 354,
+     "y": 169
+    },
+    {
+     "id": "master-select",
+     "text": "OUTENV",
+     "x": 381,
+     "y": 171
+    },
+    {
+     "id": "instrument-port-0",
+     "text": "PWM",
+     "x": 120,
+     "y": 199
+    },
+    {
+     "id": "instrument-port-1",
+     "text": "Amp",
+     "x": 178,
+     "y": 199
+    },
+    {
+     "id": "instrument-port-2",
+     "text": "Freq",
+     "x": 236,
+     "y": 199
+    },
+    {
+     "id": "instrument-port-3",
+     "text": "Sync",
+     "x": 294,
+     "y": 199
+    },
+    {
+     "id": "instrument-port-4",
+     "text": "PWM",
+     "x": 354,
+     "y": 199
+    },
+    {
+     "id": "instrument-port-5",
+     "text": "Amp",
+     "x": 410,
+     "y": 199
+    },
+    {
+     "id": "instrument-port-6",
+     "text": "Freq",
+     "x": 468,
+     "y": 199
+    },
+    {
+     "id": "instrument-port-7",
+     "text": "Sync",
+     "x": 526,
+     "y": 199
+    },
+    {
+     "id": "",
+     "text": "OSC 1Sine",
+     "x": 20,
+     "y": 232
+    },
+    {
+     "id": "",
+     "text": "",
+     "x": 120,
+     "y": 232
+    },
+    {
+     "id": "",
+     "text": "",
+     "x": 178,
+     "y": 232
+    },
+    {
+     "id": "",
+     "text": "",
+     "x": 236,
+     "y": 232
+    },
+    {
+     "id": "",
+     "text": "",
+     "x": 354,
+     "y": 232
+    },
+    {
+     "id": "",
+     "text": "",
+     "x": 381,
+     "y": 232
+    }
+   ]
+  }
+ }
+}

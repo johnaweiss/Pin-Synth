@@ -1,0 +1,25 @@
+{
+  "runs": [
+    {
+      "output": "entry56.log",
+      "command": "node entry56-v125-undo-position.cjs /tmp/v125 /tmp/claude-0/s/695442131613/scratchpad/v125/out/screens > /tmp/claude-0/s/695442131613/scratchpad/v125/out/entry56.log 2>&1",
+      "exitCode": 0,
+      "startUtc": "2026-12-11T07:22:40.602Z",
+      "endUtc": "2026-12-11T07:22:42.622Z",
+      "node": "v22.23.5",
+      "playwright": "1.65.2",
+      "chromium": "Google Chrome for Testing 158.0.8127.88",
+      "chromiumPath": "/usr/bin/google-chrome (shell wrapper exec-ing /opt/pw-browsers/chromium, adds --no-sandbox when run as root, which this run was)",
+      "commit": "fa002bdf3ee539dad47d47f75fd3104eab50b761d536ce7c216570f722917aee",
+      "commitShort": "fa002bd",
+      "commitVersion": "v125",
+      "script": "entry56-v125-undo-position.cjs",
+      "scriptSha256": "bc496b4f92413d1edb92f706eace7f6b72de6e1a6a909fa79f812951c5bc694a",
+      "screenshots": [
+        "screens/desktop.png",
+        "screens/narrow.png"
+      ]
+    }
+  ],
+  "notes": "CUR=/tmp/v125 (fresh git archive fa002bd). Script saved verbatim from the request into a separate scratch directory, with Playwright installed beside it via npm init -y and PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install playwright@1.65.2 (same version as the earlier runs); the script resolves playwright from its own directory. Run once from that directory with CHROMIUM_PATH=/usr/bin/google-chrome and wrapped in timeout 1800; stdout+stderr captured together, unaltered. Headless run in a Linux container (no display); the 390 px view is a plain narrow viewport (no touch/mobile emulation). PNGs copied unmodified. Start/end times from date -u immediately around the command."
+}
