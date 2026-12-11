@@ -1,0 +1,24 @@
+{
+  "runs": [
+    {
+      "output": "entry49.log",
+      "command": "node entry49-v137-menu.cjs /tmp/v137c /tmp/claude-0/s/695442131613/scratchpad/v137c/out/screens > /tmp/claude-0/s/695442131613/scratchpad/v137c/out/entry49.log 2>&1",
+      "exitCode": 0,
+      "startUtc": "2026-12-11T05:24:07.091Z",
+      "endUtc": "2026-12-11T05:24:14.133Z",
+      "node": "v22.23.5",
+      "playwright": "1.65.2",
+      "chromium": "Google Chrome for Testing 158.0.8127.88",
+      "chromiumPath": "/usr/bin/google-chrome (shell wrapper exec-ing /opt/pw-browsers/chromium, adds --no-sandbox when run as root, which this run was)",
+      "commit": "42a268216fac09f37c16c119ee0a116d2ed40b5c6ee9f6fc2da8f3fa185a7089",
+      "commitShort": "42a2682",
+      "commitVersion": "v137",
+      "script": "entry49-v137-menu.cjs",
+      "scriptSha256": "5f29c0a400e1b8c1482c3c8757fa33901f27b6642cb46efa28432df793a4009b",
+      "screenshots": [
+        "screens/menu-still-open.png"
+      ]
+    }
+  ],
+  "notes": "CUR=/tmp/v137c (fresh git archive 42a2682). Script saved verbatim from the request into a separate scratch directory, with Playwright installed beside it via npm init -y and PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install playwright@1.65.2 (same version as the earlier runs); the script resolves playwright from its own directory. Run once from that directory with CHROMIUM_PATH=/usr/bin/google-chrome and wrapped in timeout 1800; stdout+stderr captured together, unaltered. Headless run in a Linux container (no display); PNGs copied unmodified. Start/end times from date -u immediately around the command."
+}
