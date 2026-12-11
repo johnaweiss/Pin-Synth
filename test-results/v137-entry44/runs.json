@@ -1,0 +1,28 @@
+{
+  "runs": [
+    {
+      "output": "entry44.log",
+      "command": "node entry44-v137-scope-frame.cjs /tmp/v137b /tmp/claude-0/s/695442131613/scratchpad/v137b/out/screens > /tmp/claude-0/s/695442131613/scratchpad/v137b/out/entry44.log 2>&1",
+      "exitCode": 0,
+      "startUtc": "2026-12-11T00:35:29.718Z",
+      "endUtc": "2026-12-11T00:35:33.287Z",
+      "node": "v22.23.5",
+      "playwright": "1.65.2",
+      "chromium": "Google Chrome for Testing 158.0.8127.88",
+      "chromiumPath": "/usr/bin/google-chrome (shell wrapper exec-ing /opt/pw-browsers/chromium, adds --no-sandbox when run as root, which this run was)",
+      "commit": "42a268216fac09f37c16c119ee0a116d2ed40b5c6ee9f6fc2da8f3fa185a7089",
+      "commitShort": "42a2682",
+      "commitVersion": "v137",
+      "script": "entry44-v137-scope-frame.cjs",
+      "scriptSha256": "77293cd09945f6c99b9668627029009287da5433d77619f64d30da80c940c7c1",
+      "screenshots": [
+        "screens/output-scope-library.png",
+        "screens/output-scope-original.png",
+        "screens/output-scope-vanilla.png",
+        "screens/page.png",
+        "screens/pin-scope.png"
+      ]
+    }
+  ],
+  "notes": "CUR=/tmp/v137b (fresh git archive 42a2682). Script saved verbatim from the request into a separate scratch directory, with Playwright installed beside it via npm init -y and PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install playwright@1.65.2 (same version as the earlier runs); the script resolves playwright from its own directory. Run once from that directory with CHROMIUM_PATH=/usr/bin/google-chrome and wrapped in timeout 1800; stdout+stderr captured together, unaltered. PNGs copied unmodified. Start/end times from date -u immediately around the command."
+}
