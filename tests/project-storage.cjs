@@ -48,7 +48,7 @@ async function run(){
    const dir=await (await navigator.storage.getDirectory()).getDirectoryHandle('pin-synth-projects-v2');
    const files={};for await(const [name,handle] of dir.entries()){const blob=await handle.getFile();files[name]={size:blob.size};}
    return {manifest,records:raw,files,binary:records.every(x=>x.value instanceof Uint8Array)};
-  },servedRoot===root?'v155':'v145');
+  },servedRoot===root?'src/js':'v145');
   const first=await snapshot();assert.ok(first.binary);assert.deepEqual(first.manifest.projects.map(p=>p.name),['Demo']);assert.equal(Object.keys(first.files).length,2);
   console.log('PASS fresh binary storage ignores old app data');
   await go('matrix-palette');
@@ -75,12 +75,12 @@ async function run(){
    const next=await snapshot();
    assert.deepEqual(next.manifest,previous.manifest);
    assert.deepEqual(next.files,previous.files);
-   console.log('PASS real v145 to v155 reload retains project files, catalog and working selection');
+   console.log('PASS real v145 to current reload retains project files, catalog and working selection');
   }
   let saved=await snapshot();assert.ok(saved.binary);assert.equal(saved.manifest.active,'Test Project');assert.equal(saved.manifest.projects[0].file,first.manifest.projects[0].file);
   const exportButton=page.locator('#project-list-actions button').filter({hasText:/^Export current$/i});
   const downloadPromise=page.waitForEvent('download');await exportButton.click();const download=await downloadPromise;
-  const {decodeArchive}=await import('../v155/archive-codec.mjs');const exported=decodeArchive(await readFile(await download.path()));
+  const {decodeArchive}=await import('../src/js/archive-codec.mjs');const exported=decodeArchive(await readFile(await download.path()));
   assert.equal(exported.name,'Test Project');assert.equal(exported.patches[0].name,'Test Patch');assert.equal(exported.sequences[0].name,'Test Sequence');assert.ok(exported.workspace.history.length);
   assert.ok(exported.workspace.state.current);assert.ok(exported.workspace.sequence.steps.length);
   console.log('PASS shared blank Save As, binary project export with editor state and undo');
@@ -118,7 +118,7 @@ async function run(){
   const seqFile=await seqExport;const seqData=decodeArchive(await readFile(await seqFile.path()));assert.equal(seqData.kind,'sequences');assert.equal(seqData.sequences[0].name,'Test Sequence');
   console.log('PASS unchanged project save retains file, reimport restores workspace and undo, patch/sequence MessagePack exports');
   if(process.env.LARGE_PROJECT_TEST){
-   const {fixture}=await import('./project-fixture.mjs'),{encodeArchive}=await import('../v155/archive-codec.mjs'),{projectExport}=await import('../v155/projects.mjs');
+   const {fixture}=await import('./project-fixture.mjs'),{encodeArchive}=await import('../src/js/archive-codec.mjs'),{projectExport}=await import('../src/js/projects.mjs');
    const large=fixture('Large Project',2000,60,1000,12000),packed=encodeArchive(projectExport([large]));
    console.log('Large project export bytes:',packed.byteLength);
    await go('projects-palette');

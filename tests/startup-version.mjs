@@ -3,21 +3,21 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read=path=>readFileSync(new URL(path,import.meta.url),'utf8');
-const {version}=JSON.parse(read('../version.json')),dir='../v'+version+'/';
+const {version}=JSON.parse(read('../version.json')),dir='../src/js/';
 const {APPLICATION_VERSION,parseIni}=await import(dir+'model.mjs');
 const {createTopology,topologyStamp}=await import(dir+'topology-v103.mjs');
 const html=read('../index.html'),sw=read('../sw.js'),app=read(dir+'app.mjs');
 assert.equal(APPLICATION_VERSION,version);
-assert.ok(html.includes('data-version="'+version+'"')&&html.includes('src="v'+version+'/app.mjs"'),'HTML must load current app');
-assert.ok(sw.includes('pin-synth-v'+version)&&sw.includes('./v'+version+'/engine-v'+version+'.mjs'),'service worker must cache current engine');
-assert.ok(app.includes("'./engine-v"+version+".mjs'")&&app.includes('ready.engineRevision!==APPLICATION_VERSION'),'app checks the current worklet handshake');
+assert.ok(html.includes('data-version="'+version+'"')&&html.includes('src="src/js/app.mjs"'),'HTML must load current app');
+assert.ok(sw.includes('pin-synth-v'+version)&&sw.includes('./src/js/engine.mjs'),'service worker must cache current engine');
+assert.ok(app.includes("'./engine.mjs'")&&app.includes('ready.engineRevision!==APPLICATION_VERSION'),'app checks the current worklet handshake');
 
 globalThis.sampleRate=48000;globalThis.currentFrame=0;
 const processors={};
 globalThis.AudioWorkletProcessor=class{constructor(){this.messages=[];this.port={postMessage:m=>this.messages.push(m),onmessage:null};}};
 globalThis.registerProcessor=(name,cls)=>processors[name]=cls;
-await import(dir+'engine-v'+version+'.mjs');
-const cfg=parseIni(read(dir+'config-v'+version+'.ini')),t=createTopology(2,0);
+await import(dir+'engine.mjs');
+const cfg=parseIni(read('../src/config.ini')),t=createTopology(2,0);
 const hold={delay:0,attack:0,sustain:0,startLevel:1,level:1,release:null,endLevel:1,enabled:false};
 const pins=[{source:0,row:t.output,gain:1,pan:0,ampEnv:hold}];
 const patch={name:'Startup probe',topology:topologyStamp(t),frequency:[250,250],pins,sourceEnvs:[hold,hold],masterEnv:hold,centerScalePercent:100};

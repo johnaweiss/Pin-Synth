@@ -12,9 +12,14 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 
 ## Repository layout
 
-- `index.html`: the single page. It loads `v155/app.mjs` and the five `v155/*.css` sheets, and `pwa.js` registers `sw.js`.
-- `v155/`: the current app. Folders `v144`–`v154` are earlier versions kept in the tree; older ones are in git history.
-- `sw.js`: service worker. It caches every file of the current version under the cache `pin-synth-v155`, for offline use.
+- `index.html`: the single page. It loads `src/js/app.mjs` and the five live stylesheets in `src/css/`, and `src/js/pwa.js` registers `sw.js`.
+- `src/`: the current app.
+  - `css/`: stylesheets. `deprecated.css` holds unused rules moved out of the live sheets; it is not loaded.
+  - `js/`: modules, with third-party code in `js/vendor/`.
+  - `images/`: the logo and the app icons.
+  - `config.ini`: ranges, defaults and DSP constants.
+- Folders `v144`–`v155` are earlier versions kept in the tree; older ones are in git history.
+- `sw.js`: service worker. It caches every file of the current version under a cache named for that version (`pin-synth-v156`), for offline use.
 - `version.json`: the deployed version number, read by the update checker.
 - `name-dictionaries/`: word lists for generated patch, sequence and project names.
 - `tests/`: Node and Playwright tests; raw benchmark records are in `tests/benchmarks/`.
@@ -24,7 +29,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 
 ### Threads
 - **Editor (main thread):** `app.mjs` owns the interface, the state of the working patch and sequence, undo/redo, the libraries and projects.
-- **Audio engine (AudioWorklet):** `engine-v155.mjs` renders every oscillator, LFO, envelope, modulation route, the sequencer transport, the mix, soft clipping and reverb. The engine does no storage work.
+- **Audio engine (AudioWorklet):** `engine.mjs` renders every oscillator, LFO, envelope, modulation route, the sequencer transport, the mix, soft clipping and reverb. The engine does no storage work.
 - **Storage worker:** `archive-worker.mjs`, through `archive-client.mjs`, does all OPFS file access and whole-file MessagePack encoding and decoding off the editor thread.
 - **Shared version:** `version.mjs` holds `APPLICATION_VERSION`. The editor refuses an engine whose version differs and asks for a reload.
 
@@ -33,7 +38,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 - Each audio oscillator has Sine, Triangle and Square outputs, and PWM, amplitude, frequency and sync inputs. Sync accepts square waves only.
 - Each LFO has Triangle and Square outputs.
 - A patch stores its topology, center frequencies, pins (source, destination row, gain, pan, amplitude envelope), per-source frequency envelopes, the master envelope, the global Frequency Offset, volume and reverb settings.
-- `model.mjs` holds normalization, validation and the import/export headers. `config-v155.ini` sets the ranges, defaults and DSP constants for every control.
+- `model.mjs` holds normalization, validation and the import/export headers. `config.ini` sets the ranges, defaults and DSP constants for every control.
 
 ### Signal path
 - The DSP rate is 1×, 2×, 4× or 8× the device rate. Downsampling comes before the device-rate reverb.
@@ -70,7 +75,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 - Tests and benchmarks run on isolated copies, never on live data.
 
 ### Releases
-- Each version is a new `vN/` folder, with `index.html`, `sw.js`, `version.json` and the tests repointed to it.
+- The current version's code is always in `src/`. A new version raises the number in `src/js/version.mjs`, `version.json`, the `index.html` title and `data-version`, and the cache name in `sw.js`.
 - Until the first GitHub Release exists, development is committed directly to `main` (see `CLAUDE.md`).
 
 ### Diagnostics

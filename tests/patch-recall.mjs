@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {parseIni,configureModelTopology} from '../v155/model.mjs';
-import {createTopology,topologyStamp} from '../v155/topology-v103.mjs';
-const cfg=parseIni(readFileSync(new URL('../v155/config-v155.ini',import.meta.url),'utf8'));
-const appURL=new URL('../v155/app.mjs',import.meta.url);
+import {parseIni,configureModelTopology} from '../src/js/model.mjs';
+import {createTopology,topologyStamp} from '../src/js/topology-v103.mjs';
+const cfg=parseIni(readFileSync(new URL('../src/config.ini',import.meta.url),'utf8'));
+const appURL=new URL('../src/js/app.mjs',import.meta.url);
 const code=readFileSync(appURL,'utf8').replace(/from\s+(['"])(\.\/[^'"]+)\1/g,(_m,q,p)=>'from '+q+new URL(p,appURL).href+q).replace(/\bboot\(\);\s*$/, `
 export function test(p,c,t){
  config=c;reverbUnlocked=false;seqRunning=false;seqSelected=-1;

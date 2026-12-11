@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {CurrentScope,scopeWindow,scopeAmplitudeRange} from '../v155/output-scope.mjs';
-import {VanillaScope,vanillaWindow,vanillaRange} from '../v155/vanilla-scope.mjs';
-import {MathiasScope,mathiasWindow,mathiasRange} from '../v155/vendor/oscilloscope.mjs';
-import {ScopeComparison,scopeTraceColors} from '../v155/scope-comparison.mjs';
-import {resizeScopeCanvas,scopePixelRatio} from '../v155/scope-canvas.mjs';
+import {CurrentScope,scopeWindow,scopeAmplitudeRange} from '../src/js/output-scope.mjs';
+import {VanillaScope,vanillaWindow,vanillaRange} from '../src/js/vanilla-scope.mjs';
+import {MathiasScope,mathiasWindow,mathiasRange} from '../src/js/vendor/oscilloscope.mjs';
+import {ScopeComparison,scopeTraceColors} from '../src/js/scope-comparison.mjs';
+import {resizeScopeCanvas,scopePixelRatio} from '../src/js/scope-canvas.mjs';
 const {createCanvas}=createRequire(import.meta.url)('@napi-rs/canvas');
 class Node{connect(){}disconnect(){}}
 let signals=[],channel=0;

@@ -1,14 +1,14 @@
 // Exercise the actual mixer, rendered device frames and pre-effects scope.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createTopology,topologyStamp} from '../v155/topology-v103.mjs';
-import {parseIni} from '../v155/model.mjs';
-const cfg=parseIni(readFileSync(new URL('../v155/config-v155.ini',import.meta.url),'utf8'));
+import {createTopology,topologyStamp} from '../src/js/topology-v103.mjs';
+import {parseIni} from '../src/js/model.mjs';
+const cfg=parseIni(readFileSync(new URL('../src/config.ini',import.meta.url),'utf8'));
 globalThis.sampleRate=48000;globalThis.currentFrame=0;
 const processors={};
 globalThis.AudioWorkletProcessor=class{constructor(){this.port={postMessage(){},onmessage:null};}};
 globalThis.registerProcessor=(name,cls)=>processors[name]=cls;
-await import('../v155/engine-v155.mjs');
+await import('../src/js/engine.mjs');
 const Engine=processors['patch-matrix'],t=createTopology(2,0);
 const hold=()=>({delay:0,attack:0,sustain:0,startLevel:1,level:1,release:null,endLevel:1,enabled:true});
 const pins=[{source:0,pan:-1},{source:4,pan:1}].map(p=>({...p,row:t.output,gain:1,ampEnv:hold()}));
