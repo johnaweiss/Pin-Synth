@@ -1,0 +1,258 @@
+{
+ "pageErrors": [],
+ "dialogs": [
+  {
+   "type": "prompt",
+   "message": "Enter a value (1–1000)",
+   "answer": "133.27"
+  },
+  {
+   "type": "prompt",
+   "message": "Enter a value (1–1000)",
+   "answer": "5000"
+  },
+  {
+   "type": "prompt",
+   "message": "Enter a value (1–1000)",
+   "answer": "0.2"
+  },
+  {
+   "type": "prompt",
+   "message": "Enter a value (1–1000)",
+   "answer": "1000"
+  },
+  {
+   "type": "prompt",
+   "message": "Enter a value (-96–96)",
+   "answer": "-7"
+  },
+  {
+   "type": "prompt",
+   "message": "Enter a value (-96–96)",
+   "answer": "200"
+  },
+  {
+   "type": "prompt",
+   "message": "Enter a value (-96–96)",
+   "answer": "-200"
+  },
+  {
+   "type": "prompt",
+   "message": "Enter a value (-96–96)",
+   "answer": "96"
+  }
+ ],
+ "desktop": {
+  "menuOrder": [
+   "global-matrix Patch matrix",
+   "global-sequencer Sequencer",
+   "global-output Output"
+  ],
+  "documentOrder": [
+   "matrix-palette",
+   "sequencer-panel",
+   "output-palette"
+  ],
+  "altArrow": [
+   [
+    "matrix-palette"
+   ],
+   "Alt+ArrowRight -> sequencer-panel",
+   "Alt+ArrowRight -> output-palette",
+   "Alt+ArrowRight -> output-palette",
+   "Alt+ArrowLeft -> sequencer-panel",
+   "Alt+ArrowLeft -> matrix-palette",
+   "Alt+ArrowLeft -> matrix-palette"
+  ]
+ },
+ "spinners": [
+  {
+   "step": "initial",
+   "tempo": {
+    "tag": "OUTPUT",
+    "role": "spinbutton",
+    "min": "1",
+    "max": "1000",
+    "now": "120",
+    "text": "120 BPM"
+   },
+   "pitch": {
+    "tag": "OUTPUT",
+    "role": "spinbutton",
+    "min": "-96",
+    "max": "96",
+    "now": "0",
+    "text": "0 st"
+   }
+  },
+  {
+   "step": "sequence-tempo typed 133.27",
+   "result": {
+    "tag": "OUTPUT",
+    "role": "spinbutton",
+    "min": "1",
+    "max": "1000",
+    "now": "133.27",
+    "text": "133.27 BPM"
+   },
+   "unansweredLeft": 0
+  },
+  {
+   "step": "sequence-tempo typed 5000",
+   "result": {
+    "tag": "OUTPUT",
+    "role": "spinbutton",
+    "min": "1",
+    "max": "1000",
+    "now": "1000",
+    "text": "1000 BPM"
+   },
+   "unansweredLeft": 0
+  },
+  {
+   "step": "sequence-tempo typed 0.2",
+   "result": {
+    "tag": "OUTPUT",
+    "role": "spinbutton",
+    "min": "1",
+    "max": "1000",
+    "now": "1",
+    "text": "1 BPM"
+   },
+   "unansweredLeft": 0
+  },
+  {
+   "step": "sequence-tempo typed 1000",
+   "result": {
+    "tag": "OUTPUT",
+    "role": "spinbutton",
+    "min": "1",
+    "max": "1000",
+    "now": "1000",
+    "text": "1000 BPM"
+   },
+   "unansweredLeft": 0
+  },
+  {
+   "step": "sequence-master-pitch typed -7",
+   "result": {
+    "tag": "OUTPUT",
+    "role": "spinbutton",
+    "min": "-96",
+    "max": "96",
+    "now": "-7",
+    "text": "-7 st"
+   },
+   "unansweredLeft": 0
+  },
+  {
+   "step": "sequence-master-pitch typed 200",
+   "result": {
+    "tag": "OUTPUT",
+    "role": "spinbutton",
+    "min": "-96",
+    "max": "96",
+    "now": "96",
+    "text": "+96 st"
+   },
+   "unansweredLeft": 0
+  },
+  {
+   "step": "sequence-master-pitch typed -200",
+   "result": {
+    "tag": "OUTPUT",
+    "role": "spinbutton",
+    "min": "-96",
+    "max": "96",
+    "now": "-96",
+    "text": "-96 st"
+   },
+   "unansweredLeft": 0
+  },
+  {
+   "step": "sequence-master-pitch typed 96",
+   "result": {
+    "tag": "OUTPUT",
+    "role": "spinbutton",
+    "min": "-96",
+    "max": "96",
+    "now": "96",
+    "text": "+96 st"
+   },
+   "unansweredLeft": 0
+  }
+ ],
+ "mobile": {
+  "swipes": [
+   {
+    "swipe": "left",
+    "before": [
+     "matrix-palette"
+    ],
+    "after": [
+     "matrix-palette"
+    ],
+    "scrollY": 0
+   },
+   {
+    "swipe": "left",
+    "before": [
+     "matrix-palette"
+    ],
+    "after": [
+     "matrix-palette"
+    ],
+    "scrollY": 0
+   },
+   {
+    "swipe": "left",
+    "before": [
+     "matrix-palette"
+    ],
+    "after": [
+     "matrix-palette"
+    ],
+    "scrollY": 0
+   },
+   {
+    "swipe": "right",
+    "before": [
+     "matrix-palette"
+    ],
+    "after": [
+     "matrix-palette"
+    ],
+    "scrollY": 0
+   },
+   {
+    "swipe": "right",
+    "before": [
+     "matrix-palette"
+    ],
+    "after": [],
+    "scrollY": 0
+   },
+   {
+    "swipe": "up",
+    "before": [],
+    "after": [],
+    "scrollY": 0
+   },
+   {
+    "swipe": "up",
+    "before": [],
+    "after": [],
+    "scrollY": 0
+   },
+   {
+    "swipe": "down",
+    "before": [],
+    "after": [],
+    "scrollY": 0
+   }
+  ],
+  "initial": [
+   "matrix-palette"
+  ]
+ }
+}

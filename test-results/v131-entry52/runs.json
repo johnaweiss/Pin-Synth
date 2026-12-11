@@ -1,0 +1,25 @@
+{
+  "runs": [
+    {
+      "output": "entry52.log",
+      "command": "node entry52-v131-order-spinners.cjs /tmp/v131 /tmp/claude-0/s/695442131613/scratchpad/v131/out/screens > /tmp/claude-0/s/695442131613/scratchpad/v131/out/entry52.log 2>&1",
+      "exitCode": 0,
+      "startUtc": "2026-12-11T06:12:56.020Z",
+      "endUtc": "2026-12-11T06:13:09.873Z",
+      "node": "v22.23.5",
+      "playwright": "1.65.2",
+      "chromium": "Google Chrome for Testing 158.0.8127.88",
+      "chromiumPath": "/usr/bin/google-chrome (shell wrapper exec-ing /opt/pw-browsers/chromium, adds --no-sandbox when run as root, which this run was)",
+      "commit": "c43fb0517dc801e5db88dfdbafbc0793c5a052290914ea4e43711688b2d8e399",
+      "commitShort": "c43fb05",
+      "commitVersion": "v131",
+      "script": "entry52-v131-order-spinners.cjs",
+      "scriptSha256": "1d2255ec3a640d6f6a4a86a1dedac9445fbc367848c1a0cd856eadd85bef73db",
+      "screenshots": [
+        "screens/mobile-after-swipes.png",
+        "screens/mobile-initial.png"
+      ]
+    }
+  ],
+  "notes": "CUR=/tmp/v131 (fresh git archive c43fb05). Script saved verbatim from the request into a separate scratch directory, with Playwright installed beside it via npm init -y and PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install playwright@1.65.2 (same version as the earlier runs); the script resolves playwright from its own directory. Run once from that directory with CHROMIUM_PATH=/usr/bin/google-chrome and wrapped in timeout 1800; stdout+stderr captured together, unaltered. Headless run in a Linux container (no display); mobile part uses Playwright touch/isMobile emulation with CDP touch events, not a real device. PNGs copied unmodified. Start/end times from date -u immediately around the command."
+}
