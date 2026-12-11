@@ -1,0 +1,228 @@
+{
+ "pageErrors": [],
+ "menu": [
+  {
+   "step": "opened",
+   "menu": {
+    "top": 49,
+    "bottom": 382,
+    "h": 333
+   },
+   "contentScrollHeight": 235,
+   "contentClientHeight": 235,
+   "contentScrollTop": 0,
+   "contentOverflowY": "auto",
+   "closeVisible": true,
+   "topGripVisible": true,
+   "bottomGripVisible": true,
+   "topGrip": {
+    "top": 58,
+    "bottom": 82,
+    "h": 24
+   },
+   "bottomGrip": {
+    "top": 357,
+    "bottom": 373,
+    "h": 16
+   }
+  },
+  {
+   "step": "content scrolled to end",
+   "menu": {
+    "top": 49,
+    "bottom": 382,
+    "h": 333
+   },
+   "contentScrollHeight": 235,
+   "contentClientHeight": 235,
+   "contentScrollTop": 0,
+   "contentOverflowY": "auto",
+   "closeVisible": true,
+   "topGripVisible": true,
+   "bottomGripVisible": true,
+   "topGrip": {
+    "top": 58,
+    "bottom": 82,
+    "h": 24
+   },
+   "bottomGrip": {
+    "top": 357,
+    "bottom": 373,
+    "h": 16
+   }
+  },
+  {
+   "step": "bottom grip dragged up 80",
+   "menu": {
+    "top": 49,
+    "bottom": 302,
+    "h": 253
+   },
+   "contentScrollHeight": 235,
+   "contentClientHeight": 235,
+   "contentScrollTop": 0,
+   "contentOverflowY": "auto",
+   "closeVisible": true,
+   "topGripVisible": true,
+   "bottomGripVisible": false,
+   "topGrip": {
+    "top": 58,
+    "bottom": 82,
+    "h": 24
+   },
+   "bottomGrip": {
+    "top": 357,
+    "bottom": 373,
+    "h": 16
+   }
+  },
+  {
+   "step": "top grip dragged down 40",
+   "menu": {
+    "top": 89,
+    "bottom": 302,
+    "h": 213
+   },
+   "contentScrollHeight": 235,
+   "contentClientHeight": 235,
+   "contentScrollTop": 0,
+   "contentOverflowY": "auto",
+   "closeVisible": true,
+   "topGripVisible": true,
+   "bottomGripVisible": false,
+   "topGrip": {
+    "top": 98,
+    "bottom": 122,
+    "h": 24
+   },
+   "bottomGrip": {
+    "top": 397,
+    "bottom": 413,
+    "h": 16
+   }
+  }
+ ],
+ "saves": [
+  {
+   "palette": "projects-palette",
+   "visibleHosts": [
+    {
+     "kind": "project",
+     "buttons": [
+      {
+       "id": "save-project",
+       "text": "Save",
+       "cls": "save-button console-button",
+       "visible": true,
+       "disabled": false
+      },
+      {
+       "id": "project-save-options",
+       "text": "",
+       "cls": "save-button console-button console-dropdown-toggle",
+       "visible": true,
+       "disabled": false
+      },
+      {
+       "id": "save-project-as",
+       "text": "Save As",
+       "cls": "save-button console-button",
+       "visible": false,
+       "disabled": false
+      }
+     ]
+    }
+   ],
+   "toggleEnabled": true,
+   "dropdownItems": [
+    "Save As"
+   ]
+  },
+  {
+   "palette": "matrix-palette",
+   "visibleHosts": [
+    {
+     "kind": "patch",
+     "buttons": [
+      {
+       "id": "save",
+       "text": "Save",
+       "cls": "save-button console-button",
+       "visible": true,
+       "disabled": false
+      },
+      {
+       "id": "patch-save-options",
+       "text": "",
+       "cls": "save-button console-button console-dropdown-toggle",
+       "visible": true,
+       "disabled": false
+      },
+      {
+       "id": "save-patch-as",
+       "text": "Save As",
+       "cls": "save-button console-button",
+       "visible": false,
+       "disabled": false
+      }
+     ]
+    }
+   ],
+   "toggleEnabled": true,
+   "dropdownItems": [
+    "Save As"
+   ]
+  },
+  {
+   "palette": "sequencer-panel",
+   "visibleHosts": [
+    {
+     "kind": "sequence",
+     "buttons": [
+      {
+       "id": "save-sequence",
+       "text": "Save",
+       "cls": "save-button console-button",
+       "visible": true,
+       "disabled": false
+      },
+      {
+       "id": "sequence-save-options",
+       "text": "",
+       "cls": "save-button console-button console-dropdown-toggle",
+       "visible": true,
+       "disabled": false
+      },
+      {
+       "id": "save-sequence-as",
+       "text": "Save As",
+       "cls": "save-button console-button",
+       "visible": false,
+       "disabled": false
+      }
+     ]
+    }
+   ],
+   "toggleEnabled": true,
+   "dropdownItems": [
+    "Save As"
+   ]
+  }
+ ],
+ "solo": [
+  {
+   "step": "context menu before solo",
+   "endSoloVisible": false
+  },
+  {
+   "step": "context menu while soloed",
+   "endSoloVisible": true,
+   "endSoloText": "End solo"
+  },
+  {
+   "step": "after End solo",
+   "soloPins": [],
+   "soloStopHidden": true
+  }
+ ]
+}
