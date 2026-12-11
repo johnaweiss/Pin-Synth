@@ -1,0 +1,851 @@
+{
+ "pageErrors": [],
+ "screens": {
+  "matrix": {
+   "visibleSpinners": 23,
+   "rows": [
+    {
+     "label": "Delay / start level",
+     "svg": true,
+     "value": "0",
+     "text": "",
+     "rect": {
+      "x": 883.4898681640625,
+      "y": 459.52618408203125,
+      "w": 9.3040771484375,
+      "h": 9.304046630859375
+     },
+     "open": {
+      "editor": false,
+      "active": "circle"
+     },
+     "after": {
+      "value": "0",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "Attack / max level",
+     "svg": true,
+     "value": "0",
+     "text": "",
+     "rect": {
+      "x": 895.1199340820312,
+      "y": 458.7508544921875,
+      "w": 10.854736328125,
+      "h": 10.854705810546875
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "decimal",
+      "inForeignObject": true,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "0"
+     },
+     "after": {
+      "value": "0",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "Sustain duration",
+     "svg": true,
+     "value": "0",
+     "text": "",
+     "rect": {
+      "x": 883.4898681640625,
+      "y": 459.93157958984375,
+      "w": 9.3040771484375,
+      "h": 9.3040771484375
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "decimal",
+      "inForeignObject": true,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "0"
+     },
+     "after": {
+      "value": "0",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "Release / end level; tap to toggle infinite release",
+     "svg": true,
+     "value": "60",
+     "text": "",
+     "rect": {
+      "x": 1236.2685546875,
+      "y": 459.52618408203125,
+      "w": 9.3040771484375,
+      "h": 9.304046630859375
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "decimal",
+      "inForeignObject": true,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "60"
+     },
+     "after": {
+      "value": "60",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "amp-delay-value",
+     "svg": false,
+     "value": "0",
+     "text": "0 s",
+     "rect": {
+      "x": 984.96875,
+      "y": 460.84375,
+      "w": 28,
+      "h": 22
+     },
+     "open": {
+      "editor": false,
+      "active": "OUTPUT"
+     },
+     "after": {
+      "value": "0",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "amp-attack-value",
+     "svg": false,
+     "value": "0",
+     "text": "0 s",
+     "rect": {
+      "x": 1057.40625,
+      "y": 460.84375,
+      "w": 28,
+      "h": 22
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "decimal",
+      "inForeignObject": false,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "0"
+     },
+     "after": {
+      "value": "0",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "amp-sustain-value",
+     "svg": false,
+     "value": "0",
+     "text": "0 s",
+     "rect": {
+      "x": 1129.84375,
+      "y": 460.84375,
+      "w": 28,
+      "h": 22
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "decimal",
+      "inForeignObject": false,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "0"
+     },
+     "after": {
+      "value": "0",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "amp-release-value",
+     "svg": false,
+     "value": "60",
+     "text": "∞",
+     "rect": {
+      "x": 1202.28125,
+      "y": 460.84375,
+      "w": 28,
+      "h": 22
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "decimal",
+      "inForeignObject": false,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "60"
+     },
+     "after": {
+      "value": "60",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "amp-startLevel-value",
+     "svg": false,
+     "value": "1",
+     "text": "100%",
+     "rect": {
+      "x": 990.5,
+      "y": 504.84375,
+      "w": 41.0625,
+      "h": 22
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "decimal",
+      "inForeignObject": false,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "1"
+     },
+     "after": {
+      "value": "1",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "amp-level-value",
+     "svg": false,
+     "value": "1",
+     "text": "100%",
+     "rect": {
+      "x": 1087.078125,
+      "y": 504.84375,
+      "w": 41.0625,
+      "h": 22
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "decimal",
+      "inForeignObject": false,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "1"
+     },
+     "after": {
+      "value": "1",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "amp-endLevel-value",
+     "svg": false,
+     "value": "1",
+     "text": "100%",
+     "rect": {
+      "x": 1183.671875,
+      "y": 504.84375,
+      "w": 41.0625,
+      "h": 22
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "decimal",
+      "inForeignObject": false,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "1"
+     },
+     "after": {
+      "value": "1",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "Vertical frequency scale in octaves",
+     "svg": false,
+     "value": "4",
+     "text": "4",
+     "rect": {
+      "x": 878.0625,
+      "y": 665.34375,
+      "w": 32,
+      "h": 22
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "decimal",
+      "inForeignObject": false,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "4"
+     },
+     "after": {
+      "value": "4",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "Delay / start level",
+     "svg": true,
+     "value": "0",
+     "text": "",
+     "rect": {
+      "x": 955.9700317382812,
+      "y": 670.406005859375,
+      "w": 14.87542724609375,
+      "h": 14.87548828125
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "decimal",
+      "inForeignObject": true,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "0"
+     },
+     "after": {
+      "value": "0",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "Attack / max level",
+     "svg": true,
+     "value": "0",
+     "text": "",
+     "rect": {
+      "x": 974.5643310546875,
+      "y": 669.1663818359375,
+      "w": 17.354736328125,
+      "h": 17.354736328125
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "decimal",
+      "inForeignObject": true,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "0"
+     },
+     "after": {
+      "value": "0",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "Sustain duration",
+     "svg": true,
+     "value": "0",
+     "text": "",
+     "rect": {
+      "x": 955.9700317382812,
+      "y": 650.5720825195312,
+      "w": 14.87542724609375,
+      "h": 14.87542724609375
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "decimal",
+      "inForeignObject": true,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "0"
+     },
+     "after": {
+      "value": "0",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "Release / end level; tap to toggle infinite release",
+     "svg": true,
+     "value": "60",
+     "text": "",
+     "rect": {
+      "x": 1227.4471435546875,
+      "y": 670.406005859375,
+      "w": 14.87548828125,
+      "h": 14.87548828125
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "decimal",
+      "inForeignObject": true,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "60"
+     },
+     "after": {
+      "value": "60",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "freq-delay-value",
+     "svg": false,
+     "value": "0",
+     "text": "0 s",
+     "rect": {
+      "x": 984.96875,
+      "y": 779.84375,
+      "w": 28,
+      "h": 22
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "decimal",
+      "inForeignObject": false,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "0"
+     },
+     "after": {
+      "value": "0",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "freq-attack-value",
+     "svg": false,
+     "value": "0",
+     "text": "0 s",
+     "rect": {
+      "x": 1057.40625,
+      "y": 779.84375,
+      "w": 28,
+      "h": 22
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "decimal",
+      "inForeignObject": false,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "0"
+     },
+     "after": {
+      "value": "0",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "freq-sustain-value",
+     "svg": false,
+     "value": "0",
+     "text": "0 s",
+     "rect": {
+      "x": 1129.84375,
+      "y": 779.84375,
+      "w": 28,
+      "h": 22
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "decimal",
+      "inForeignObject": false,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "0"
+     },
+     "after": {
+      "value": "0",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "freq-release-value",
+     "svg": false,
+     "value": "60",
+     "text": "∞",
+     "rect": {
+      "x": 1202.28125,
+      "y": 779.84375,
+      "w": 28,
+      "h": 22
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "decimal",
+      "inForeignObject": false,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "60"
+     },
+     "after": {
+      "value": "60",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "freq-startLevel-value",
+     "svg": false,
+     "value": "0",
+     "text": "0 st",
+     "rect": {
+      "x": 996.734375,
+      "y": 823.84375,
+      "w": 28.609375,
+      "h": 22
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "text",
+      "inForeignObject": false,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "0"
+     },
+     "after": {
+      "value": "0",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "freq-level-value",
+     "svg": false,
+     "value": "0",
+     "text": "0 st",
+     "rect": {
+      "x": 1093.3125,
+      "y": 823.84375,
+      "w": 28.609375,
+      "h": 22
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "text",
+      "inForeignObject": false,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "0"
+     },
+     "after": {
+      "value": "0",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "freq-endLevel-value",
+     "svg": false,
+     "value": "0",
+     "text": "0 st",
+     "rect": {
+      "x": 1189.890625,
+      "y": 823.84375,
+      "w": 28.609375,
+      "h": 22
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "text",
+      "inForeignObject": false,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "0"
+     },
+     "after": {
+      "value": "0",
+      "editorGone": true
+     }
+    }
+   ]
+  },
+  "sequencer": {
+   "visibleSpinners": 2,
+   "rows": [
+    {
+     "label": "sequence-tempo",
+     "svg": false,
+     "value": "120",
+     "text": "120 BPM",
+     "rect": {
+      "x": 242.78125,
+      "y": 84,
+      "w": 89.4375,
+      "h": 32
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "decimal",
+      "inForeignObject": false,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "120"
+     },
+     "after": {
+      "value": "120",
+      "editorGone": true
+     }
+    },
+    {
+     "label": "sequence-master-pitch",
+     "svg": false,
+     "value": "0",
+     "text": "0 st",
+     "rect": {
+      "x": 947.78125,
+      "y": 84,
+      "w": 89.4375,
+      "h": 32
+     },
+     "open": {
+      "editor": true,
+      "cls": "spinner-entry-input",
+      "type": "text",
+      "inputMode": "text",
+      "inForeignObject": false,
+      "insideSpinner": false,
+      "overlapsSpinner": true,
+      "value": "0"
+     },
+     "after": {
+      "value": "0",
+      "editorGone": true
+     }
+    }
+   ]
+  }
+ },
+ "sequencer": [
+  {
+   "label": "initial",
+   "tempo": {
+    "now": "120",
+    "text": "120 BPM"
+   },
+   "pitch": {
+    "now": "0",
+    "text": "0 st"
+   }
+  },
+  {
+   "label": "tempo F2, type 133, Enter",
+   "tempo": {
+    "now": "133",
+    "text": "133 BPM"
+   },
+   "pitch": {
+    "now": "0",
+    "text": "0 st"
+   }
+  },
+  {
+   "label": "tempo F2, type 77, blur",
+   "tempo": {
+    "now": "77",
+    "text": "77 BPM"
+   },
+   "pitch": {
+    "now": "0",
+    "text": "0 st"
+   }
+  },
+  {
+   "label": "tempo F2, type 99, Escape",
+   "tempo": {
+    "now": "77",
+    "text": "77 BPM"
+   },
+   "pitch": {
+    "now": "0",
+    "text": "0 st"
+   }
+  },
+  {
+   "label": "tempo ArrowUp",
+   "tempo": {
+    "now": "77.01",
+    "text": "77.01 BPM"
+   },
+   "pitch": {
+    "now": "0",
+    "text": "0 st"
+   }
+  },
+  {
+   "label": "tempo ArrowDown",
+   "tempo": {
+    "now": "77",
+    "text": "77 BPM"
+   },
+   "pitch": {
+    "now": "0",
+    "text": "0 st"
+   }
+  },
+  {
+   "label": "pitch type -5 directly, Enter",
+   "tempo": {
+    "now": "77",
+    "text": "77 BPM"
+   },
+   "pitch": {
+    "now": "-5",
+    "text": "-5 st"
+   }
+  },
+  {
+   "label": "pitch ArrowUp",
+   "tempo": {
+    "now": "77",
+    "text": "77 BPM"
+   },
+   "pitch": {
+    "now": "-4",
+    "text": "-4 st"
+   }
+  },
+  {
+   "label": "editor text before Enter",
+   "text": "1.5"
+  },
+  {
+   "label": "tempo type 1.5 then Enter (decimal key accepted by editor)",
+   "tempo": {
+    "now": "1.5",
+    "text": "1.5 BPM"
+   },
+   "pitch": {
+    "now": "-4",
+    "text": "-4 st"
+   }
+  }
+ ],
+ "graph": [
+  {
+   "handles": [
+    {
+     "handle": "delay",
+     "label": "Delay / start level",
+     "now": "0"
+    },
+    {
+     "handle": "apex",
+     "label": "Attack / max level",
+     "now": "0"
+    },
+    {
+     "handle": "sustain",
+     "label": "Sustain duration",
+     "now": "0"
+    },
+    {
+     "handle": "duration",
+     "label": "Release / end level; tap to toggle infinite release",
+     "now": "60"
+    },
+    {
+     "handle": "delay",
+     "label": "Delay / start level",
+     "now": "0"
+    },
+    {
+     "handle": "apex",
+     "label": "Attack / max level",
+     "now": "0"
+    },
+    {
+     "handle": "sustain",
+     "label": "Sustain duration",
+     "now": "0"
+    },
+    {
+     "handle": "duration",
+     "label": "Release / end level; tap to toggle infinite release",
+     "now": "60"
+    }
+   ]
+  },
+  {
+   "step": "before",
+   "now": "0",
+   "text": null,
+   "transform": null,
+   "cx": "0",
+   "cy": "0"
+  },
+  {
+   "step": "ArrowRight",
+   "now": "0",
+   "text": null,
+   "transform": null,
+   "cx": "0",
+   "cy": "0"
+  },
+  {
+   "step": "ArrowLeft",
+   "now": "0",
+   "text": null,
+   "transform": null,
+   "cx": "0",
+   "cy": "0"
+  },
+  {
+   "step": "ArrowUp",
+   "now": "0",
+   "text": null,
+   "transform": null,
+   "cx": "0",
+   "cy": "0"
+  },
+  {
+   "step": "ArrowDown",
+   "now": "0",
+   "text": null,
+   "transform": null,
+   "cx": "0",
+   "cy": "0.9200000000000008"
+  },
+  {
+   "step": "F2 editor",
+   "editor": {
+    "tag": "circle",
+    "inForeignObject": false
+   }
+  }
+ ]
+}
