@@ -1,0 +1,73 @@
+{
+ "pageErrors": [],
+ "steps": [
+  {
+   "step": "solo opened",
+   "dialogOpen": true,
+   "dialogModal": false,
+   "scopeStatus": "1000.00 Hz · 7.0 ms",
+   "route": "OSC 1 Sine → OUT · output monitor",
+   "soloStopHidden": false,
+   "soloReopenHidden": false,
+   "soloPins": [
+    "0:8"
+   ],
+   "menuOpen": false
+  },
+  {
+   "step": "clicked page control outside scope",
+   "clicks": [
+    "source"
+   ],
+   "dialogOpen": true,
+   "dialogModal": false,
+   "scopeStatus": "1000.00 Hz · 7.0 ms",
+   "route": "OSC 1 Sine → OUT · output monitor",
+   "soloStopHidden": false,
+   "soloReopenHidden": false,
+   "soloPins": [
+    "0:8"
+   ],
+   "menuOpen": false
+  },
+  {
+   "step": "scope closed",
+   "dialogOpen": false,
+   "dialogModal": false,
+   "scopeStatus": "1000.00 Hz · 7.0 ms",
+   "route": "OSC 1 Sine → OUT · output monitor",
+   "soloStopHidden": false,
+   "soloReopenHidden": false,
+   "soloPins": [
+    "0:8"
+   ],
+   "menuOpen": false
+  },
+  {
+   "step": "scope closed +1.5 s",
+   "dialogOpen": false,
+   "dialogModal": false,
+   "scopeStatus": "1000.00 Hz · 7.0 ms",
+   "route": "OSC 1 Sine → OUT · output monitor",
+   "soloStopHidden": false,
+   "soloReopenHidden": false,
+   "soloPins": [
+    "0:8"
+   ],
+   "menuOpen": false
+  },
+  {
+   "step": "solo ended",
+   "dialogOpen": false,
+   "dialogModal": false,
+   "scopeStatus": "Waiting for signal",
+   "route": "OSC 1 Sine → OUT · output monitor",
+   "soloStopHidden": true,
+   "soloReopenHidden": true,
+   "soloPins": [],
+   "menuOpen": false
+  }
+ ],
+ "soloKey": "0:8",
+ "outsideTarget": "OSC 1 Sine — select center frequency"
+}
