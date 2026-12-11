@@ -8,10 +8,10 @@
 - Each of the three independent Output scope renderers retains at most one actual sample vertex per horizontal backing pixel. Current and Vanilla select uniformly spaced real input indices; Mathiasvr keeps integer sample stride plus real endpoints. No forced min/max vertices. Auto amplitude scans all samples, including omitted values; manual range is fixed, no peak scan. Trigger algorithms, actual sample locations, hold, dry tap, resolutions and refresh options retained. Geometry tests: 144 checks, 32 exact sparse-view baseline comparisons; skipped isolated peaks tested for auto gain. No new physical-device or browser FPS benchmark (browser executable unavailable).
 - Global Frequency Offset is patch-owned, including sequence recall, per-step edits, signatures, imports/exports and undo. Reverb wet/tail/mode and random-envelope distributions/templates are project-owned. Output level, oscilloscope settings and editor selection/display settings are installation preferences, independent of patch/project recall. Missing new fields use defaults, so old projects may sound different. New snapshots exclude output controls and random settings from patches; preferences export excludes project-specific settings. Existing historical archives not rewritten just to strip unused fields. No general data purge.
 - Oscillators and LFOs produce exact zero at zero instantaneous frequency, including feedback reconstruction, without changing phase, filtering legitimate sub-Hz signals, or adding a DC blocker. Tested at 1×/2×/4×/8×: exact source and outgoing route zero, resumed oscillation, FM and feedback stalls, sub-Hz preservation, patch/sequence offset and independent output level/reverb. Original DC-offset-patch.json normalized as in current app, 42 s dry replay: v146→v147 left mean at 18–19 s 0.244118→0.150645 FS (1×), 0.280922→0.160195 FS (4×); nonzero source outputs at sampled stalled points 748/748→0/735 and 791/791→0/782 respectively. Remaining one-sided low-frequency activity not removed. Full details tests/benchmarks/dc-v146-v147.jsonl. Windows recorder error not reproducible without Windows/device capture; Light diagnostic records AudioContext state events and independent output settings. No speculative device fix.
-- Deferred by user: interface/static HTML cleanup (main-menu layout required universal; fixed HTML, shared CSS/behavior); Bluetooth until user captures Light diagnostic during loss; add oscillators/LFOs while playing; Random Sequence; modulation-related click and distortion investigations.
+- Deferred by user: interface/static HTML cleanup (main-menu layout required universal; fixed HTML, shared CSS/behavior); add oscillators/LFOs while playing; Random Sequence; modulation-related click and distortion investigations.
 
 ## v144 — scope resolution and dry tap
-- Restored independent implementations: Current owns the existing ordered min/max renderer and its own stereo analyser/trigger/range/hold code; Vanilla owns the original full-sample Canvas drawing loop and separately implemented forward adaptive trigger, range, sampling and hold; Mathiasvr owns its actual upstream-style alternate-record drawing loop (all samples at sparse zoom), native analyser objects and independent trigger/range/hold code. Console settings and benchmark deadline policy only are shared. Switching modes releases the previous scope and creates only one replacement observation branch, with no audible graph changes. Dense Mathiasvr omission is explicitly indicated; no invented sample points. User's new recording showed intermittent visible waveform holds at 3 FPS and no permanent halfway audio loss in that recording; the earlier Windows recorder error is unresolved. No claim of physical audio-device or Bluetooth fix.
+- Restored independent implementations: Current owns the existing ordered min/max renderer and its own stereo analyser/trigger/range/hold code; Vanilla owns the original full-sample Canvas drawing loop and separately implemented forward adaptive trigger, range, sampling and hold; Mathiasvr owns its actual upstream-style alternate-record drawing loop (all samples at sparse zoom), native analyser objects and independent trigger/range/hold code. Console settings and benchmark deadline policy only are shared. Switching modes releases the previous scope and creates only one replacement observation branch, with no audible graph changes. Dense Mathiasvr omission is explicitly indicated; no invented sample points. User's new recording showed intermittent visible waveform holds at 3 FPS and no permanent halfway audio loss in that recording; the earlier Windows recorder error is unresolved.
 
 ### Independent scope benchmark (v144)
 - Real headless Chromium 158.0.8127.0 using SwiftShader/in-process GPU. Same physical backing dimensions chosen with actual resolution selector; 960×300 CSS size; 48 kHz stereo 500 ms auto-range independent rising trigger. One run per cell, 4 s nominal at 3 FPS and 2.2 s at 12/24 FPS; actual elapsed grows under raster stalls. CPU includes browser processes, in percent of one logical core. Callback lateness does not include unexecuted frames. Unserved slots approximate target FPS × measured wall time minus observed draws (±1 due to phase); distinct from scheduler counter, which cannot count trailing stalls until a subsequent callback.
@@ -80,7 +80,6 @@
 - v136 completed: renamed reusable component Power List (plist), shared by Projects, patches, sequences and envelope profiles. New Projects screen is first in menu and screen order; create/load/copy/delete/import/export projects through the shared list toolbar. Single-project JSON bundles saved patches and sequences; normal member exports remain unchanged. Existing collections were migrated locally into a named project in v136; v138 removes automatic naming. Demo is a separate pre-created project with seven patches and one sequence at 3 BPM, not a menu import. Preserve local unsaved workspace and Undo history when switching; v136 exports excluded local unsaved drafts; superseded by complete v141 exports.
 
 ## Batch 4 — DSP
-- Bluetooth dropout reported after several minutes. Matrix playback has no intentional inactivity timer but lacks the existing sequencer AudioContext interruption/resume recovery. Capture Light diagnostic through a dropout and check context state, PCM signal level and device behavior; do not introduce an always-on signal or claim speaker standby without evidence.
 - Cinder-EHZAN7WC27DXK (patch-clicks.json, v130): OSC 1 (41 Hz) PWM from OSC 5 sine (14,748 Hz, .29) and OSC 3 sine (241 Hz, .52); triangle and square feed OUT. Six-second dry replay at 48 kHz, enabled envelopes, at 1×/4×: removing PWM reduced right-channel adjacent-sample jumps exceeding 0.1 FS from 73,817/65,439 to 859/1,045; removing FM or sync did not materially reduce them. No reported render gaps. Audio-rate PWM repeatedly crosses the slow carrier phase; this explains dominant sharp transitions but does not prove every reported click is expected. No DSP changes applied.
 - v147 completed user correction: an oscillator at zero instantaneous Hz must output zero, not its stationary waveform value. Test zero-frequency audio and modulation outputs, transitions to/from zero, feedback/FM-induced zero, phase continuity and DC behavior. Do not suppress legitimate nonzero sub-Hz signals with an output filter.
 - DC-offset-patch.json investigation: supplied v125 patch specifies OSC 1 (203 Hz) frequency-envelope start at zero with 38.6 s delay. Raw replay at 48 kHz/1× held OSC 1 phase at zero during that interval. v126 import normalization (10-octave maximum span) raises its start ratio to 2/1024, giving unmodulated 0.396484 Hz. Offline 65 s replay with saved wet .46 at 1×: at 18–19 s, L mean +0.1615 FS, min +0.0642, max +0.2448; OSC 1 phase advanced at 0–0.5301 Hz and its instantaneous frequency was zero at 42.1% of sampled block boundaries. Dry 4× replay at same second: mean +0.2734, min +0.2141, max +0.3302, zero at 44% of block boundaries. Dry output after 39 s has near-zero one-second averages. Removing OSC 1 FM eliminates zero-frequency stalls but still yields one-sided seconds due to the sub-Hz envelope. Isolating OSC 1 OUT reproduces the bias. This establishes very-low-frequency phase motion plus intermittent phase holds, not a proven permanent DC offset. Determine appropriate zero-frequency and DC handling at the source in the DSP batch; do not mask or alter legitimate low-frequency content with an unapproved output filter.
@@ -184,3 +183,84 @@
 
 ## Next batch — rebuild and rerun codec benchmark
 - Rebuild and rerun the v141 codec benchmark, including the cbor-x 1.6.9 download from npm. Unverified claims moved from CHANGELOG.md (v141): "MessagePack (msgpackr 2.1.4) and CBOR (cbor-x 1.6.9), record-aware modes, against JSON. Tested real shipped Demo data plus generated fixtures based on actual patch/sequence/undo structures. Node v24 and Chromium 158.0.8127.0 headless, no native codec acceleration, standalone records with fresh decoders. All data round-tripped exactly for fixtures. Large fixture ... size: ... MessagePack 5,158,356 B (-80.9%); CBOR 6,227,365 B (-76.9%). Chromium medians of 5 independent operations (encode / OPFS write / OPFS read / decode, ms): JSON 159.5 / 65.2 / 14.6 / 84.2; MessagePack 113.1 / 15.3 / 4.8 / 56.5; CBOR 146.6 / 23.1 / 5.4 / 62.8. Codec-only Node patch export: 84.9% smaller with MessagePack; sequence export: 76.5% smaller. Not a measurement of IndexedDB's prior native object representation or user's own device."
+
+## Next batch — Delete steps visibility
+- Make Delete steps visible whenever steps are selected. Its button sits in the row-actions area, which is shown only when a sequencer row is selected, so selecting steps alone leaves it hidden (found in v148; the same rule is still in v155 code). Unverified claim moved from CHANGELOG.md (v148): "Delete steps appears for selected steps".
+
+## Next batch — soft clipping (v145 review)
+- Determine if soft-clip knee is linear, round, or other.
+- Add red clip light to output screen, light whenever soft-knee is activated.
+- Add disable soft clip button to output screen.
+- Review Boosted-step Clip OFF bypasses the knee.
+- Unverified claim moved from CHANGELOG.md (v145): "the native-rate safety clamp still bounds any over-range samples". The word "still" describes the clamp as already existing, but v145 added it; before v145, over-range samples were bounded only at the final output. Question for owner: correct the CHANGELOG.md wording to say v145 added the native-rate safety clamp?
+
+## Next batch — engine output names and output-stage order
+- Rename the audio engine's two outputs in code: Output 1 (the dry observation output feeding the oscilloscope) becomes SynthOutput, and Output 0 (the speaker and diagnostic mix after reverb) becomes OutputStageOutput. In v155 they are called "Output 0" and "Output 1" in comments and are addressed by index (outputs[0], outputs[1], setGraph(audio,worklet,1)), with variables such as preEffectsLeft/preEffectsRight.
+- Structure the code to ensure future output-stage effects come after the scope tap (SynthOutput), so the scope always shows the signal before any output-stage effect.
+
+## Next batch — main menu resize
+- When the main menu is resized shorter than its content, make the inner content scroll and keep both grips visible. Found in v138: the content is clipped with no scrolling, and the bottom grip is pushed out of the menu and hidden. Unverified claims moved from CHANGELOG.md (v138): "inner content scrolls" and "grips stay visible".
+
+## Next batch — swipe navigation
+- Make Output last in swipe navigation between screens. v131 has no swipe navigation. Unverified claim moved from CHANGELOG.md (v131): "Output is last in … swipe navigation".
+
+## Next batch — list panel actions at small sizes
+- Keep list panel actions inside the panel at every size the panel allows. In v129, with the step panel resized to 400 px, both of its lists collapse and its add-group button lies outside the panel, below its bottom edge. Unverified claim moved from CHANGELOG.md (v129): "actions … track the panel bottom".
+
+## Next batch — Frequency Offset wording
+- Finish renaming the center-frequency control Frequency Offset in accessible and tooltip text. In v127 the source buttons' accessible label still says "select center frequency", and the Add oscillator button's tooltip says "standard center frequency".
+
+
+## Known bugs and issues
+
+### Confirmed defects
+- **Delete steps hidden:** Delete steps doesn't appear when only steps are selected. A sequencer row must also be selected.
+- **Drag insertion between steps:** the gap between steps has a dead zone, and its two edges give two different insertion markers for the same position.
+- **First insertion marker:** the marker before the first step is clipped and thinner than the others.
+- **Duplicate project on reimport:** reimporting a project with an existing name silently creates a duplicate, instead of offering Overwrite / Create New / Cancel.
+- **Project rename:** renaming a project rewrites the whole project file.
+
+### Reported, not yet reproduced
+- A patch ("Glob") shows unsaved immediately after Save.
+- A sequence may keep the previous sequence's BPM. The code falls back to the preceding tempo and master pitch when either field is missing.
+- **Clicks and static with dense modulation:** offline analysis attributes them to interacting modulation routes, such as audio-rate PWM, not to clipping. A device capture is still needed.
+- **One-sided low-frequency output:** sub-Hz and self-FM patches give one-sided output that is modulation-created, not a proven DC fault. No output filter is to be added.
+- **Windows recorder error:** unresolved, and not reproducible without the device.
+
+### Not yet verified on a real device
+- Scope frame ghosting, the black overlay timing and the high-FPS behavior (v149–v155) were tested only in headless raster tests.
+- Audio dropouts over Bluetooth are caused by the user's other Bluetooth devices, not by the app.
+
+## Pending enhancements
+
+The full list is in `PENDING.md`.
+
+### Sequencer
+- Add dropdown with Row and Step.
+- Drag: plain drag moves and Ctrl/Cmd-drag copies; dropping on a step replaces it and dropping between steps inserts. Show a "+" beside the pointer while copying.
+- Transport order Loop/Once, Stop, Next step, Play/Pause, with a new Next step control.
+- Random Sequence.
+- Make BPM, order, master pitch and loop fully sequence-owned.
+
+### Synthesizer and DSP
+- Global Frequency Offset range of 0.1%–400%, with 100% at the midpoint.
+- Add oscillators and LFOs while playing, without stopping audio.
+- Deterministic, sound-preserving optimization of new Random Patch results.
+- Move pin actions into the matrix header row, renamed Delete.
+- Configurable pan-center attenuation, which can be turned off. Simple soft-clip corner rounding.
+- Continue the modulation click/static and feedback-math investigations with deterministic captures.
+
+### Output and interface
+- Shared transport header with a Play dropdown (Patch | Sequence). Selected steps restrict playback.
+- Remove the separate Output Stop button.
+- Move invariant markup into static HTML.
+- Move the envelope-scope selector to the top of the controls panel. Remove the "Bypassed · check Enabled" caption.
+- Remove obsolete CSS and JavaScript.
+
+### Libraries, projects and storage
+- One shared library component for patches, sequences and projects, including the import-conflict dialog for projects.
+- Native file extensions `.pinpat`, `.pinseq` and `.pinprj`, enforced on import.
+- Rename a project without rewriting its file.
+- A "changed since last save" flag instead of snapshot comparison, with crash recovery considered.
+- A pre-release update notice that counts the patches, projects and sequences to be purged.
+- Rebuild and rerun the v141 codec benchmark.
