@@ -1,0 +1,35 @@
+{
+  "runs": [
+    {
+      "output": "entry43.log",
+      "command": "node entry43-v137-output-layout.cjs /tmp/v137 /tmp/claude-0/s/695442131613/scratchpad/v137/out/screens > /tmp/claude-0/s/695442131613/scratchpad/v137/out/entry43.log 2>&1",
+      "exitCode": 0,
+      "startUtc": "2026-12-11T00:27:49.314Z",
+      "endUtc": "2026-12-11T00:27:53.344Z",
+      "node": "v22.23.5",
+      "playwright": "1.65.2",
+      "chromium": "Google Chrome for Testing 158.0.8127.88",
+      "chromiumPath": "/usr/bin/google-chrome (shell wrapper exec-ing /opt/pw-browsers/chromium, adds --no-sandbox when run as root, which this run was)",
+      "commit": "42a268216fac09f37c16c119ee0a116d2ed40b5c6ee9f6fc2da8f3fa185a7089",
+      "commitShort": "42a2682",
+      "commitVersion": "v137",
+      "script": "entry43-v137-output-layout.cjs",
+      "scriptSha256": "76440217147d900713da08378e007718b9eb0ebbd9cca8482d691bba6828970f",
+      "screenshots": [
+        "screens/output-1000-locked.png",
+        "screens/output-1000-unlocked.png",
+        "screens/output-400-locked.png",
+        "screens/output-400-unlocked.png",
+        "screens/output-600-locked.png",
+        "screens/output-600-unlocked.png",
+        "screens/output-650-locked.png",
+        "screens/output-650-unlocked.png",
+        "screens/output-651-locked.png",
+        "screens/output-651-unlocked.png",
+        "screens/output-700-locked.png",
+        "screens/output-700-unlocked.png"
+      ]
+    }
+  ],
+  "notes": "CUR=/tmp/v137 (git archive 42a2682). Script saved verbatim from the request into a separate scratch directory, with Playwright installed beside it via npm init -y and PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install playwright@1.65.2 (same version as the earlier runs); the script resolves playwright from its own directory. Run once from that directory with CHROMIUM_PATH=/usr/bin/google-chrome and wrapped in timeout 1800; stdout+stderr captured together, unaltered. PNGs copied unmodified. Start/end times from date -u immediately around the command."
+}
