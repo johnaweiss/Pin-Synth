@@ -2213,7 +2213,7 @@ function syncEditedLibrary(){
 function missingPatch(assignment){return !!assignment?.startsWith('saved:')&&!presets.some(p=>'saved:'+p.name===assignment);}
 function stepPatchLabel(assignment,detailed=false){
  if(missingPatch(assignment))return detailed?'Missing Patch: '+assignment.slice(6):'Missing Patch';
- return assignment==='current'?'Current':assignment==='random'?'Random':assignment==='none'?'No patch':assignment==='mute'?'Mute':assignment==='open'?'Open':assignment.slice(6);
+ return assignment==='random'?'Random':assignment==='none'?'No patch':assignment==='mute'?'Mute':assignment==='open'?'Open':assignment.slice(6);
 }
 function renderSequenceStepAssignment(i){
  if(!visibleConsole('sequencer-panel'))return;
@@ -2231,11 +2231,11 @@ function renderSequenceAssignments(){
 }
 // One shared, scrollable listbox for all steps (no library-sized dropdown on each card).
 function validFixedPatch(value,saved=new Set(presets.map(p=>'saved:'+p.name))){
- return value==='current'||value==='none'||specialStep(value)||saved.has(value);
+ return value==='none'||specialStep(value)||saved.has(value);
 }
 function cleanStepAssignments(step,saved){
  let changed=false;
- if(!patchAssignment(step.patch)){step.patch='current';changed=true;}
+ if(!patchAssignment(step.patch)){step.patch='none';changed=true;}
  if(step.fixedPatch!==undefined&&!validFixedPatch(step.fixedPatch,saved)){delete step.fixedPatch;changed=true;}
  if(step.randomGroup){
   const group=[...new Set(step.randomGroup.filter(x=>saved.has(x)))];
@@ -2263,7 +2263,7 @@ function openStepPane(i){
  selectSequenceStep(i,false,false,true);stepPaneIndex=i;
  $('step-patch-search').value='';$('step-group-search').value='';
  const step=sequence.steps[i],base=stepBaseAssignment(step),last=stepVoice(i);
- stepPaneChoice=base==='random'?(last===null?'current':last??step.fixedPatch)??null:base;
+ stepPaneChoice=base==='random'?(last??step.fixedPatch)??null:base;
  stepPaneGroupChoice=step.randomGroup?.includes(stepPaneChoice)?stepPaneChoice:null;seqPickers[i]?.setAttribute('aria-expanded','true');
  $('step-pane').hidden=false;renderStepPane();
 
@@ -2272,17 +2272,17 @@ function stepListbox(id,choices,selected,choose,disabled=false){
  const managed=managedLists.get(id);if(managed)managed.render(choices,selected,choose,disabled);else renderPowerList($(id),choices,selected,choose,disabled);
 }
 function stepBaseAssignment(step){
- const base=specialStep(step.patch)&&step.patch!=='random'?(step.resumePatch??'current'):step.patch;
- return specialStep(base)&&base!=='random'?'current':base;
+ // A Mute or Open step with no earlier patch has no patch.
+ const base=specialStep(step.patch)?(step.resumePatch??'none'):step.patch;
+ return specialStep(base)?'none':base;
 }
 function stepScopeVoice(i){
  const step=sequence.steps[i];if(!step)return undefined;
  if(!specialStep(step.patch))return stepVoice(i);
  if(!step.resumePatch)return undefined;
  const base=stepBaseAssignment(step);
- if(base==='current')return null;
  if(base==='none')return undefined;
- if(base==='random')return step.fixedPatch==='current'?null:step.fixedPatch?.startsWith('saved:')?step.fixedPatch:undefined;
+ if(base==='random')return step.fixedPatch?.startsWith('saved:')?step.fixedPatch:undefined;
  return base;
 }
 // Solo is only available on a step with an assigned and available patch, or available random
@@ -2303,7 +2303,6 @@ function stepPaneEditVoice(){
  const step=sequence.steps[stepPaneIndex];if(!step)return undefined;
  const base=stepBaseAssignment(step);
  // A fixed assignment belongs to the step, not the listbox's highlight.
- if(base==='current')return null;
  if(base?.startsWith('saved:')&&validFixedPatch(base))return base;
  return undefined;
 }
@@ -2371,7 +2370,7 @@ function renderStepPane(){
  $('step-edit-patch').title=random?'Turn off Random Patch to edit this step':'Open the selected step patch in Matrix';
  if(!anyRandom&&!$('step-random-group-panel').hidden)managedLists.get('step-random-group')?.clear();
  $('step-random-group-panel').hidden=!anyRandom;
- const choices=patchChoices('step-patch-search',null,[['current','Current patch']]);
+ const choices=patchChoices('step-patch-search');
  if(!validFixedPatch(stepPaneChoice))stepPaneChoice=null;
  stepListbox('step-patch-list',choices,stepPaneChoice,value=>{
   stepPaneChoice=value;assignStepPatch(stepPaneIndex,value,true);
@@ -2418,11 +2417,11 @@ function cloneDefined(obj){return Object.fromEntries(Object.entries(obj).map(([k
 function toggleStepRandom(){
  const i=stepPaneIndex,step=sequence.steps[i];if(!step)return;
  const random=editStepIndices(i).every(j=>stepBaseAssignment(sequence.steps[j])==='random');
- let fixed=stepBaseAssignment(step)==='random'?(validFixedPatch(step.fixedPatch)?step.fixedPatch:'current'):stepBaseAssignment(step);
- if(specialStep(fixed))fixed='current';
+ let fixed=stepBaseAssignment(step)==='random'?(validFixedPatch(step.fixedPatch)?step.fixedPatch:'none'):stepBaseAssignment(step);
+ if(specialStep(fixed))fixed='none';
  editStepSettings(i,other=>{
-  const base=stepBaseAssignment(other);let fallback=base==='random'?other.fixedPatch??'current':base;
-  if(specialStep(fallback))fallback='current';
+  const base=stepBaseAssignment(other);let fallback=base==='random'?other.fixedPatch??'none':base;
+  if(specialStep(fallback))fallback='none';
   const assignment=random?fallback:'random';
   return { ...(other.patch==='mute'||other.patch==='open'?{resumePatch:assignment}:{patch:assignment}),fixedPatch:random?undefined:fallback };
  });
@@ -3089,7 +3088,7 @@ function stepVoice(i){
   if(last!==undefined){const voice=last==='Current patch'?null:'saved:'+last;if(patchForVoice(voice))return voice;}
   return seqRandomVoices.get(i);
  }
- return specialStep(assignment)||assignment==='none'?undefined:assignment==='current'?null:assignment;
+ return specialStep(assignment)||assignment==='none'?undefined:assignment;
 }
 function showSelectedStep(){
  if(seqSelected<0)return;
@@ -3313,8 +3312,8 @@ function updateSequence(deferSave=false,kind="transport",indexMap=null){
 }
 function assignStepPatch(i,requested,fromPane=false){
  const step=sequence.steps[i];if(!step)return;
- if(requested!=='random'&&!specialStep(requested)&&!ensureCapacityFor(patchForVoice(requested==='current'?null:requested),step.drafts))return;
  if(requested!=='random'&&!validFixedPatch(requested))return;
+ if(requested!=='random'&&!specialStep(requested)&&!ensureCapacityFor(patchForVoice(requested),step.drafts))return;
  if(fromPane&&step.patch==='random'&&!specialStep(requested)){
   editStepSettings(i,other=>other.patch==='random'?{fixedPatch:requested}:{patch:requested,fixedPatch:undefined});
  }else{
@@ -3331,7 +3330,7 @@ function auditionStepPatch(i,requested,fromPane=false){
  seqExplicitEdit=false;
  // Selecting an already assigned patch must always trigger it, and a
  // selected entry in a random group's full list previews that exact voice.
- const voice=requested==='current'?null:requested;
+ const voice=requested;
  if(!ensureCapacityFor(patchForVoice(voice),sequence.steps[i]?.drafts))return;
  const patch=stepPatchFor(i,voice);if(!patch)return;
  finishSliderEdit();
@@ -3749,7 +3748,7 @@ async function saveSequence(forceNew=false,requestedName=null){
 }
 function normalizeSequenceSteps(steps,saved=new Set(presets.map(p=>'saved:'+p.name))){
  return steps.map(step=>{
-  const next={pitch:Number.isFinite(step?.pitch)?configuredValue(step.pitch,config.sequencePitch):config.sequencePitch.default,patch:patchAssignment(step?.patch)?step.patch:'current'};
+  const next={pitch:Number.isFinite(step?.pitch)?configuredValue(step.pitch,config.sequencePitch):config.sequencePitch.default,patch:patchAssignment(step?.patch)?step.patch:'none'};
   if(validFixedPatch(step?.fixedPatch,saved))next.fixedPatch=step.fixedPatch;
   if(Array.isArray(step?.randomGroup)&&step.randomGroup.length){next.randomGroup=[...new Set(step.randomGroup)];}
   if(step?.randomPitch===true)next.randomPitch=true;
@@ -3930,7 +3929,8 @@ function clearSelectedSequenceRows(){
 }
 function addSequenceRow(){
  beginSequenceChange();
- const patch='mute';
+ // A new step has no patch assigned.
+ const patch='none';
  sequenceHistory.at(-1).indexMap=[...sequence.steps.map((_,i)=>i),...Array(sequenceRowSize).fill(-1)];
  replaceSequenceSteps([...sequence.steps,...Array.from({length:sequenceRowSize},()=>({pitch:config.sequencePitch.default,patch}))]);
 }
@@ -4085,7 +4085,7 @@ function supportedSavedSequence(item){
 }
 function setupSequence(){
  const tempo=config.sequenceTempo,pitch=config.sequencePitch,masterPitch=config.sequenceMasterPitch;
- sequence={tempo:tempo.default,masterPitch:masterPitch.default,mode:'forward',playMode:'loop',voiceDrafts:{},currentPatch:null,steps:Array.from({length:config.sequencer.steps},(_,i)=>({pitch:configuredValue(pitch.default+[0,7,3,12,0,-5,7,3][i%8],pitch),patch:'current'}))};
+ sequence={tempo:tempo.default,masterPitch:masterPitch.default,mode:'forward',playMode:'loop',voiceDrafts:{},currentPatch:null,steps:[{pitch:pitch.default,patch:'none'}]};
  try{
   let saved=storage.read(sequenceKey,null);if(saved&&!supportedSavedSequence({name:'Current',sequence:saved})){storage.write(sequenceKey+':unsupported',saved);error('The previous working sequence uses an unsupported format and was retained separately.');saved=null;}const p=normalizeSequencePerformance(saved);
   if(Number.isFinite(p.tempo))sequence.tempo=p.tempo;

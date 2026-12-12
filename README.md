@@ -100,7 +100,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 - **Saved status:** the patch picker shows "unsaved" only for real edits. Unused extra instrument capacity doesn't count as an edit.
 
 ### Sequencer
-- Steps are arranged in rows of four. Each step has a pitch offset, a volume and a patch: Current, a named patch, Random, Mute, Open or no patch. A step with no patch plays nothing for its duration. A step whose saved patch is missing shows "Missing Patch" and plays nothing. A Random step plays nothing while no saved patch exists.
+- Steps are arranged in rows of four. Each step has a pitch offset, a volume and a patch: a named patch, Random, Mute, Open or no patch. Current can't be assigned to a step. A new step has no patch assigned, and a Mute or Open step with no earlier patch returns to no patch when Mute or Open is turned off. A step with no patch plays nothing for its duration. A step whose saved patch is missing shows "Missing Patch" and plays nothing. A Random step plays nothing while no saved patch exists.
 - Sequence-owned settings: tempo (BPM), master pitch, Order (Forward / Random order), and Loop or Once.
 - Steps can be selected, duplicated, deleted, moved and copied (drag), and rows can be selected for row operations.
 - A step's patch can be opened in the Synthesizer and edited in an isolated session, then returned to the step.
@@ -218,14 +218,14 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
 #### Step pane
 ![Step pane](docs/gui/step-pane.png)
 - It opens from a step's patch button. Its title is "Step N · patch name"; clicking the title closes it.
-- Edit patch: open this step's patch in the Synthesizer for an isolated edit (see "Editing a step's patch" below). It is enabled only when the step's patch is Current or a saved patch; for a Random step its tooltip says "Turn off Random Patch to edit this step".
+- Edit patch: open this step's patch in the Synthesizer for an isolated edit (see "Editing a step's patch" below). It is enabled only when the step's patch is a saved patch; for a Random step its tooltip says "Turn off Random Patch to edit this step".
 - Duplicate: opens the Duplicate dialog (number of copies, inserted after the selection).
 - Mute: the step is silent. Open: the step continues the previous note. Solo: while any step is soloed, every non soloed step plays nothing; more than one step can be soloed. Solo is only available on steps that have an assigned and available patch or available random patches (not on Open, No patch or Missing Patch steps, or on Random steps when no saved patches exist). Auditioning is still available on non-soloed steps during pause/stop mode. Solo and Mute are mutually exclusive: Solo on a Mute step replaces Mute. A soloed Random step plays a random patch, the same as a non-soloed one.
 - All steps / Same patch: when one is on, changes made in the pane apply to every step, or to every step with the same patch, instead of only to the selected steps. Same patch is disabled when the step has no single patch. Changing the step selection turns both off.
 - Random Patch: the step plays a random patch from its Random Group. An empty group means all saved patches.
 - Random Pitches: the step plays a random pitch.
 - Step volume, and Clip ON/OFF (soft clip for boosted steps).
-- All patches list (Current patch and every saved patch): choosing one assigns it to the step. Random steps also show the Random Group list, with Add and Remove.
+- All patches list (every saved patch): choosing one assigns it to the step. Random steps also show the Random Group list, with Add and Remove.
 
 ![Step pane of a Random step](docs/gui/step-pane-random-group.png)
 ![Duplicate dialog](docs/gui/duplicate-dialog.png)
@@ -247,7 +247,7 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
   - Choosing a patch in the Saved patches panel loads it into the Matrix.
 - **Building a sequence:**
   - In the Sequencer, add rows and set each step's pitch.
-  - Open a step's pane from its patch button, then choose its patch (Current patch, a saved patch, Random Patch, Mute or Open), volume and clip.
+  - Open a step's pane from its patch button, then choose its patch (a saved patch, Random Patch, Mute or Open), volume and clip.
   - Select steps or rows to duplicate, delete, copy or move them.
   - Set Tempo, Order and Pitch Offset, and Loop or Once.
   - Save names the sequence.
@@ -262,7 +262,7 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
   ![Sequencer while playing](docs/gui/sequencer-playing.png)
   ![Synthesizer while the sequence plays](docs/gui/synthesizer-during-sequence.png)
 
-### Current behaviour that PENDING.md entry 24 changes
+### Current behaviour that PENDING.md entry 18 changes
 - Selecting a step (its number, or its patch button) also loads that step's patch into the Synthesizer. While the step stays selected, opening the Synthesizer shows "Editing step N · patch" without Edit patch, and Matrix edits are stored in that step as its own copy of the patch. With the step pane's All steps or Same patch on, the copy goes into every step, or every step with the same patch.
 - During playback with no step selected, Synthesizer edits are stored in the sounding step's copy.
 - The Import dialog's "local sound edits" are those per-step copies.

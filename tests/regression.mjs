@@ -487,7 +487,7 @@ for(const field of ['delay','sustain','startLevel','endLevel']){
 
  }
  const eligible=app.testStepEditEligibility(p);
- check(eligible[0]===undefined&&eligible[1]==='saved:'+p.name&&eligible[2]===null&&eligible[3]===undefined,'Random Patch disables Edit patch, including solo and muted Random steps; fixed and Current remain editable');
+ check(eligible[0]===undefined&&eligible[1]==='saved:'+p.name&&eligible[2]===undefined&&eligible[3]===undefined,'Random Patch disables Edit patch, including solo and muted Random steps; a saved patch is editable; Current is not a step assignment');
  const picked=await app.testSequenceEdits(p,config,{scope:'same',pick:true});
  const sel=picked.selection,voice='saved:'+p.name;
  check(sel.explicit&&sel.voice===voice&&sel.pane===0&&sel.choice===voice,'recall in named edit preserves original name and step pane');

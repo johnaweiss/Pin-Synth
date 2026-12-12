@@ -87,9 +87,6 @@
    - Dead code to confirm (src/js/app.mjs, clearSequenceEnvelopeEdits): The app's own sequenceEnvelopeEdits map, which the same function clears, also appears never to be filled. I haven't confirmed that one yet.
    - The code this entry removes is saved, for possible later reuse, in step-patch.md ("Step patch editing session" and "Per-step and per-sequence patch copies").
 19. Step patch assignment.
-   - Current can't be assigned to a step. Only named saved patches, and Random Patch, can be assigned.
-   - The default patch assigned to a new step is nothing.
-   - A Mute or Open step with no earlier patch returns to nothing when Mute or Open is turned off (v156 uses Current).
    - Following the pre-release rule, purge stored projects, sequences and app state that hold a step assigned Current, or a sequence copy of Current, or per-step drafts or unsaved patch drafts (entry 18). Task: write the purge as a development-only script, external to the app and not part of it; it deletes each whole stored project or sequence that holds any of these. Existing: there is no purge code.
    - Task: prevent loading any sequence created with any earlier app version. Stored sequences and projects are supposed to carry the app version in their data or metadata. Existing: export files carry applicationVersion, and import only checks that it is an integer; saved sequence records in browser storage (name, createdAt, sequence) carry no version; the project index stores its own format version, not the app version; stored project files not yet checked.
 
