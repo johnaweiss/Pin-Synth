@@ -87,7 +87,7 @@
 19. Move matrix pin-operation controls into the unused left part of the matrix stats/header row above source/oscillator headers, including the pin removal action. Rename that action "Delete"; preserve context/selection-dependent behavior and use the existing shared button components. Retain connection count/legend on the right and responsive wrapping.
 
 ### Matrix randomize buttons
-32. Rename the Matrix's "Random Envelopes" button "Randomize Settings". It randomizes all settings, including envelopes, center frequencies, etc., except patch connections. Existing: it randomizes only envelopes.
+32. Rename the Matrix's "Random Envelopes" button "Randomize Settings". It randomizes all settings, including envelopes, center frequencies, etc., except patch connections. Existing code, which this task changes: the Random Envelopes button randomizes only envelopes.
 33. Rename the Matrix's "Random Patch" button "Random Connections", so the Matrix's patch generator isn't confused with the Random Patch step assignment.
 
 ### Future batch — Matrix interface controls
@@ -145,5 +145,5 @@
 31. Step patch preloading. All preloading tasks, for named patches and Random Patch, stay at the bottom of PENDING.md.
    - Hidden copies in steps are allowed only for performance (to make stepping faster); each must be a copy of a saved, named patch, and the user never sees or edits it.
    - Task: load the hidden copy of a named patch into a step when the patch is assigned to the step.
-   - Task: for a step assigned Random Patch, preload only the next random patch, at the first opportunity after the last time the step was played. A step assigned Random Patch can draw from hundreds or thousands of patches, too many to preload them all.
-   - Existing: when the sequence starts, and while it runs whenever that set of patches changes, the app sends the engine a copy of every saved patch assigned to a step (the sequence's edited copy instead, where one exists), or of the entire saved library if any step is assigned Random Patch, plus the patch of the step now sounding; steps go with their own edited copies, and Current goes at start.
+   - Task: for a step assigned Random Patch, preload only its next randomly selected patch into that step, at the first opportunity after the last time the step was played. A step assigned Random Patch can draw from hundreds or thousands of patches, too many to preload them all.
+   - Existing code, which this entry replaces: when the sequence starts, the app sends the engine a copy of every saved patch assigned to a step; if the sequence has a step assigned Random Patch, it sends the entire saved library, and the engine picks each random patch itself when the step plays.
