@@ -4,24 +4,24 @@
 
 ### Next batch — remove Current step patch
 1. Remove Current step patch.
-   - Task: remove the sequence copy of Current (sequence.currentPatch) and the shared-Current editing code (one copy of Matrix edits shared by every Current step: sharedCurrentEdit, rememberSharedCurrentPatch, step.drafts.current), so the app creates no new data holding Current. Existing: Current can't be assigned to a step. Every sequence still saves its own copy of Current and sends it to the engine, which plays it when a step's chosen patch is unavailable. sharedCurrentEdit and rememberSharedCurrentPatch are unreachable, but step.drafts.current is still written when a Random step falls back to Current and its edits are stored.
+   - Target: remove the sequence copy of Current (sequence.currentPatch) and the shared-Current editing code (one copy of Matrix edits shared by every Current step: sharedCurrentEdit, rememberSharedCurrentPatch, step.drafts.current), so the app creates no new data holding Current. Currently: Current can't be assigned to a step. Every sequence still saves its own copy of Current and sends it to the engine, which plays it when a step's chosen patch is unavailable. sharedCurrentEdit and rememberSharedCurrentPatch are unreachable, but step.drafts.current is still written when a Random step falls back to Current and its edits are stored.
 
 ## Patch copies
 
 ### Next batch — remove patch copies in steps
 2. Patch copies in steps.
-   - Task: remove the code that stores edited patch copies in steps and sequences, so a step or sequence has no way to hold a copy that deviates from a saved, named patch. No check for deviating copies. Hidden copies of saved patches, for performance, are in entry 31. Existing: steps hold their own edited copies of their patches (step.drafts), and sequences hold edited copies of the patches they use (sequence.voiceDrafts); the code calls both "drafts".
-   - Selecting a step in the Sequencer doesn't load its patch into the Matrix. Current stays loaded in the Matrix unless the user clicks Edit patch in a step, or loads a different patch from browser storage through the Matrix loading operation. Matrix edits are never stored in a step, whether a step is selected or the sequence is playing. Existing: selecting a step loads its patch into the Matrix, and Matrix edits are stored in that step as its own copy; during playback with no step selected, Matrix edits are stored in the sounding step's copy.
+   - Target: remove the code that stores edited patch copies in steps and sequences, so a step or sequence has no way to hold a copy that deviates from a saved, named patch. No check for deviating copies. Hidden copies of saved patches, for performance, are in entry 31. Currently: steps hold their own edited copies of their patches (step.drafts), and sequences hold edited copies of the patches they use (sequence.voiceDrafts); the code calls both "drafts".
+   - Selecting a step in the Sequencer doesn't load its patch into the Matrix. Current stays loaded in the Matrix unless the user clicks Edit patch in a step, or loads a different patch from browser storage through the Matrix loading operation. Matrix edits are never stored in a step, whether a step is selected or the sequence is playing. Currently: selecting a step loads its patch into the Matrix, and Matrix edits are stored in that step as its own copy; during playback with no step selected, Matrix edits are stored in the sounding step's copy.
 
 ### Next batch — draft naming
 3. Draft naming.
-   - Task: "draft" means any unsaved object, qualified by kind: "draft patch", "draft sequence" or "draft project", never bare "draft". Rename the code to match. Existing: the code uses bare "draft" for a project's unsaved working state (p.draft, hasDraft, localDraftSnapshot), and for patch copies inside steps and sequences (step.drafts, voiceDrafts, seqVoiceDrafts, validatedDrafts, draftId, stepDraftId, draftMap), which entry 2 removes.
+   - Target: "draft" means any unsaved object, qualified by kind: "draft patch", "draft sequence" or "draft project", never bare "draft". Rename the code to match. Currently: the code uses bare "draft" for a project's unsaved working state (p.draft, hasDraft, localDraftSnapshot), and for patch copies inside steps and sequences (step.drafts, voiceDrafts, seqVoiceDrafts, validatedDrafts, draftId, stepDraftId, draftMap), which entry 2 removes.
 
 ## Purge
 
 ### Next batch — purge script
 4. Purge script.
-   - Following the pre-release rule, purge stored projects, sequences and app state that hold a step assigned Current, or a sequence copy of Current (entry 1), or edited patch copies in steps or sequences (entry 2), or the bare "draft" names that entry 3 renames. Task: write the purge as a development-only script, external to the app and not part of it; it deletes each whole stored project or sequence, and the app state, that holds any of these. Existing: there is no purge code.
+   - Following the pre-release rule, purge stored projects, sequences and app state that hold a step assigned Current, or a sequence copy of Current (entry 1), or edited patch copies in steps or sequences (entry 2), or the bare "draft" names that entry 3 renames. Target: write the purge as a development-only script, external to the app and not part of it; it deletes each whole stored project or sequence, and the app state, that holds any of these. Currently: there is no purge code.
    - During the pre-release period, every update can be accompanied by this script, which purges non-compliant sequences, if any.
 
 ## Audio engine
@@ -67,9 +67,9 @@
 
 ### Next batch — app start and new project
 14. App start and new project.
-   - Task: app start loads the project that was active at last exit. First start, or any start with no project active at last exit, loads a new, unsaved project named "New Project". Existing: start-up reopens the active project recorded in the project index, or the unnamed project; on first start (no project index) the app creates the Demo project and an unnamed project ("Unsaved"), which captures the built-in fallback sequence of 1 step with no patch.
-   - Task: the first save of "New Project" forces Save As, to prevent saving with the name "New Project". Existing: not checked.
-   - Task: a new project has no loaded patch, and gets an unnamed, unsaved sequence with 1 unassigned step (no patch). Existing: a new project opens with an empty sequence (no steps) and the Matrix reset to its default patch.
+   - Target: app start loads the project that was active at last exit. First start, or any start with no project active at last exit, loads a new, unsaved project named "New Project". Currently: start-up reopens the active project recorded in the project index, or the unnamed project; on first start (no project index) the app creates the Demo project and an unnamed project ("Unsaved"), which captures the built-in fallback sequence of 1 step with no patch.
+   - Target: the first save of "New Project" forces Save As, to prevent saving with the name "New Project". Currently: not checked.
+   - Target: a new project has no loaded patch, and gets an unnamed, unsaved sequence with 1 unassigned step (no patch). Currently: a new project opens with an empty sequence (no steps) and the Matrix reset to its default patch.
 
 ### Next batch — patch deletion redo
 15. Fix: after deleting a saved patch and undoing the deletion, Redo does not delete the patch again.
@@ -87,7 +87,7 @@
 19. Move matrix pin-operation controls into the unused left part of the matrix stats/header row above source/oscillator headers, including the pin removal action. Rename that action "Delete"; preserve context/selection-dependent behavior and use the existing shared button components. Retain connection count/legend on the right and responsive wrapping.
 
 ### Matrix randomize buttons
-32. Rename the Matrix's "Random Envelopes" button "Randomize Settings". It randomizes all settings, including envelopes, center frequencies, etc., except patch connections. Existing code, which this task changes: the Random Envelopes button randomizes only envelopes.
+32. Rename the Matrix's "Random Envelopes" button "Randomize Settings". Target: it randomizes all settings, including envelopes, center frequencies, etc., except patch connections. Currently: the Random Envelopes button randomizes only envelopes.
 33. Rename the Matrix's "Random Patch" button "Random Connections", so the Matrix's patch generator isn't confused with the Random Patch step assignment.
 
 ### Future batch — Matrix interface controls
@@ -103,7 +103,7 @@
    - Because Current can't be assigned to a step (entry 1), editing a step's patch is simply a normal patch editing session, eliminating special handling and the step editing session indicator with its Return to step button.
    - The Edit patch button remains in the step pane. On click, the step's patch loads into the Matrix through the normal load operation, the same as loading a patch from browser storage through the list component, and the Matrix behaves as a normal patch editing session. The Matrix is never linked to a step, even if the user clicked Edit patch on a step.
    - There is only one definition of ending a patch edit, the same however the patch got loaded into the Matrix, using the same code: when something else gets loaded into the Matrix (including a step's patch loaded by Edit patch), when the Matrix is cleared, or when the app is closed. Closing an edit that has unsaved changes asks the user's approval. If the Matrix holds an unsaved patch, the user is asked to save or discard it before another patch is loaded (including a step's patch loaded by Edit patch), or when the user clears the Matrix by clicking New, identical to normal patch editing.
-   - On Save, or on Save As onto an existing patch's name, which overwrites that patch, every step assigned that patch gets the new patch of the same name, because a step's assigned patch is based on its saved name. Steps with other patches are unchanged. Existing: in v156 Save As onto an existing name is refused ("That name is already in use.").
+   - On Save, or on Save As onto an existing patch's name, which overwrites that patch, every step assigned that patch gets the new patch of the same name, because a step's assigned patch is based on its saved name. Steps with other patches are unchanged. Currently: in v156 Save As onto an existing name is refused ("That name is already in use.").
    - Live sequence preview: live preview any patch being edited in the steps it's assigned to, if/when the sequence is played. This holds however the patch got loaded into the Matrix: loaded manually from storage through the patch list component in the Matrix, or loaded by clicking Edit patch on a step. If the Matrix is then cleared or loaded with a different patch without saving the patch changes, the assigned steps retain the saved version of the patch.
    - Add an enable/disable button to the Matrix editor for live sequence preview, to hear unsaved patch edits in a playing sequence. With it turned off, sequences play the saved patch instead of the unsaved edits. When no saved patches exist, a Random step plays the patch in the Matrix only if this button is enabled; otherwise it plays nothing.
    - Loading any patch from storage, editing it and clicking Save or Save As behaves the same way, and both scenarios share the same code and operations.
@@ -111,7 +111,7 @@
    - Dead code to confirm (src/js/app.mjs, clearSequenceEnvelopeEdits): The app's own sequenceEnvelopeEdits map, which the same function clears, also appears never to be filled. I haven't confirmed that one yet.
    - The code this entry and entry 2 remove is saved, for possible later reuse, in step-patch.md ("Step patch editing session" and "Per-step and per-sequence patch copies").
 23. Sequence version blocking.
-   - Task: prevent loading any sequence created with any earlier app version. Stored sequences and projects are supposed to carry the app version in their data or metadata. Existing: export files carry applicationVersion, and import only checks that it is an integer; saved sequence records in browser storage (name, createdAt, sequence) carry no version; the project index stores its own format version, not the app version; stored project files not yet checked.
+   - Target: prevent loading any sequence created with any earlier app version. Stored sequences and projects are supposed to carry the app version in their data or metadata. Currently: export files carry applicationVersion, and import only checks that it is an integer; saved sequence records in browser storage (name, createdAt, sequence) carry no version; the project index stores its own format version, not the app version; stored project files not yet checked.
 
 ### Next batch — sequence transport ownership and editing
 24. Make BPM, order, master pitch and loop fully sequence-owned. Verify BPM, play direction/order, master pitch offset, and loop/once are sequence-owned across saving, loading, importing, project switching, undo, and deferred rendering of the Sequencer console. Use sequences with intentionally different values and compare actual transport as well as displayed controls. The supplied Scope tests project explicitly stores 3 BPM, Forward, 0 semitones, Once in both the saved sequence and workspace; screenshot shows those expected numeric/order values. User reports possible retention of previous BPM; investigate rather than presume a defect. Current restoreSequenceArrangement falls back to preceding tempo/masterPitch if either field is missing; require current-format complete sequence performance data rather than carrying another sequence's values forward (see entry 23: sequences created with an earlier app version are not loaded). No backwards-compatibility machinery.
@@ -144,6 +144,6 @@
 
 31. Step patch preloading. All preloading tasks, for named patches and Random Patch, stay at the bottom of PENDING.md.
    - Hidden copies in steps are allowed only for performance (to make stepping faster); each must be a copy of a saved, named patch, and the user never sees or edits it.
-   - Task: load the hidden copy of a named patch into a step when the patch is assigned to the step.
-   - Task: for a step assigned Random Patch, preload only its next randomly selected patch into that step, at the first opportunity after the last time the step was played. A step assigned Random Patch can draw from hundreds or thousands of patches, too many to preload them all.
-   - Existing code, which this entry replaces: when the sequence starts, the app sends the engine a copy of every saved patch assigned to a step; if the sequence has a step assigned Random Patch, it sends the entire saved library, and the engine picks each random patch itself when the step plays.
+   - Target: load the hidden copy of a named patch into a step when the patch is assigned to the step.
+   - Target: for a step assigned Random Patch, preload only its next randomly selected patch into that step, at the first opportunity after the last time the step was played. A step assigned Random Patch can draw from hundreds or thousands of patches, too many to preload them all.
+   - Currently: when the sequence starts, the app sends the engine a copy of every saved patch assigned to a step; if the sequence has a step assigned Random Patch, it sends the entire saved library, and the engine picks each random patch itself when the step plays.
