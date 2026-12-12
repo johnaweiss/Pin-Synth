@@ -38,7 +38,7 @@ export const envelopeFields=['delay','attack','sustain','release','startLevel','
 export const envelopeLevelFields=['startLevel','level','endLevel'];
 export const clone=x=>structuredClone(x);
 export const specialStep=p=>p==='mute'||p==='open';
-export const patchAssignment=p=>typeof p==='string'&&(p==='current'||p==='random'||specialStep(p)||p.startsWith('saved:'));
+export const patchAssignment=p=>typeof p==='string'&&(p==='current'||p==='random'||p==='none'||specialStep(p)||p.startsWith('saved:'));
 export const seqModes=['forward','random-order','random-pitch'];
 /** @param {string} text */
 export function parseIni(text){

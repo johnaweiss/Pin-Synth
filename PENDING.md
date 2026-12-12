@@ -81,9 +81,7 @@
 38. Step patch assignment.
    - Current can't be assigned to a step. Only named saved patches, and Random Patch, can be assigned.
    - The default patch assigned to a new step is nothing.
-   - Nothing means no patch assigned; it isn't a new state, and it isn't Mute. A step with no patch acts like Mute during playback only because there's no patch to play, not because the step output has been muted: when the playback head reaches an empty step, it plays nothing for the duration of that step. Assigning a patch to an empty step doesn't also require unmuting it. Muting is irrelevant if there's nothing assigned.
    - A Mute or Open step with no earlier patch returns to nothing when Mute or Open is turned off, and a soloed Random step's default patch is nothing (v156 uses Current for both).
-   - Rename the row action "Clear rows" to "Clear Selected". It unassigns the patches of the steps, and doesn't set them to Mute.
    - Following the pre-release rule, purge stored projects, sequences and app state that hold a step assigned Current, or a sequence copy of Current.
 
 ### Next batch — sequence transport ownership and editing

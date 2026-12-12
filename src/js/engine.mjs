@@ -886,7 +886,7 @@ class PatchEngine extends AudioWorkletProcessor {
    if(this.sequencePaused&&preview){
     const step=this.sequence.steps[index],voice=this.sequencePreviewVoice!==undefined?this.sequencePreviewVoice:step.patch==='current'?null:step.patch;
     const patch=this.sequencePatchFor(voice);
-    if(step.patch!=='open'&&step.patch!=='mute'&&patch){
+    if(step.patch!=='open'&&step.patch!=='mute'&&step.patch!=='none'&&patch){
      this.sequenceMuted=false;this.sequenceNotePitch=0;this.sequenceRandomOffset=0;this.sequenceRatio=1;
      this.stepVolume=this.stepVolumeTarget=Number.isFinite(step.volume)?clamp(step.volume,0,2):1;this.stepSoftClip=step.softClip!==false;
      this.sequenceHeldPatch=patch;this.applyPreset(patch,voice);
@@ -899,7 +899,7 @@ class PatchEngine extends AudioWorkletProcessor {
  }
  auditionPausedStep({index,voice,patch}){
   const step=this.sequence.steps[index],candidate=patch??this.stepPatchFor(index,voice);
-  if(!step||!candidate||step.patch==='mute'||step.patch==='open')return;
+  if(!step||!candidate||step.patch==='mute'||step.patch==='open'||step.patch==='none')return;
   if(!this.pausedVoiceState)this.pausedVoiceState={
    voice:this.sequenceVoice,patch:this.sequenceHeldPatch,muted:this.sequenceMuted,soundingIndex:this.sequenceSoundingIndex,
    notePitch:this.sequenceNotePitch,randomOffset:this.sequenceRandomOffset,ratio:this.sequenceRatio,
@@ -1136,7 +1136,8 @@ class PatchEngine extends AudioWorkletProcessor {
   const requestedIndex=this.sequenceSeekIndex,previewVoice=this.sequencePreviewVoice;
   this.sequenceIndex=stepAtBeat(this.transportSegment,this.beatNumber);this.sequenceSeekIndex=null;this.sequenceSeekToken=null;this.sequencePreviewVoice=undefined;
   const step=seq.steps[this.sequenceIndex];
-  if(step.patch==='mute'||step.playMode==='mute'){
+  // A step with no patch assigned plays nothing for its duration.
+  if(step.patch==='mute'||step.patch==='none'||step.playMode==='mute'){
    this.sequenceMuted=true;
    // The gate below does the fade. Do not synthesize a held-sample/DC
    // transient or insert it into the reverb at a Mute boundary.
@@ -1481,7 +1482,7 @@ class PatchEngine extends AudioWorkletProcessor {
  nextStepIsMute(){
   if(!this.sequenceRunning||this.sequencePaused||this.transportSegment===null)return false;
   if(this.onceEndBeat!=null&&this.beatNumber>=this.onceEndBeat)return true;
-  const step=this.sequence.steps[stepAtBeat(this.transportSegment,this.beatNumber)];return step?.patch==='mute'||step?.playMode==='mute';
+  const step=this.sequence.steps[stepAtBeat(this.transportSegment,this.beatNumber)];return step?.patch==='mute'||step?.patch==='none'||step?.playMode==='mute';
  }
  process(_,outputs){
   const [out,right]=outputs[0];

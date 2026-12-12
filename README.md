@@ -207,7 +207,7 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
   - The step number: click to select; Ctrl-click to toggle; Shift-click for a range. Drag it to move steps; Ctrl-drag copies; Ctrl+Shift-drag inserts.
   - A pitch slider, in semitones.
   - The patch button: shows the step's patch and opens the step pane.
-- **Rows:** the checkbox at the right of a row selects the row. Row actions then appear above the steps: Duplicate, Delete steps, Delete rows, Clear rows (reset to blank Mutes), Copy and Move. Copy and Move ask for a target, with End and Cancel.
+- **Rows:** the checkbox at the right of a row selects the row. Row actions then appear above the steps: Duplicate, Delete steps, Delete rows, Clear Selected (reset the rows' step settings and unassign their patches; a step with no patch plays nothing), Copy and Move. Copy and Move ask for a target, with End and Cancel.
 - The footer shows the selection and playback status.
 
 ![Selected step](docs/gui/sequencer-step-selected.png)

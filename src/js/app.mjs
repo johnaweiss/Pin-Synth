@@ -2208,7 +2208,7 @@ function syncEditedLibrary(){
  }
 }
 function stepPatchLabel(assignment){
- return assignment==='current'?'Current':assignment==='random'?'Random':assignment==='mute'?'Mute':assignment==='open'?'Open':assignment.slice(6);
+ return assignment==='current'?'Current':assignment==='random'?'Random':assignment==='none'?'No patch':assignment==='mute'?'Mute':assignment==='open'?'Open':assignment.slice(6);
 }
 function renderSequenceStepAssignment(i){
  if(!visibleConsole('sequencer-panel'))return;
@@ -2226,7 +2226,7 @@ function renderSequenceAssignments(){
 }
 // One shared, scrollable listbox for all steps (no library-sized dropdown on each card).
 function validFixedPatch(value,saved=new Set(presets.map(p=>'saved:'+p.name))){
- return value==='current'||specialStep(value)||saved.has(value);
+ return value==='current'||value==='none'||specialStep(value)||saved.has(value);
 }
 function resetMutedStep(step){for(const k of Object.keys(step))delete step[k];Object.assign(step,{pitch:config.sequencePitch.default,patch:"mute"});}
 function cleanStepAssignments(step,saved){
@@ -2277,6 +2277,7 @@ function stepScopeVoice(i){
  if(!step.resumePatch)return undefined;
  const base=stepBaseAssignment(step);
  if(base==='current')return null;
+ if(base==='none')return undefined;
  if(base==='random')return step.fixedPatch==='current'?null:step.fixedPatch?.startsWith('saved:')?step.fixedPatch:undefined;
  return base;
 }
@@ -3043,7 +3044,7 @@ function showMatrixContext(){
  $('matrix-step-indicator').textContent=editing?(seqRunning?'Live editing step ':'Editing step ')+(seqSelected+1):'';
  $('matrix-return-step').hidden=!editing;
  note.textContent=seqSelected>=0
-  ?'Editing '+stepSelectionLabel()+' · '+(seqPreviewPending?(sequence.steps[seqSelected].patch==='mute'?'Mute — silent':sequence.steps[seqSelected].patch==='open'?'Open — continues previous note':'Random patch — waiting for this step to play'):voiceName(seqEditingVoice))
+  ?'Editing '+stepSelectionLabel()+' · '+(seqPreviewPending?(sequence.steps[seqSelected].patch==='none'?'No patch assigned':sequence.steps[seqSelected].patch==='mute'?'Mute — silent':sequence.steps[seqSelected].patch==='open'?'Open — continues previous note':'Random patch — waiting for this step to play'):voiceName(seqEditingVoice))
   :seqRunning?'Matrix paused · Select a step to inspect or edit its patch.':'';
  note.hidden=!note.textContent;
  $('matrix-scroll').hidden=seqPreviewPending;syncMatrixControls();
@@ -3069,12 +3070,12 @@ function stepPatchFor(i,voice){
 function stepVoice(i){
  const assignment=sequence.steps[i]?.patch;
  if(assignment==='random'){
-  const step=sequence.steps[i];if(step.playMode==='solo'&&step.fixedPatch&&!specialStep(step.fixedPatch))return step.fixedPatch==='current'?null:step.fixedPatch;
+  const step=sequence.steps[i];if(step.playMode==='solo'&&step.fixedPatch&&step.fixedPatch!=='none'&&!specialStep(step.fixedPatch))return step.fixedPatch==='current'?null:step.fixedPatch;
   const last=seqLastRandomNames.get(i);
   if(last!==undefined){const voice=last==='Current patch'?null:'saved:'+last;if(patchForVoice(voice))return voice;}
   return seqRandomVoices.get(i);
  }
- return specialStep(assignment)?undefined:assignment==='current'?null:assignment;
+ return specialStep(assignment)||assignment==='none'?undefined:assignment==='current'?null:assignment;
 }
 function showSelectedStep(){
  if(seqSelected<0)return;
@@ -3899,11 +3900,11 @@ function deleteSelectedSequenceRows(){
  replaceSequenceSteps(steps,indexMap);
 }
 function clearSelectedSequenceRows(){
- if(!selectedRows.size||seqStarting||!approve('Clear all settings of the selected rows? Their steps will become Mute.'))return;
+ if(!selectedRows.size||seqStarting||!approve('Clear all settings of the selected rows? Their steps will have no patch assigned.'))return;
  beginSequenceChange();
  const count=sequence.steps.length;
  const affected=sequence.steps.map((_,i)=>rowIsSelected(i));
- sequence.steps=sequence.steps.map((step,i)=>affected[i]?{pitch:config.sequencePitch.default,patch:'mute'}:step);
+ sequence.steps=sequence.steps.map((step,i)=>affected[i]?{pitch:config.sequencePitch.default,patch:'none'}:step);
  seqAssignmentRevision++;
  for(let i=0;i<count;i++)if(affected[i]){seqRandomVoices.delete(i);seqLastRandomNames.delete(i);}
  selectedRows.clear();syncSequenceLoop();
@@ -4390,7 +4391,7 @@ function sequenceNote(m){
  if(rememberRandomNote(m)){
   if(seqSelected===m.index&&seqPreviewPending)showSelectedStep();
  }
- seqLastNote={index:visibleSequenceIndex(m),renderedIndex:m.index,requested:m.requested,pitch:m.pitch,masterPitch:m.masterPitch??sequence.masterPitch,muted:!!m.muted,name:m.requested==='mute'?'Mute':m.requested==='open'?(m.muted?'Open · silent':'Open · '+voiceName(seqVoice)):m.patch?.name??voiceName(seqVoice)};
+ seqLastNote={index:visibleSequenceIndex(m),renderedIndex:m.index,requested:m.requested,pitch:m.pitch,masterPitch:m.masterPitch??sequence.masterPitch,muted:!!m.muted,name:m.requested==='none'?'No patch':m.requested==='mute'?'Mute':m.requested==='open'?(m.muted?'Open · silent':'Open · '+voiceName(seqVoice)):m.patch?.name??voiceName(seqVoice)};
  // Playback only updates lightweight transport/voice metadata. The matrix
  // and its envelope controls stay frozen until a deliberate edit/selection.
  renderNoteStatus();
@@ -4432,7 +4433,7 @@ function renderSelectedStepStatus(){
  const audition=step.playMode==='solo'&&step.fixedPatch;
  const last=seqLastRandomNames.get(seqSelected);
  const name=step.patch==='random'?((last??'Random saved patch — not played yet')+(audition&&last!==voiceName(step.fixedPatch)?' · Solo: '+voiceName(step.fixedPatch):'')):
-  step.patch==='mute'?'Mute':step.patch==='open'?'Open':voiceName(step.patch);
+  step.patch==='none'?'No patch':step.patch==='mute'?'Mute':step.patch==='open'?'Open':voiceName(step.patch);
  const readout=$('sequence-status'),text='Selected '+stepSelectionLabel()+' · '+name;
  if(readout.textContent!==text)readout.textContent=text;
  return true;
