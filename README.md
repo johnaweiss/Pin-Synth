@@ -7,6 +7,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 
 - `CHANGELOG.md`: completed work, verified entry by entry with the owner.
 - `PENDING.md`: approved pending work, version notes not yet verified, and claims moved out of CHANGELOG.md because they failed or could not be verified.
+- `step patch.md`: the rejected step patch editing design and its PENDING.md items, with the reasons, kept for possible reuse.
 - `REVIEW.md`: the former README, which gives test instructions (large-project stress test, oscilloscope comparison and benchmark commands).
 - `CLAUDE.md`: project instructions for agents (commit policy, data compatibility).
 - `Miscellaneous/`: user-supplied sample patches, recordings and recovered archives, used as test inputs. Never modify them.
@@ -120,3 +121,148 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 ### App
 - Installable PWA that works offline.
 - **Update notice:** "Update avail" appears when a newer version is deployed. Updating flushes storage first and asks for approval.
+
+## User interface and workflows
+
+Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440×900 window.
+
+### Layout
+- The app shows one console at a time: Projects, Synthesizer, Sequencer or Output. Open a console from the main menu (☰, top right), or with Alt + arrow.
+- Each console has a header with the logo, the console name and the console's own toolbar. The Synthesizer shows no console name; during Edit patch it shows "Editing step N" there.
+- Panels are popups with a move grip at the top, a close button (×) and a resize grip at the bottom. Some stay open while you work in the console (main menu, saved patches, saved sequences, step pane). Dialogs (Settings, Duplicate, Import, Keyboard shortcuts, Envelope profiles) take focus until closed.
+- Every library (projects, patches, sequences, envelope profiles) uses the same list: a search field that accepts `*` wildcards, the list, and the actions Select (multi-select mode), Export All, Export current, Import and Delete. Choosing an item in the list acts on it immediately (load, play or assign).
+
+### Main menu
+![Main menu, from the Synthesizer](docs/gui/main-menu.png)
+![Main menu, from the Sequencer](docs/gui/main-menu-sequencer.png)
+- **Consoles:** Projects, Synthesizer, Sequencer, Output.
+- **Edit section:** changes with the console. From the Synthesizer it is "Edit pins": Copy, plus Paste and Clear clipboard once pin settings are copied. From the Sequencer it is "Edit sequence": Cut and Copy; once steps are copied, these are replaced by Paste, Insert and Clear clipboard. Undo and Redo act on the open console.
+- End pin solo appears while a pin is soloed. Update Available appears when a newer version is deployed.
+- **Preferences:** Dark Mode, Settings, Keyboard shortcuts.
+
+![Settings](docs/gui/settings.png)
+- **Settings:** starting oscillator and LFO counts for a new or reset matrix, the internal DSP rate, diagnostic logging (Light or Heavy), Device tone and Engine tone click tests, diagnostic downloads, feedback trace, and Export/Import settings. Changes take effect on Apply.
+
+![Keyboard shortcuts](docs/gui/keyboard-shortcuts.png)
+
+### Projects console
+![Projects](docs/gui/projects.png)
+![Project Save options](docs/gui/projects-save-options.png)
+- The list shows "Unsaved" (the working project when no saved project is loaded) and each saved project. Choosing a project loads it, with its patches, sequences, working state and undo history. The loaded project is highlighted; "· unsaved" marks unsaved changes.
+- Header: Save, and ▾ Save As.
+- List actions: New project, Select, Export All, Export current, Import, Delete. The footer shows the active project and its patch and sequence counts.
+
+### Synthesizer console
+![Synthesizer](docs/gui/synthesizer.png)
+- **Header:**
+  - Patch picker: shows the patch in the Matrix, or "Patch · Unsaved". It opens the Saved patches panel, where choosing a patch loads it into the Matrix and plays or retriggers it.
+  - New: reset the Matrix to a new patch.
+  - Save: overwrite the saved patch shown in the picker, or name a new one. ▾ Save As saves under a new name.
+  - Remove: remove the selected oscillator or LFO.
+  - Add ▾: add an Oscillator or an LFO. Adding stops audio.
+  - Random Patch, Random Envelopes, Undo, Redo.
+  - Trigger: restart all source, pin and master envelopes.
+  - Play: start or stop the Matrix.
+- **Matrix:**
+  - Rows are sources: each oscillator's Sine, Triangle and Square outputs, and each LFO's Triangle and Square outputs.
+  - Columns are inputs: each oscillator's PWM, Amp, Freq and Sync, and OUT (the output mix).
+  - Click an empty pin to connect it, and a connected pin to select it. Ctrl-click selects several pins. Right-click a connected pin for the pin menu. Click a source or an oscillator heading to select it.
+  - The line above the Matrix shows the editing context, the connection count and the legend (Empty, Connected, Selected).
+- **Controls panel** (right): its heading is "All controls", or "Pin controls" for a selection.
+  - Stereo pan; pin volume (or the modulation pins' amplitude); Frequency Offset.
+  - Envelopes, with the scope buttons Pin, Source, Master, All and Random.
+  - The amplitude envelope and the frequency envelope. Each has Enabled, a profile picker (opens the Envelope profiles dialog), Save and Delete for profiles, the graph, and the Delay, Attack, Sustain, Release, Start, Max and End fields.
+
+![Saved patches panel](docs/gui/synthesizer-saved-patches.png)
+![Patch Save options](docs/gui/synthesizer-save-options.png)
+![Add menu](docs/gui/synthesizer-add-menu.png)
+![A selected pin](docs/gui/synthesizer-pin-selected.png)
+![Pin menu](docs/gui/synthesizer-pin-menu.png)
+- **Pin menu:** Solo, Delete, Copy envelopes, Paste envelopes.
+
+![Pin scope](docs/gui/synthesizer-pin-scope.png)
+- **Solo:** plays only that pin and opens the Pin scope. "Solo ON" and "End solo" appear in the header.
+
+![Envelope profiles](docs/gui/envelope-profiles.png)
+- **Envelope profiles:** saved envelope shapes. Choosing one applies it to the envelope in scope.
+
+![Import conflict](docs/gui/import-conflict-dialog.png)
+- **Import conflict:** importing a patch, sequence or project with an existing name offers Overwrite, Create New or Cancel. It also lists the sequences that use the matching patches.
+
+### Sequencer console
+![Sequencer](docs/gui/sequencer.png)
+- **Header:**
+  - Sequence picker: shows the sequence name and whether it is unsaved. It opens the Saved sequences panel, where choosing a sequence loads it.
+  - Reset: clear the whole current sequence, after confirmation. Saved sequences are kept.
+  - Add row.
+  - Save, and ▾ Save As.
+  - Random Pitches: a playback mode that randomizes pitch.
+  - Follow: keep the playing row centered.
+  - Zoom out / Zoom in: compact rows, to see more of them.
+  - Undo, Redo.
+  - Stop: stop and return to the first step.
+  - Loop/Once (arrow icon), Play/Pause.
+- **Sequence settings:** Tempo (BPM), Order (Forward or Random order) and Pitch Offset. Each sequence owns these.
+- **Steps:** each step card has three parts.
+  - The step number: click to select; Ctrl-click to toggle; Shift-click for a range. Drag it to move steps; Ctrl-drag copies; Ctrl+Shift-drag inserts.
+  - A pitch slider, in semitones.
+  - The patch button: shows the step's patch and opens the step pane.
+- **Rows:** the checkbox at the right of a row selects the row. Row actions then appear above the steps: Duplicate, Delete steps, Delete rows, Clear rows (reset to blank Mutes), Copy and Move. Copy and Move ask for a target, with End and Cancel.
+- The footer shows the selection and playback status.
+
+![Selected step](docs/gui/sequencer-step-selected.png)
+![Row actions](docs/gui/sequencer-row-actions.png)
+![Saved sequences panel](docs/gui/sequencer-saved-sequences.png)
+![Sequence Save options](docs/gui/sequencer-save-options.png)
+
+#### Step pane
+![Step pane](docs/gui/step-pane.png)
+- It opens from a step's patch button. Its title is "Step N · patch name"; clicking the title closes it.
+- Edit patch: open this step's patch in the Synthesizer for an isolated edit (see "Editing a step's patch" below). It is enabled only when the step's patch is Current or a saved patch; for a Random step its tooltip says "Turn off Random Patch to edit this step".
+- Duplicate: opens the Duplicate dialog (number of copies, inserted after the selection).
+- Mute: the step is silent. Open: the step continues the previous note. Solo: on a Random step, play the one patch chosen in the list instead of a random one. Solo can be turned on for any step, but playback reads it only for Random steps.
+- All steps / Same patch: when one is on, changes made in the pane apply to every step, or to every step with the same patch, instead of only to the selected steps. Same patch is disabled when the step has no single patch. Changing the step selection turns both off.
+- Random Patch: the step plays a random patch from its Random Group. An empty group means all saved patches.
+- Random Pitches: the step plays a random pitch.
+- Step volume, and Clip ON/OFF (soft clip for boosted steps).
+- All patches list (Current patch and every saved patch): choosing one assigns it to the step. Random steps also show the Random Group list, with Add and Remove.
+
+![Step pane of a Random step](docs/gui/step-pane-random-group.png)
+![Duplicate dialog](docs/gui/duplicate-dialog.png)
+
+### Output console
+![Output](docs/gui/output.png)
+- Header: Sequencer Play/Pause and Stop, and Output stop (stop audio after the reverb). Unlock/Unlocked makes the reverb settings and wet send independent of the amplitude envelopes.
+- Output volume, Reverb wet, Reverb tail, and audio device and playback measurements.
+- Oscilloscope with these settings: Version, Refresh rate, Resolution, Frame method, Trace width, Trace brightness, Black duration, Trigger, Independent, Window, Cycles and Range. Freeze holds the image. While the sequence plays, it shows the playing step and patch.
+
+![Output while the sequence plays](docs/gui/output-playing.png)
+
+### Workflows
+- **Projects:** open Projects, then choose a project to load it, or use New project. Save stores the project; Save As stores a copy under a new name. Export and Import move projects as files.
+- **Building a patch:**
+  - In the Synthesizer, connect pins, then set pan, volume, Frequency Offset and envelopes.
+  - Press Play to hear the Matrix, and Trigger to restart its envelopes.
+  - Save names the patch, or overwrites the saved patch it was loaded from. Save As stores a new one.
+  - Choosing a patch in the Saved patches panel loads it into the Matrix.
+- **Building a sequence:**
+  - In the Sequencer, add rows and set each step's pitch.
+  - Open a step's pane from its patch button, then choose its patch (Current patch, a saved patch, Random Patch, Mute or Open), volume and clip.
+  - Select steps or rows to duplicate, delete, copy or move them.
+  - Set Tempo, Order and Pitch Offset, and Loop or Once.
+  - Save names the sequence.
+- **Editing a step's patch (Edit patch):**
+  - In the step pane, click Edit patch. The Synthesizer opens with the step's patch and shows "Editing step N" ("Live editing step N" while the sequence is running, playing or paused) and Return to step.
+  - Edits are a temporary preview until you click Save or Save As.
+  - Return to step goes back to the Sequencer, with the step pane as it was. If there are unsaved changes, it first asks before discarding them.
+
+  ![Edit patch session](docs/gui/edit-patch-session.png)
+- **Playing:** Play in the Sequencer or Output header plays the sequence. During playback with no step selected, the Synthesizer shows "Matrix paused · Select a step to inspect or edit its patch".
+
+  ![Sequencer while playing](docs/gui/sequencer-playing.png)
+  ![Synthesizer while the sequence plays](docs/gui/synthesizer-during-sequence.png)
+
+### Current behaviour that PENDING.md entry 24 changes
+- Selecting a step (its number, or its patch button) also loads that step's patch into the Synthesizer. While the step stays selected, opening the Synthesizer shows "Editing step N · patch" without Edit patch, and Matrix edits are stored in that step as its own copy of the patch. With the step pane's All steps or Same patch on, the copy goes into every step, or every step with the same patch.
+- During playback with no step selected, Synthesizer edits are stored in the sounding step's copy.
+- The Import dialog's "local sound edits" are those per-step copies.
