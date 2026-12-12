@@ -41,22 +41,22 @@ export function sequenceUsesDeleted(a,deleted){
  return a.steps.some(s=>deleted.has(s.patch)||deleted.has(s.fixedPatch)||deleted.has(s.resumePatch)||Object.keys(s.drafts??{}).some(v=>deleted.has(v))||s.randomGroup?.some(v=>deleted.has(v)))
   ||Object.keys(a.voiceDrafts??{}).some(v=>deleted.has(v));
 }
-/** Reset invalid assigned steps to blank Mute; leave surviving groups intact.
+/** Reset steps assigned a deleted patch to no patch; leave surviving groups intact.
  * @param {any} a @param {Set<string>} deleted @param {number} remaining */
-export function muteDeletedAssignments(a,deleted,remaining,defaultPitch=0){
+export function unassignDeletedAssignments(a,deleted,remaining,defaultPitch=0){
  let changed=false;
  const steps=a.steps.map(s=>{
   let next={...s};
   if(deleted.has(s.patch)||deleted.has(s.resumePatch)||s.patch==='random'&&s.playMode==='solo'&&deleted.has(s.fixedPatch)){
-   next={pitch:defaultPitch,patch:'mute'};
+   next={pitch:defaultPitch,patch:'none'};
   }else{
    if(deleted.has(next.fixedPatch))delete next.fixedPatch;
    if(next.drafts){next.drafts=Object.fromEntries(Object.entries(next.drafts).filter(([voice])=>!deleted.has(voice)));if(!Object.keys(next.drafts).length)delete next.drafts;}
    if(next.randomGroup?.some(v=>deleted.has(v))){
     next.randomGroup=next.randomGroup.filter(v=>!deleted.has(v));
-    if(!next.randomGroup.length){delete next.randomGroup;if(next.patch==='random'){next={pitch:defaultPitch,patch:'mute'};}}
+    if(!next.randomGroup.length){delete next.randomGroup;if(next.patch==='random'){next={pitch:defaultPitch,patch:'none'};}}
    }
-   if(next.patch==='random'&&!remaining){next={pitch:defaultPitch,patch:'mute'};}
+   if(next.patch==='random'&&!remaining){next={pitch:defaultPitch,patch:'none'};}
   }
   if(JSON.stringify(next)===JSON.stringify(s))return s;
   changed=true;return next;
@@ -67,7 +67,7 @@ export function muteDeletedAssignments(a,deleted,remaining,defaultPitch=0){
 }
 /** Restore reset settings, but preserve edits made since deletion.
  * @param {any} current @param {any} before @param {any} after */
-export function undoMutedAssignments(current,before,after){
+export function undoUnassignedSteps(current,before,after){
  const fields=['patch','fixedPatch','randomGroup'];
  const sig=s=>JSON.stringify(fields.map(k=>s[k]));
  const safe=current.steps.length===after.steps.length;

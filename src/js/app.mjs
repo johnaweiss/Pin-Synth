@@ -9,7 +9,7 @@ import { topologyStamp, patchTopology, createTopology, remapPatch, instrumentRem
 import { insertSegment, positionAtFrame, renderedNoteAtFrame, renderFrameAt, outputFrameAt, frameAtBeat } from './transport.mjs';
 import { topology, configureModelTopology, sources, dests, wavePaths, pinKey, allowedPin, frequencyKeys, names, envelopeKinds, envelopeFields, envelopeLevelFields, clone, specialStep, patchAssignment, seqModes, parseIni, validEnvelope, /* randomTick, */ validPreset, validSequenceItem, exportHeader, APPLICATION_VERSION, decodeBundle, configuredValue, scaleModulationRoutes, generateEnvelope, randomCenterFrequency, randomPatchRoutes, zeroDelayPin, outputDelayForbidden } from './model.mjs';
 import { renderPowerList, registerPowerList, bindPowerList, setPickerLabel } from './plist.mjs';
-import { literalFilter, newestFirst, planAppendNames, sequenceUsesDeleted, muteDeletedAssignments, undoMutedAssignments, clearNamedPatchDrafts, renamePatchReferences } from './library-data.mjs';
+import { literalFilter, newestFirst, planAppendNames, sequenceUsesDeleted, unassignDeletedAssignments, undoUnassignedSteps, clearNamedPatchDrafts, renamePatchReferences } from './library-data.mjs';
 import { clampEnvelopeTimes } from './envelope-time.mjs';
 import { registerEnvelopeGraph, shiftEnvelopeLevels, shiftFrequencyEnvelope } from './envelope-graph.mjs';
 import {builtinProfiles,builtinNames,isBuiltinProfile,profileBundle,decodeProfileBundle} from './envelope-profiles.mjs';
@@ -1509,13 +1509,13 @@ function deletePresets(keys){
  const affectedByDeletion=a=>sequenceUsesDeleted(a,deleted)||(!remaining&&a.steps.some(s=>s.patch==='random'&&!s.randomGroup?.length));
  const used=savedSequences.filter(item=>affectedByDeletion(item.sequence)).map(item=>item.name);
  if(sequence&&affectedByDeletion(sequence))used.unshift('Current sequence');
- const plannedSaved=savedSequences.map(item=>muteDeletedAssignments(item.sequence,deleted,remaining,config.sequencePitch.default));
- const next=sequence?muteDeletedAssignments(sequence,deleted,remaining,config.sequencePitch.default):null;
- const mutes=(before,after)=>after&&before.steps.some((step,i)=>step.patch!=='mute'&&after.steps[i]?.patch==='mute');
- const willMute=(sequence&&mutes(sequence,next))||savedSequences.some((item,i)=>mutes(item.sequence,plannedSaved[i]));
+ const plannedSaved=savedSequences.map(item=>unassignDeletedAssignments(item.sequence,deleted,remaining,config.sequencePitch.default));
+ const next=sequence?unassignDeletedAssignments(sequence,deleted,remaining,config.sequencePitch.default):null;
+ const unassigns=(before,after)=>after&&before.steps.some((step,i)=>step.patch!=='none'&&after.steps[i]?.patch==='none');
+ const willUnassign=(sequence&&unassigns(sequence,next))||savedSequences.some((item,i)=>unassigns(item.sequence,plannedSaved[i]));
  const message='Delete '+names.length+' saved '+(names.length===1?'patch':'patches')+'?\n\n'+names.join('\n')+
   (used.length?'\n\n'+(remaining?'Sequences with explicit references to these patches:':'Sequences affected by deleting the last patches:')+'\n'+used.join('\n'):'')+
-  (willMute?'\n\nAffected sequencer steps will be muted.':'');
+  (willUnassign?'\n\nAffected sequencer steps will have no patch assigned.':'');
  if(!approve(message))return false;
  finishSliderEdit();
  const affected=[];
@@ -1541,7 +1541,7 @@ function removeMissingSavedReferences(){
   const missing=new Set();
   for(const s of a.steps)for(const v of [s.patch,s.fixedPatch,s.resumePatch,...(s.randomGroup??[]),...Object.keys(s.drafts??{})])if(v?.startsWith('saved:')&&!available.has(v))missing.add(v);
   for(const v of Object.keys(a.voiceDrafts??{}))if(!available.has(v))missing.add(v);
-  return missing.size?muteDeletedAssignments(a,missing,available.size,config.sequencePitch.default):a;
+  return missing.size?unassignDeletedAssignments(a,missing,available.size,config.sequencePitch.default):a;
  };
  let changed=false;
  savedSequences=savedSequences.map(item=>{
@@ -1555,9 +1555,9 @@ function restoreDeletedReferences(refs){
  if(!refs)return;
  savedSequences=savedSequences.map(item=>{
   const change=refs.affected.find(x=>x.name===item.name);
-  return change?{...item,sequence:undoMutedAssignments(item.sequence,change.before,change.after)}:item;
+  return change?{...item,sequence:undoUnassignedSteps(item.sequence,change.before,change.after)}:item;
  });
- if(refs.active&&sequence)applyLibraryArrangement(undoMutedAssignments(sequence,refs.active.before,refs.active.after));
+ if(refs.active&&sequence)applyLibraryArrangement(undoUnassignedSteps(sequence,refs.active.before,refs.active.after));
  persistSavedSequences();if(sequence)persistSequence();
 }
 function downloadData(filename,data){downloadBlob(filename,new Blob([JSON.stringify(data,null,2)+'\n'],{type:'application/json'}));}
@@ -2228,15 +2228,15 @@ function renderSequenceAssignments(){
 function validFixedPatch(value,saved=new Set(presets.map(p=>'saved:'+p.name))){
  return value==='current'||value==='none'||specialStep(value)||saved.has(value);
 }
-function resetMutedStep(step){for(const k of Object.keys(step))delete step[k];Object.assign(step,{pitch:config.sequencePitch.default,patch:"mute"});}
+function unassignStep(step){for(const k of Object.keys(step))delete step[k];Object.assign(step,{pitch:config.sequencePitch.default,patch:'none'});}
 function cleanStepAssignments(step,saved){
  let changed=false;
  if(!patchAssignment(step.patch)){step.patch='current';changed=true;}
- if(step.patch.startsWith('saved:')&&!saved.has(step.patch)||step.resumePatch?.startsWith('saved:')&&!saved.has(step.resumePatch)){resetMutedStep(step);return true;}
+ if(step.patch.startsWith('saved:')&&!saved.has(step.patch)||step.resumePatch?.startsWith('saved:')&&!saved.has(step.resumePatch)){unassignStep(step);return true;}
  if(step.fixedPatch!==undefined&&!validFixedPatch(step.fixedPatch,saved)){delete step.fixedPatch;changed=true;}
  if(step.randomGroup){
   const group=[...new Set(step.randomGroup.filter(x=>saved.has(x)))];
-  if(group.length!==step.randomGroup.length){if(group.length)step.randomGroup=group;else {delete step.randomGroup;if(step.patch==='random')resetMutedStep(step);}changed=true;}
+  if(group.length!==step.randomGroup.length){if(group.length)step.randomGroup=group;else {delete step.randomGroup;if(step.patch==='random')unassignStep(step);}changed=true;}
  }
  return changed;
 }
@@ -3971,7 +3971,7 @@ function restoreSequenceArrangement(a,indexMap=null,forceEditor=false,keepRows=f
  sequence.mode=seqModes.includes(p.mode)?p.mode:'forward';sequence.playMode=p.playMode==='once'?'once':'loop';
  if(Array.isArray(a.steps)){
   const saved=new Set(presets.map(p=>'saved:'+p.name));
-  const steps=normalizeSequenceSteps(a.steps);for(const step of steps)if(step.patch.startsWith('saved:')&&!saved.has(step.patch))resetMutedStep(step);
+  const steps=normalizeSequenceSteps(a.steps);for(const step of steps)if(step.patch.startsWith('saved:')&&!saved.has(step.patch))unassignStep(step);
   if(!steps.length&&seqRunning)stopAll();
   if(indexMap)remapSequenceSelection(indexMap);
   if(seqSelected>=steps.length)clearStepSelection();
@@ -4033,7 +4033,7 @@ function undoSequence(redo=false){
   const {i,field,value}=entry.stepEdit,step=sequence.steps[i];
   if(step){
    if(field==='settings'){sequence.steps[i]=normalizeSequenceSteps([value])[0];if(stepPreviewIndex===i&&(!seqRunning||seqPaused)){send('step-preview-volume',{value:sequence.steps[i].volume??1});send('step-preview-clip',{enabled:sequence.steps[i].softClip!==false});}}
-   else step[field]=field==='patch'&&value.startsWith('saved:')&&!presets.some(p=>'saved:'+p.name===value)?'mute':value;
+   else step[field]=field==='patch'&&value.startsWith('saved:')&&!presets.some(p=>'saved:'+p.name===value)?'none':value;
    if(field==='pitch')showStepPitch(i,value);
    else{
     seqAssignmentRevision++;if(sequence.steps[i].patch!==step.patch||field==='patch'){seqRandomVoices.delete(i);seqLastRandomNames.delete(i);}renderSequenceStepAssignment(i);

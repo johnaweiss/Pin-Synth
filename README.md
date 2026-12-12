@@ -100,7 +100,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 - **Saved status:** the patch picker shows "unsaved" only for real edits. Unused extra instrument capacity doesn't count as an edit.
 
 ### Sequencer
-- Steps are arranged in rows of four. Each step has a pitch offset, a volume and a patch: Current, a named patch, Random, Mute or Open.
+- Steps are arranged in rows of four. Each step has a pitch offset, a volume and a patch: Current, a named patch, Random, Mute, Open or no patch. A step with no patch plays nothing for its duration.
 - Sequence-owned settings: tempo (BPM), master pitch, Order (Forward / Random order), and Loop or Once.
 - Steps can be selected, duplicated, deleted, moved and copied (drag), and rows can be selected for row operations.
 - A step's patch can be opened in the Synthesizer and edited in an isolated session, then returned to the step.
