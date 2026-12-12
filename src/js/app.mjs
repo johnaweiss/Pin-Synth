@@ -1509,13 +1509,17 @@ function deletePresets(keys){
  const affectedByDeletion=a=>sequenceUsesDeleted(a,deleted)||(!remaining&&a.steps.some(s=>s.patch==='random'&&!s.randomGroup?.length));
  const used=savedSequences.filter(item=>affectedByDeletion(item.sequence)).map(item=>item.name);
  if(sequence&&affectedByDeletion(sequence))used.unshift('Current sequence');
- const plannedSaved=savedSequences.map(item=>unassignDeletedAssignments(item.sequence,deleted,remaining,config.sequencePitch.default));
- const next=sequence?unassignDeletedAssignments(sequence,deleted,remaining,config.sequencePitch.default):null;
+ // Steps assigned a deleted patch keep it and show Missing Patch; emptied Random steps get no patch.
+ const plannedSaved=savedSequences.map(item=>unassignDeletedAssignments(item.sequence,deleted,remaining,config.sequencePitch.default,true));
+ const next=sequence?unassignDeletedAssignments(sequence,deleted,remaining,config.sequencePitch.default,true):null;
+ const missing=a=>a.steps.some(s=>deleted.has(s.patch)||deleted.has(s.resumePatch));
+ const willMiss=(sequence&&missing(sequence))||savedSequences.some(item=>missing(item.sequence));
  const unassigns=(before,after)=>after&&before.steps.some((step,i)=>step.patch!=='none'&&after.steps[i]?.patch==='none');
  const willUnassign=(sequence&&unassigns(sequence,next))||savedSequences.some((item,i)=>unassigns(item.sequence,plannedSaved[i]));
  const message='Delete '+names.length+' saved '+(names.length===1?'patch':'patches')+'?\n\n'+names.join('\n')+
   (used.length?'\n\n'+(remaining?'Sequences with explicit references to these patches:':'Sequences affected by deleting the last patches:')+'\n'+used.join('\n'):'')+
-  (willUnassign?'\n\nAffected sequencer steps will have no patch assigned.':'');
+  (willMiss?'\n\nSequencer steps assigned these patches will show Missing Patch.':'')+
+  (willUnassign?'\n\nRandom steps left with no patches to choose from will have no patch assigned.':'');
  if(!approve(message))return false;
  finishSliderEdit();
  const affected=[];
@@ -2973,7 +2977,7 @@ function switchPalette(id){
  // $('instrument').setAttribute('data-palette',id);
  try{localStorage.setItem(activePaletteKey,id);}catch{}
  syncPinInspection();
- if(id==='sequencer-panel'){if(seqExplicitEdit&&stepPaneIndex===seqSelected&&stepPaneIndex>=0)renderStepPane();if(returningNamed){seqExplicitEdit=false;showMatrixContext();}syncSequenceRowSize();scheduleSequenceFollow(true);}
+ if(id==='sequencer-panel'){if(stepPaneIndex>=0)renderStepPane();if(returningNamed){seqExplicitEdit=false;showMatrixContext();}syncSequenceRowSize();scheduleSequenceFollow(true);}
  refreshOpenDrawer();return true;
 }
 function advancePalette(direction){

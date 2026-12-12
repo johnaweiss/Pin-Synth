@@ -87,7 +87,6 @@
    - Current can't be assigned to a step. Only named saved patches, and Random Patch, can be assigned.
    - The default patch assigned to a new step is nothing.
    - A Mute or Open step with no earlier patch returns to nothing when Mute or Open is turned off, and a soloed Random step's default patch is nothing (v156 uses Current for both).
-   - Deleting a saved patch leaves the steps it is assigned to in the Missing Patch state, not No patch. The state is not loaded into the display until the Sequencer screen is activated, in keeping with the design rule not to update any screen when it is not active.
    - Following the pre-release rule, purge stored projects, sequences and app state that hold a step assigned Current, or a sequence copy of Current.
 
 ### Next batch — sequence transport ownership and editing

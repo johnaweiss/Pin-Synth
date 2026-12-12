@@ -853,6 +853,8 @@ class PatchEngine extends AudioWorkletProcessor {
  // sample boundary, without dependence on browser timers.
  replaceSequenceLibrary(patches){
   this.sequenceByName=new Map(patches.map(p=>['saved:'+p.name,p]));
+  // A deleted patch keeps no runtime edit, so its steps stay silent.
+  for(const voice of this.sequencePatchEdits.keys())if(typeof voice==='string'&&!this.sequenceByName.has(voice))this.sequencePatchEdits.delete(voice);
   // Preserve the unused names on ordinary patch edits and reordering.
   // The latest snapshot for the chosen name is looked up at the beat.
   this.randomPatches.setOptions(this.sequenceByName.keys());
