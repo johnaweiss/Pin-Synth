@@ -87,9 +87,6 @@
    - Current can't be assigned to a step. Only named saved patches, and Random Patch, can be assigned.
    - The default patch assigned to a new step is nothing.
    - A Mute or Open step with no earlier patch returns to nothing when Mute or Open is turned off (v156 uses Current).
-   - While any step is soloed, every non soloed step plays nothing.
-   - Solo is only available on steps that have an assigned and available patch or available random patches. So Solo is not available on a step with a missing patch, or on a Random step when no saved patches exist.
-   - Auditioning is still available on non-soloed steps during pause/stop mode.
    - Following the pre-release rule, purge stored projects, sequences and app state that hold a step assigned Current, or a sequence copy of Current.
 
 ### Next batch — sequence transport ownership and editing

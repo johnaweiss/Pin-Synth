@@ -1510,8 +1510,8 @@ function deletePresets(keys){
  const used=savedSequences.filter(item=>affectedByDeletion(item.sequence)).map(item=>item.name);
  if(sequence&&affectedByDeletion(sequence))used.unshift('Current sequence');
  // Steps assigned a deleted patch keep it and show Missing Patch; Random steps stay Random.
- const plannedSaved=savedSequences.map(item=>dropDeletedReferences(item.sequence,deleted));
- const next=sequence?dropDeletedReferences(sequence,deleted):null;
+ const plannedSaved=savedSequences.map(item=>dropDeletedReferences(item.sequence,deleted,remaining));
+ const next=sequence?dropDeletedReferences(sequence,deleted,remaining):null;
  const missing=a=>a.steps.some(s=>deleted.has(s.patch)||deleted.has(s.resumePatch));
  const willMiss=(sequence&&missing(sequence))||savedSequences.some(item=>missing(item.sequence));
  const message='Delete '+names.length+' saved '+(names.length===1?'patch':'patches')+'?\n\n'+names.join('\n')+
@@ -1543,7 +1543,7 @@ function removeMissingSavedReferences(){
   // A missing step patch stays assigned and shows as Missing Patch; only group, fixed and draft references are cleaned.
   for(const s of a.steps)for(const v of [s.fixedPatch,...(s.randomGroup??[]),...Object.keys(s.drafts??{})])if(v?.startsWith('saved:')&&!available.has(v))missing.add(v);
   for(const v of Object.keys(a.voiceDrafts??{}))if(!available.has(v))missing.add(v);
-  return missing.size?dropDeletedReferences(a,missing):a;
+  return missing.size?dropDeletedReferences(a,missing,available.size):a;
  };
  let changed=false;
  savedSequences=savedSequences.map(item=>{
@@ -2241,6 +2241,7 @@ function cleanStepAssignments(step,saved){
   const group=[...new Set(step.randomGroup.filter(x=>saved.has(x)))];
   if(group.length!==step.randomGroup.length){if(group.length)step.randomGroup=group;else delete step.randomGroup;changed=true;}
  }
+ if(step.playMode==='solo'&&!soloAvailable(step,saved)){delete step.playMode;changed=true;}
  return changed;
 }
 function refreshSequencePickers(sync=true){
@@ -2284,8 +2285,13 @@ function stepScopeVoice(i){
  if(base==='random')return step.fixedPatch==='current'?null:step.fixedPatch?.startsWith('saved:')?step.fixedPatch:undefined;
  return base;
 }
-// Solo is only available on a step with an assigned patch or Random (not Open); it replaces Mute.
-function soloAvailable(step){const base=stepBaseAssignment(step);return step.patch!=='open'&&(base==='random'||base.startsWith('saved:'));}
+// Solo is only available on a step with an assigned and available patch, or available random
+// patches (never Open); it replaces Mute.
+function soloAvailable(step,saved=new Set(presets.map(p=>'saved:'+p.name))){
+ if(step.patch==='open')return false;
+ const base=stepBaseAssignment(step);
+ return base==='random'?(step.randomGroup?.length?step.randomGroup.some(v=>saved.has(v)):saved.size>0):saved.has(base);
+}
 // While any step is soloed, every other step is silent.
 function soloMutes(i){return sequence.steps[i]?.playMode!=='solo'&&sequence.steps.some(s=>s.playMode==='solo');}
 function stepPlaybackMode(step){
@@ -2360,7 +2366,7 @@ function renderStepPane(){
   const count=selected.filter(s=>stepPlaybackMode(s)===key).length;
   $('step-'+key).setAttribute('aria-pressed',count===selected.length?'true':count?'mixed':'false');
  }
- $('step-solo').disabled=!selected.some(soloAvailable);
+ $('step-solo').disabled=!selected.some(s=>soloAvailable(s));
  $('step-edit-patch').disabled=stepPaneEditVoice()===undefined;
  $('step-edit-patch').title=random?'Turn off Random Patch to edit this step':'Open the selected step patch in Matrix';
  if(!anyRandom&&!$('step-random-group-panel').hidden)managedLists.get('step-random-group')?.clear();
@@ -3750,7 +3756,7 @@ function normalizeSequenceSteps(steps,saved=new Set(presets.map(p=>'saved:'+p.na
   if(['solo','mute'].includes(step?.playMode))next.playMode=step.playMode;
   if(validFixedPatch(step?.resumePatch,saved)||step?.resumePatch==='random'||step?.resumePatch?.startsWith('saved:'))next.resumePatch=step.resumePatch;
   // Pre-release purge: drop Solo where it is not available (Open, No patch, Current, Mute without a patch).
-  if(next.playMode==='solo'&&!soloAvailable(next))delete next.playMode;
+  if(next.playMode==='solo'&&!soloAvailable(next,saved))delete next.playMode;
   if(typeof step?.draftId==='string')next.draftId=step.draftId;
   if(step?.drafts&&typeof step.drafts==='object'){
    const drafts=Object.fromEntries(Object.entries(step.drafts).filter(([v,p])=>(v==='current'||saved.has(v))&&validPreset(p)).map(([v,p])=>[v,normalizeNative(p)]));

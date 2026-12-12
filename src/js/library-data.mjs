@@ -42,9 +42,10 @@ export function sequenceUsesDeleted(a,deleted){
   ||Object.keys(a.voiceDrafts??{}).some(v=>deleted.has(v));
 }
 /** Drop deleted patches from Random Groups, fixed patches and drafts. A step's own patch and
- * resume patch stay (shown as Missing Patch), and a Random step stays Random.
- * @param {any} a @param {Set<string>} deleted */
-export function dropDeletedReferences(a,deleted){
+ * resume patch stay (shown as Missing Patch), and a Random step stays Random. Solo is dropped
+ * where it is no longer available: its patch is deleted, or it is Random with no patch left.
+ * @param {any} a @param {Set<string>} deleted @param {number} remaining saved patches left */
+export function dropDeletedReferences(a,deleted,remaining){
  let changed=false;
  const steps=a.steps.map(s=>{
   const next={...s};
@@ -55,6 +56,7 @@ export function dropDeletedReferences(a,deleted){
    // An emptied group means all saved patches.
    if(!next.randomGroup.length)delete next.randomGroup;
   }
+  if(next.playMode==='solo'&&(deleted.has(next.patch)||next.patch==='random'&&!next.randomGroup?.length&&!remaining))delete next.playMode;
   if(JSON.stringify(next)===JSON.stringify(s))return s;
   changed=true;return next;
  });
@@ -65,11 +67,12 @@ export function dropDeletedReferences(a,deleted){
 /** Restore reset settings, but preserve edits made since deletion.
  * @param {any} current @param {any} before @param {any} after */
 export function undoUnassignedSteps(current,before,after){
+ // A dropped Solo counts as a deletion change; a Solo toggle since then is not an edit that blocks undo.
  const fields=['patch','fixedPatch','randomGroup'];
- const sig=s=>JSON.stringify(fields.map(k=>s[k]));
+ const sig=s=>JSON.stringify(fields.map(k=>s[k])),changedSig=s=>JSON.stringify([...fields,'playMode'].map(k=>s[k]));
  const safe=current.steps.length===after.steps.length;
  const steps=safe?current.steps.map((step,i)=>{
-  if(sig(before.steps[i])===sig(after.steps[i])||sig(step)!==sig(after.steps[i]))return step;
+  if(changedSig(before.steps[i])===changedSig(after.steps[i])||sig(step)!==sig(after.steps[i]))return step;
   if(JSON.stringify(step)===JSON.stringify(after.steps[i]))return {...before.steps[i]};
   const result={...step};
   for(const k of new Set([...Object.keys(before.steps[i]),...Object.keys(after.steps[i])])){
