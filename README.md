@@ -7,7 +7,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 
 - `CHANGELOG.md`: completed work, verified entry by entry with the owner.
 - `PENDING.md`: approved pending work, version notes not yet verified, and claims moved out of CHANGELOG.md because they failed or could not be verified.
-- `step patch.md`: the rejected step patch editing design and its PENDING.md items, with the reasons, kept for possible reuse.
+- `step-patch.md`: the rejected step patch editing design and its PENDING.md items, with the reasons, kept for possible reuse.
 - `REVIEW.md`: the former README, which gives test instructions (large-project stress test, oscilloscope comparison and benchmark commands).
 - `CLAUDE.md`: project instructions for agents (commit policy, data compatibility).
 - `Miscellaneous/`: user-supplied sample patches, recordings and recovered archives, used as test inputs. Never modify them.

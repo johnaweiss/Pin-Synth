@@ -1,6 +1,12 @@
 # Step patch editing
 
-The step patch editing design the owner rejected, with the reasons, its obsolete PENDING.md items and its v156 code, kept so parts can be reused if the functionality returns.
+Step patch editing: the live preview requirement, and the design the owner rejected, with the reasons, its obsolete PENDING.md items and its v156 code, kept so parts can be reused if the functionality returns.
+
+## Live preview
+
+- Live preview any patch being edited in steps it's assigned to, if/when the sequence is played.
+- This behavior holds however the patch got loaded into the Matrix: loaded manually from storage through the patch list component in the Matrix, or loaded by clicking Edit patch on a step.
+- If the Matrix is then cleared or loaded with a different patch without saving the patch changes, the assigned steps retain the saved version of the patch.
 
 ## Step patch editing session (v131–v156)
 
@@ -19,6 +25,12 @@ The step patch editing design the owner rejected, with the reasons, its obsolete
   - "Current stays in the Matrix's existing editing buffer, with no copy operation."
   - "Unsaved changes are transient audio previews, heard only in that step."
 - Earlier PENDING.md entry 24 bullet, dropped in a later revision of that entry: "Editing Current in the Matrix applies to every step that uses Current and leaves steps with other patches unchanged. Edit patch on a Current step edits Current itself; loading a saved patch there replaces Current, keeping all Current assignments."
+- PENDING.md entry 24 and 46 text dropped later, when the owner ruled that the Matrix is never linked to a step, that a patch being edited is previewed live in every step it's assigned to, and that ending an edit has one definition:
+  - "Clicking Edit patch on a step:" (its remaining sub-bullets were folded into entry 24)
+  - "Hearing a step's patch only in that step is normal playback behavior, whether or not Edit patch was clicked, so it uses common playback code."
+  - "Loading a saved patch from the library assigns it to that step immediately, leaving other steps, transport and the saved library untouched."
+  - "A Matrix edit affects sequencer steps only after saving with a name: it then affects every step assigned that named patch. Steps with other patches are unchanged."
+- PENDING.md entry 39 text dropped by the same ruling: "and assigns it to this step" (from "Save As onto an existing patch's name overwrites that patch and assigns it to this step; every step it is assigned to gets the change.")
 - PENDING.md entry 24 text replaced by the owner's revision (the revision drops "shared Current,"): "Loading a saved patch from the library assigns it to that step immediately, leaving shared Current, other steps, transport and the saved library untouched."
 
 ### Code
