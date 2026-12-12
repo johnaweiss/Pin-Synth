@@ -10,18 +10,28 @@
 2. Purge script.
    - Following the pre-release rule, purge stored projects, sequences and app state that hold a step assigned Current, or a sequence copy of Current. Task: write the purge as a development-only script, external to the app and not part of it; it deletes each whole stored project or sequence, and the app state, that holds any of these. Existing: there is no purge code.
 
+## Patch copies
+
+### Next batch — remove patch copies in steps
+3. Patch copies in steps.
+   - Task: remove the code that stores edited patch copies in steps and sequences, so a step or sequence has no way to hold a copy that deviates from a saved, named patch. No check for deviating copies. Hidden copies in steps are allowed only for performance (to make stepping faster), must be copies of a saved, named patch, and the user never sees or edits them. Existing: steps hold their own edited copies of their patches (step.drafts), and sequences hold edited copies of the patches they use (sequence.voiceDrafts); the code calls both "drafts".
+
+### Next batch — draft naming
+4. Draft naming.
+   - Task: "draft" means any unsaved object, qualified by kind: "draft patch", "draft sequence" or "draft project", never bare "draft". Rename the code to match. Existing: the code uses bare "draft" for a project's unsaved working state (p.draft, hasDraft, localDraftSnapshot), and for patch copies inside steps and sequences (step.drafts, voiceDrafts, seqVoiceDrafts, validatedDrafts, draftId, stepDraftId, draftMap), which entry 3 removes.
+
 ## Audio engine
 
 ### Next batch — engine output names and output-stage order
-3. Engine outputs and output-stage order.
+5. Engine outputs and output-stage order.
    - Rename the audio engine's two outputs in code: Output 1 (the dry observation output feeding the oscilloscope) becomes SynthOutput, and Output 0 (the speaker and diagnostic mix after reverb) becomes OutputStageOutput. In v155 they are called "Output 0" and "Output 1" in comments and are addressed by index (outputs[0], outputs[1], setGraph(audio,worklet,1)), with variables such as preEffectsLeft/preEffectsRight.
    - Structure the code to ensure future output-stage effects come after the scope tap (SynthOutput), so the scope always shows the signal before any output-stage effect. Note: possibly allow future effects to be before or after scope.
 
 ### Future batch — DSP settings
-4. Configurable pan-center attenuation, which can be turned off. Configurable panning center attenuation in Settings, default 3.01 dB (current mathematical half-power center ~3.0103 dB). Preserve hard-pan full amplitude. Future DSP settings: Panning center attenuation also has enable/disable control, disabled means no center attenuation (normal pan still works). Center pan is already pan-center attenuated, but not configurable.
+6. Configurable pan-center attenuation, which can be turned off. Configurable panning center attenuation in Settings, default 3.01 dB (current mathematical half-power center ~3.0103 dB). Preserve hard-pan full amplitude. Future DSP settings: Panning center attenuation also has enable/disable control, disabled means no center attenuation (normal pan still works). Center pan is already pan-center attenuated, but not configurable.
 
 ### Next batch — soft clipping (v145 review)
-5. Soft clipping controls.
+7. Soft clipping controls.
    - Add red clip light to output screen, light whenever soft-knee is activated.
    - Add disable soft clip button to output screen.
    - Demo Boosted-step Clip OFF bypassing the knee.
@@ -29,64 +39,59 @@
 ## Scope
 
 ### Pending device comparison — scope frame ghosting
-6. v149 provides Direct (already display-synced), Double buffer, Clear then paint, Reset and opaque paint with matched fixed 960×300 backing and FPS selector. Native Canvas pixels verified; physical monitor/Chrome compositor and recording ghosting need device tests. Keep temporary diagnostics until analyzed. Do not assume a real display improvement from raster tests alone. Frame presentation selector includes Direct (existing display-synced rAF), Double buffer, Clear then paint, Reset and opaque paint. All use the same rAF cadence and real scope engines. Native Canvas pixel checks verify identical complete target frames after different preceding frames for all 12 combinations. Physical compositor/display/recording ghosting remains unverified; user device comparison needed. Browser integration could not launch because /usr/lib/chromium/chromium missing. Scope frame ghosting, the black overlay timing and the high-FPS behavior (v149–v155) were tested only in headless raster tests.
+8. v149 provides Direct (already display-synced), Double buffer, Clear then paint, Reset and opaque paint with matched fixed 960×300 backing and FPS selector. Native Canvas pixels verified; physical monitor/Chrome compositor and recording ghosting need device tests. Keep temporary diagnostics until analyzed. Do not assume a real display improvement from raster tests alone. Frame presentation selector includes Direct (existing display-synced rAF), Double buffer, Clear then paint, Reset and opaque paint. All use the same rAF cadence and real scope engines. Native Canvas pixel checks verify identical complete target frames after different preceding frames for all 12 combinations. Physical compositor/display/recording ghosting remains unverified; user device comparison needed. Browser integration could not launch because /usr/lib/chromium/chromium missing. Scope frame ghosting, the black overlay timing and the high-FPS behavior (v149–v155) were tested only in headless raster tests.
 
 ## Libraries, projects and storage
 
 ### Next batch — project import conflicts
-7. Library import conflicts and shared library management.
+9. Library import conflicts and shared library management.
    - Reimporting a project with an existing name must present the same shared Overwrite / Create New / Cancel import-conflict dialog as patch and sequence imports, including case-insensitive matches. Current project-file handler silently allocates a fresh name on collision and appends a duplicate. Overwrite only the matching project after explicit choice; Create New preserves the original and assigns a unique name; Cancel leaves everything unchanged. Resolve before reserving names or persisting. Handle active-project overwrite by restoring the imported workspace without accidentally resaving the outgoing workspace over it; respect full project history/data, atomic storage and independent user preferences. Test all three choices for active and inactive projects, including multi-project import.
    - Consolidate patch, sequence and project library management into one shared parameterized component and operation code, built on the existing Power List rather than creating a second list system. Audit all three implementations and centralize common rename/duplicate/delete/import/export/conflict-handling behavior. Shared code must own the common action flow and confirmation/conflict decisions; per-kind arguments/adapters should supply only real differences (record validation, storage, references, active working state, naming and payload format). Do not reimplement the same import conflict flow in project-specific code. Preserve project isolation, reference updates, undo and persistence, and test every common behavior across all three kinds.
 
 ### Future batch — native Pin Synth file extensions
-8. Export MessagePack patch archives with .pinpat, sequence archives with .pinseq, and project archives with .pinprj. Use the correct extension on all corresponding export/save-to-disk paths, including built-in downloadable fixtures when regenerated. This is an extension/selection/validation change, not a new serialization codec. Shared import logic must enforce the extension for the requested archive kind (including drag/drop and any alternate import path) and the file picker must filter to that extension; multi-kind pickers if any route only the three valid extensions. Validate decoded archive kind too; a renamed wrong-content file must not be accepted. Keep collision and confirmation flows shared. No legacy extension handling or migration; this change alone does not require purging in-browser stored data.
+10. Export MessagePack patch archives with .pinpat, sequence archives with .pinseq, and project archives with .pinprj. Use the correct extension on all corresponding export/save-to-disk paths, including built-in downloadable fixtures when regenerated. This is an extension/selection/validation change, not a new serialization codec. Shared import logic must enforce the extension for the requested archive kind (including drag/drop and any alternate import path) and the file picker must filter to that extension; multi-kind pickers if any route only the three valid extensions. Validate decoded archive kind too; a renamed wrong-content file must not be accepted. Keep collision and confirmation flows shared. No legacy extension handling or migration; this change alone does not require purging in-browser stored data.
 
 ### Next batch — patch save
-9. Patch save.
+11. Patch save.
    - Investigate Glob patch showing unsaved immediately after clicking Save; verify stored content, normalized equality/dirty indicator, and reload.
    - Patch Save As onto an existing name. Save As onto an existing patch's name overwrites that patch; every step it is assigned to gets the change. In v156 Save As onto an existing name is refused ("That name is already in use.").
 
 ### Next batch — project rename
-10. Renaming a project must not recapture the entire project when only its name changed. Currently (v155 renameProject) a rename captures the active project's working session and re-encodes and rewrites the project's entire OPFS file, because the name is stored inside the file. Eliminate this unnecessary capture. Persist the project name with its full project file without reading or writing the entire file, e.g. as metadata or another externally editable property. Consider whether the file name and the project name can be identical, removing the need for separate project-name storage.
+12. Renaming a project must not recapture the entire project when only its name changed. Currently (v155 renameProject) a rename captures the active project's working session and re-encodes and rewrites the project's entire OPFS file, because the name is stored inside the file. Eliminate this unnecessary capture. Persist the project name with its full project file without reading or writing the entire file, e.g. as metadata or another externally editable property. Consider whether the file name and the project name can be identical, removing the need for separate project-name storage.
 
 ### Next batch — project change tracking
-11. A "changed since last save" flag instead of snapshot comparison, with crash recovery considered. Investigate replacing the save/switch snapshot copy and deep comparison of the working patch and sequence with a "changed since last save" flag set by each edit, which would remove both. Consider crash recovery.
+13. A "changed since last save" flag instead of snapshot comparison, with crash recovery considered. Investigate replacing the save/switch snapshot copy and deep comparison of the working patch and sequence with a "changed since last save" flag set by each edit, which would remove both. Consider crash recovery.
 
 ### Next batch — app start and new project
-12. App start and new project.
-   - Task: app start loads the project that was active at last exit. First start, or any start with no project active at last exit, loads a new, unsaved project named "New Project". Existing: start-up reopens the active project recorded in the project index, or the unnamed project; on first start (no project index) the app creates the Demo project and an unnamed project ("Unsaved"), which captures the built-in fallback sequence of 8 steps, every step assigned Current.
+14. App start and new project.
+   - Task: app start loads the project that was active at last exit. First start, or any start with no project active at last exit, loads a new, unsaved project named "New Project". Existing: start-up reopens the active project recorded in the project index, or the unnamed project; on first start (no project index) the app creates the Demo project and an unnamed project ("Unsaved"), which captures the built-in fallback sequence of 1 step with no patch.
    - Task: the first save of "New Project" forces Save As, to prevent saving with the name "New Project". Existing: not checked.
    - Task: a new project has no loaded patch, and gets an unnamed, unsaved sequence with 1 unassigned step (no patch). Existing: a new project opens with an empty sequence (no steps) and the Matrix reset to its default patch.
 
 ### Next batch — patch deletion redo
-13. Fix: after deleting a saved patch and undoing the deletion, Redo does not delete the patch again.
+15. Fix: after deleting a saved patch and undoing the deletion, Redo does not delete the patch again.
 
 ## Matrix
-14. Add oscillator/LFO while playing without discontinuity if practical; never require manual stop or tail wait; remove outdated warning. Verify add-menu is never disabled except actual resource limit.
+16. Add oscillator/LFO while playing without discontinuity if practical; never require manual stop or tail wait; remove outdated warning. Verify add-menu is never disabled except actual resource limit.
 
 ### Next batch — global Frequency Offset
-15. Frequency Offset control.
+17. Frequency Offset control.
    - Set the global Frequency Offset slider range to 0.1%–400%, with exactly 100% at the halfway position. Preserve patch ownership and the 20 Hz effective audio center floor; FM and frequency envelopes can still go below the floor.
    - Next batch — Frequency Offset wording: Finish renaming the center-frequency control Frequency Offset in accessible and tooltip text. In v127 the source buttons' accessible label still says "select center frequency", and the Add oscillator button's tooltip says "standard center frequency".
 
 ### Next batch — random patch optimization and matrix pin actions
-16. Add a deterministic sound-preserving optimization pass to newly generated Random Patch results only. Investigate reuse of multiple waveform outputs from one oscillator when effective center frequency, initial phase, frequency envelope, input routing/AM/FM/PWM/sync, feedback dependencies and timing are demonstrably equivalent; equal center frequency alone is insufficient. Preserve separate pin gains, pans, envelopes, modulation targets, topology/capacity requirements and intended waveform/phase relationships. Find other provably safe optimizations (e.g. redundant/dead routes or source work with no path to an audible output), verify with numerical waveform/DSP comparisons and quantify CPU savings; do not change manually built/saved patches, introduce artistic changes, or silently prune feedback paths. Avoid extra hot-path DSP work.
-17. Move matrix pin-operation controls into the unused left part of the matrix stats/header row above source/oscillator headers, including the pin removal action. Rename that action "Delete"; preserve context/selection-dependent behavior and use the existing shared button components. Retain connection count/legend on the right and responsive wrapping.
+18. Add a deterministic sound-preserving optimization pass to newly generated Random Patch results only. Investigate reuse of multiple waveform outputs from one oscillator when effective center frequency, initial phase, frequency envelope, input routing/AM/FM/PWM/sync, feedback dependencies and timing are demonstrably equivalent; equal center frequency alone is insufficient. Preserve separate pin gains, pans, envelopes, modulation targets, topology/capacity requirements and intended waveform/phase relationships. Find other provably safe optimizations (e.g. redundant/dead routes or source work with no path to an audible output), verify with numerical waveform/DSP comparisons and quantify CPU savings; do not change manually built/saved patches, introduce artistic changes, or silently prune feedback paths. Avoid extra hot-path DSP work.
+19. Move matrix pin-operation controls into the unused left part of the matrix stats/header row above source/oscillator headers, including the pin removal action. Rename that action "Delete"; preserve context/selection-dependent behavior and use the existing shared button components. Retain connection count/legend on the right and responsive wrapping.
 
 ### Future batch — Matrix interface controls
-18. Envelope interface.
+20. Envelope interface.
    - v150 — scope presentation and cycle controls: Future envelope-interface batch: remove the redundant "Bypassed · check Enabled" caption; retain Enabled checkbox behavior.
    - Future batch — Matrix interface controls: Move existing Pin | Source | Master | All | Random envelope scope segmented control to top of controls panel, replacing changing controls heading; retain Envelopes heading.
 
 ## Seq
-19. Sequence randomization.
+21. Sequence randomization.
    - Random sequence button; clarify sequence randomization parameters before implementation.
    - Batch 3 — matrix and sequencer: Confirm random pitch and random order independence only if requested; v123 exposes the existing mutually exclusive random-pitch playback mode as a two-state button.
-20. Patch copies in steps.
-   - Task: prevent steps and sequences from containing an edited copy of a patch that deviates from a saved, named patch; remove the code that stores such copies. Hidden copies in steps are allowed only for performance (to make stepping faster), must be copies of a saved, named patch, and the user never sees or edits them. Existing: steps hold their own edited copies of their patches (step.drafts), and sequences hold edited copies of the patches they use (sequence.voiceDrafts); the code calls both "drafts".
-   - Task: once the app no longer creates such copies, add to the purge script (entry 2) the deletion of each whole stored project or sequence, and the app state, that holds them. Existing: there is no purge code.
-21. Draft naming.
-   - Task: "draft" means any unsaved object, qualified by kind: "draft patch", "draft sequence" or "draft project", never bare "draft". Rename the code to match. Existing: the code uses bare "draft" for a project's unsaved working state (p.draft, hasDraft, localDraftSnapshot), and for patch copies inside steps and sequences (step.drafts, voiceDrafts, seqVoiceDrafts, validatedDrafts, draftId, stepDraftId, draftMap), which entry 20 removes.
 22. Patch editing and sequencer steps. Merges the former entries on Edit patch, step selection, saved patches as the only source of truth, and the envelope-map dead code; the earlier version of this entry merged the former v131 entry with the Edit patch claims of CHANGELOG.md v130, whose implemented parts are recorded in CHANGELOG.md.
    - Two patches can be edited in the Matrix: the Current patch, or a saved patch assigned to one or more sequencer steps.
    - Because Current can't be assigned to a step (entry 1), editing a step's patch is simply a normal patch editing session, eliminating special handling and the step editing session indicator with its Return to step button.
@@ -98,9 +103,9 @@
    - Add an enable/disable button to the Matrix editor for live sequence preview, to hear unsaved patch edits in a playing sequence. With it turned off, sequences play the saved patch instead of the unsaved edits. When no saved patches exist, a Random step plays the patch in the Matrix only if this button is enabled; otherwise it plays nothing.
    - Loading any patch from storage, editing it and clicking Save or Save As behaves the same way, and both scenarios share the same code and operations.
    - Selecting a step in the Sequencer doesn't load its patch into the Matrix. Current stays loaded in the Matrix unless the user clicks Edit patch in a step, or loads a different patch from browser storage through the Matrix loading operation.
-   - The Matrix holds the only copy of Current. A patch used in a sequence must be saved with Save or Save As, or its edits are lost. Saved patches in browser storage are the only source of truth (see entry 20 for patch copies in steps).
+   - The Matrix holds the only copy of Current. A patch used in a sequence must be saved with Save or Save As, or its edits are lost. Saved patches in browser storage are the only source of truth (see entry 3 for patch copies in steps).
    - Dead code to confirm (src/js/app.mjs, clearSequenceEnvelopeEdits): The app's own sequenceEnvelopeEdits map, which the same function clears, also appears never to be filled. I haven't confirmed that one yet.
-   - The code this entry and entry 20 remove is saved, for possible later reuse, in step-patch.md ("Step patch editing session" and "Per-step and per-sequence patch copies").
+   - The code this entry and entry 3 remove is saved, for possible later reuse, in step-patch.md ("Step patch editing session" and "Per-step and per-sequence patch copies").
 23. Sequence version blocking.
    - Task: prevent loading any sequence created with any earlier app version. Stored sequences and projects are supposed to carry the app version in their data or metadata. Existing: export files carry applicationVersion, and import only checks that it is an integer; saved sequence records in browser storage (name, createdAt, sequence) carry no version; the project index stores its own format version, not the app version; stored project files not yet checked.
 
