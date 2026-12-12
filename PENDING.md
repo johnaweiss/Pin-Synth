@@ -84,7 +84,6 @@
    - Current can't be assigned to a step. Only named saved patches, and Random Patch, can be assigned.
    - The default patch assigned to a new step is nothing.
    - A Mute or Open step with no earlier patch returns to nothing when Mute or Open is turned off, and a soloed Random step's default patch is nothing (v156 uses Current for both).
-   - A step whose saved patch is missing when a sequence is loaded, imported or restored by undo displays "Missing Patch". Inside the step panel, the expected patch is displayed: "Missing Patch: [patch name]". Nothing is played by the step (not muted). This replaces the no-patch reset for missing patches recorded in CHANGELOG.md ("Patch deletion").
    - Following the pre-release rule, purge stored projects, sequences and app state that hold a step assigned Current, or a sequence copy of Current.
 
 ### Next batch — sequence transport ownership and editing

@@ -42,12 +42,13 @@ export function sequenceUsesDeleted(a,deleted){
   ||Object.keys(a.voiceDrafts??{}).some(v=>deleted.has(v));
 }
 /** Reset steps assigned a deleted patch to no patch; leave surviving groups intact.
+ * keepAssigned leaves a step's own patch and resume patch in place (a missing patch, not a deletion).
  * @param {any} a @param {Set<string>} deleted @param {number} remaining */
-export function unassignDeletedAssignments(a,deleted,remaining,defaultPitch=0){
+export function unassignDeletedAssignments(a,deleted,remaining,defaultPitch=0,keepAssigned=false){
  let changed=false;
  const steps=a.steps.map(s=>{
   let next={...s};
-  if(deleted.has(s.patch)||deleted.has(s.resumePatch)||s.patch==='random'&&s.playMode==='solo'&&deleted.has(s.fixedPatch)){
+  if(!keepAssigned&&(deleted.has(s.patch)||deleted.has(s.resumePatch))||s.patch==='random'&&s.playMode==='solo'&&deleted.has(s.fixedPatch)){
    next={pitch:defaultPitch,patch:'none'};
   }else{
    if(deleted.has(next.fixedPatch))delete next.fixedPatch;

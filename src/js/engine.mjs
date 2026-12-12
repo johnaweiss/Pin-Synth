@@ -1136,8 +1136,8 @@ class PatchEngine extends AudioWorkletProcessor {
   const requestedIndex=this.sequenceSeekIndex,previewVoice=this.sequencePreviewVoice;
   this.sequenceIndex=stepAtBeat(this.transportSegment,this.beatNumber);this.sequenceSeekIndex=null;this.sequenceSeekToken=null;this.sequencePreviewVoice=undefined;
   const step=seq.steps[this.sequenceIndex];
-  // A step with no patch assigned plays nothing for its duration.
-  if(step.patch==='mute'||step.patch==='none'||step.playMode==='mute'){
+  // A step with no patch assigned, or whose saved patch is missing, plays nothing for its duration.
+  if(step.patch==='mute'||step.patch==='none'||step.playMode==='mute'||step.patch.startsWith('saved:')&&!this.sequencePatchFor(step.patch)){
    this.sequenceMuted=true;
    // The gate below does the fade. Do not synthesize a held-sample/DC
    // transient or insert it into the reverb at a Mute boundary.
@@ -1482,7 +1482,7 @@ class PatchEngine extends AudioWorkletProcessor {
  nextStepIsMute(){
   if(!this.sequenceRunning||this.sequencePaused||this.transportSegment===null)return false;
   if(this.onceEndBeat!=null&&this.beatNumber>=this.onceEndBeat)return true;
-  const step=this.sequence.steps[stepAtBeat(this.transportSegment,this.beatNumber)];return step?.patch==='mute'||step?.patch==='none'||step?.playMode==='mute';
+  const step=this.sequence.steps[stepAtBeat(this.transportSegment,this.beatNumber)];return step?.patch==='mute'||step?.patch==='none'||step?.playMode==='mute'||!!step?.patch?.startsWith('saved:')&&!this.sequencePatchFor(step.patch);
  }
  process(_,outputs){
   const [out,right]=outputs[0];

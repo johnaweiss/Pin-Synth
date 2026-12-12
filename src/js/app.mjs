@@ -1539,9 +1539,10 @@ function removeMissingSavedReferences(){
  const available=new Set(presets.map(p=>'saved:'+p.name));
  const clean=a=>{
   const missing=new Set();
-  for(const s of a.steps)for(const v of [s.patch,s.fixedPatch,s.resumePatch,...(s.randomGroup??[]),...Object.keys(s.drafts??{})])if(v?.startsWith('saved:')&&!available.has(v))missing.add(v);
+  // A missing step patch stays assigned and shows as Missing Patch; only group, fixed and draft references are cleaned.
+  for(const s of a.steps)for(const v of [s.fixedPatch,...(s.randomGroup??[]),...Object.keys(s.drafts??{})])if(v?.startsWith('saved:')&&!available.has(v))missing.add(v);
   for(const v of Object.keys(a.voiceDrafts??{}))if(!available.has(v))missing.add(v);
-  return missing.size?unassignDeletedAssignments(a,missing,available.size,config.sequencePitch.default):a;
+  return missing.size?unassignDeletedAssignments(a,missing,available.size,config.sequencePitch.default,true):a;
  };
  let changed=false;
  savedSequences=savedSequences.map(item=>{
@@ -2207,7 +2208,10 @@ function syncEditedLibrary(){
   send('sequence-library-edit',{id:seqId,patches:patches.map(wireSequencePatch),currentPatch:wireSequencePatch(seqWorkingPatch??currentPreset('Current patch'))});
  }
 }
-function stepPatchLabel(assignment){
+// A saved patch the library no longer holds: the step keeps it and plays nothing.
+function missingPatch(assignment){return !!assignment?.startsWith('saved:')&&!presets.some(p=>'saved:'+p.name===assignment);}
+function stepPatchLabel(assignment,detailed=false){
+ if(missingPatch(assignment))return detailed?'Missing Patch: '+assignment.slice(6):'Missing Patch';
  return assignment==='current'?'Current':assignment==='random'?'Random':assignment==='none'?'No patch':assignment==='mute'?'Mute':assignment==='open'?'Open':assignment.slice(6);
 }
 function renderSequenceStepAssignment(i){
@@ -2232,7 +2236,6 @@ function unassignStep(step){for(const k of Object.keys(step))delete step[k];Obje
 function cleanStepAssignments(step,saved){
  let changed=false;
  if(!patchAssignment(step.patch)){step.patch='current';changed=true;}
- if(step.patch.startsWith('saved:')&&!saved.has(step.patch)||step.resumePatch?.startsWith('saved:')&&!saved.has(step.resumePatch)){unassignStep(step);return true;}
  if(step.fixedPatch!==undefined&&!validFixedPatch(step.fixedPatch,saved)){delete step.fixedPatch;changed=true;}
  if(step.randomGroup){
   const group=[...new Set(step.randomGroup.filter(x=>saved.has(x)))];
@@ -2334,7 +2337,7 @@ function renderStepPane(){
  const random=stepBaseAssignment(step)==='random',anyRandom=selected.some(s=>stepBaseAssignment(s)==='random'),allRandom=selected.every(s=>stepBaseAssignment(s)==='random');
  const group=[...new Set(selected.flatMap(s=>s.randomGroup??[]))];
  const scope=selectionScope(affected).replace(/^./,c=>c.toUpperCase());
- $('step-pane-title').textContent=scope+' · '+stepPatchLabel(step.patch);
+ $('step-pane-title').textContent=scope+' · '+stepPatchLabel(step.patch,true);
  $('step-random-patch').disabled=false;
  $('step-random-patch').setAttribute('aria-pressed',anyRandom!==allRandom?'mixed':String(random));
  const mixedPitch=selected.some(s=>!!s.randomPitch!==!!step.randomPitch);
@@ -3044,7 +3047,7 @@ function showMatrixContext(){
  $('matrix-step-indicator').textContent=editing?(seqRunning?'Live editing step ':'Editing step ')+(seqSelected+1):'';
  $('matrix-return-step').hidden=!editing;
  note.textContent=seqSelected>=0
-  ?'Editing '+stepSelectionLabel()+' · '+(seqPreviewPending?(sequence.steps[seqSelected].patch==='none'?'No patch assigned':sequence.steps[seqSelected].patch==='mute'?'Mute — silent':sequence.steps[seqSelected].patch==='open'?'Open — continues previous note':'Random patch — waiting for this step to play'):voiceName(seqEditingVoice))
+  ?'Editing '+stepSelectionLabel()+' · '+(seqPreviewPending?(missingPatch(sequence.steps[seqSelected].patch)?stepPatchLabel(sequence.steps[seqSelected].patch,true):sequence.steps[seqSelected].patch==='none'?'No patch assigned':sequence.steps[seqSelected].patch==='mute'?'Mute — silent':sequence.steps[seqSelected].patch==='open'?'Open — continues previous note':'Random patch — waiting for this step to play'):voiceName(seqEditingVoice))
   :seqRunning?'Matrix paused · Select a step to inspect or edit its patch.':'';
  note.hidden=!note.textContent;
  $('matrix-scroll').hidden=seqPreviewPending;syncMatrixControls();
@@ -3740,7 +3743,7 @@ function normalizeSequenceSteps(steps,saved=new Set(presets.map(p=>'saved:'+p.na
   if(Array.isArray(step?.randomGroup)&&step.randomGroup.length){next.randomGroup=[...new Set(step.randomGroup)];}
   if(step?.randomPitch===true)next.randomPitch=true;
   if(['solo','mute'].includes(step?.playMode))next.playMode=step.playMode;
-  if(validFixedPatch(step?.resumePatch,saved)||step?.resumePatch==='random')next.resumePatch=step.resumePatch;
+  if(validFixedPatch(step?.resumePatch,saved)||step?.resumePatch==='random'||step?.resumePatch?.startsWith('saved:'))next.resumePatch=step.resumePatch;
   if(typeof step?.draftId==='string')next.draftId=step.draftId;
   if(step?.drafts&&typeof step.drafts==='object'){
    const drafts=Object.fromEntries(Object.entries(step.drafts).filter(([v,p])=>(v==='current'||saved.has(v))&&validPreset(p)).map(([v,p])=>[v,normalizeNative(p)]));
@@ -3971,7 +3974,7 @@ function restoreSequenceArrangement(a,indexMap=null,forceEditor=false,keepRows=f
  sequence.mode=seqModes.includes(p.mode)?p.mode:'forward';sequence.playMode=p.playMode==='once'?'once':'loop';
  if(Array.isArray(a.steps)){
   const saved=new Set(presets.map(p=>'saved:'+p.name));
-  const steps=normalizeSequenceSteps(a.steps);for(const step of steps)if(step.patch.startsWith('saved:')&&!saved.has(step.patch))unassignStep(step);
+  const steps=normalizeSequenceSteps(a.steps);
   if(!steps.length&&seqRunning)stopAll();
   if(indexMap)remapSequenceSelection(indexMap);
   if(seqSelected>=steps.length)clearStepSelection();
@@ -4033,7 +4036,7 @@ function undoSequence(redo=false){
   const {i,field,value}=entry.stepEdit,step=sequence.steps[i];
   if(step){
    if(field==='settings'){sequence.steps[i]=normalizeSequenceSteps([value])[0];if(stepPreviewIndex===i&&(!seqRunning||seqPaused)){send('step-preview-volume',{value:sequence.steps[i].volume??1});send('step-preview-clip',{enabled:sequence.steps[i].softClip!==false});}}
-   else step[field]=field==='patch'&&value.startsWith('saved:')&&!presets.some(p=>'saved:'+p.name===value)?'none':value;
+   else step[field]=value;
    if(field==='pitch')showStepPitch(i,value);
    else{
     seqAssignmentRevision++;if(sequence.steps[i].patch!==step.patch||field==='patch'){seqRandomVoices.delete(i);seqLastRandomNames.delete(i);}renderSequenceStepAssignment(i);
@@ -4391,7 +4394,7 @@ function sequenceNote(m){
  if(rememberRandomNote(m)){
   if(seqSelected===m.index&&seqPreviewPending)showSelectedStep();
  }
- seqLastNote={index:visibleSequenceIndex(m),renderedIndex:m.index,requested:m.requested,pitch:m.pitch,masterPitch:m.masterPitch??sequence.masterPitch,muted:!!m.muted,name:m.requested==='none'?'No patch':m.requested==='mute'?'Mute':m.requested==='open'?(m.muted?'Open · silent':'Open · '+voiceName(seqVoice)):m.patch?.name??voiceName(seqVoice)};
+ seqLastNote={index:visibleSequenceIndex(m),renderedIndex:m.index,requested:m.requested,pitch:m.pitch,masterPitch:m.masterPitch??sequence.masterPitch,muted:!!m.muted,name:missingPatch(m.requested)?stepPatchLabel(m.requested,true):m.requested==='none'?'No patch':m.requested==='mute'?'Mute':m.requested==='open'?(m.muted?'Open · silent':'Open · '+voiceName(seqVoice)):m.patch?.name??voiceName(seqVoice)};
  // Playback only updates lightweight transport/voice metadata. The matrix
  // and its envelope controls stay frozen until a deliberate edit/selection.
  renderNoteStatus();
@@ -4433,7 +4436,7 @@ function renderSelectedStepStatus(){
  const audition=step.playMode==='solo'&&step.fixedPatch;
  const last=seqLastRandomNames.get(seqSelected);
  const name=step.patch==='random'?((last??'Random saved patch — not played yet')+(audition&&last!==voiceName(step.fixedPatch)?' · Solo: '+voiceName(step.fixedPatch):'')):
-  step.patch==='none'?'No patch':step.patch==='mute'?'Mute':step.patch==='open'?'Open':voiceName(step.patch);
+  missingPatch(step.patch)?stepPatchLabel(step.patch,true):step.patch==='none'?'No patch':step.patch==='mute'?'Mute':step.patch==='open'?'Open':voiceName(step.patch);
  const readout=$('sequence-status'),text='Selected '+stepSelectionLabel()+' · '+name;
  if(readout.textContent!==text)readout.textContent=text;
  return true;
