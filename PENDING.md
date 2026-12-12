@@ -76,17 +76,18 @@
      - Loading a saved patch from the library assigns it to that step immediately, leaving other steps, transport and the saved library untouched.
      - Closing an edit that has unsaved changes asks the user's approval.
    - Loading any patch from storage, editing it and clicking Save or Save As behaves the same way, and both scenarios share the same code and operations.
-   - Save the code this entry removes for possible later reuse: record in step patch.md ("Step patch editing session") the git commit that still holds it.
+   - The code this entry removes is saved, for possible later reuse, in step patch.md ("Step patch editing session").
 38. Step patch assignment.
    - Current can't be assigned to a step. Only named saved patches, and Random Patch, can be assigned.
    - The default patch assigned to a new step is nothing.
+   - A Mute or Open step with no earlier patch returns to nothing when Mute or Open is turned off, and a soloed Random step's default patch is nothing (v156 uses Current for both).
    - Following the pre-release rule, purge stored projects, sequences and app state that hold a step assigned Current, or a sequence copy of Current.
 39. Patch Save As onto an existing name. Save As onto an existing patch's name overwrites that patch and assigns it to this step; every step it is assigned to gets the change. In v156 Save As onto an existing name is refused ("That name is already in use.").
 45. Selecting a step in the Sequencer doesn't load its patch into the Matrix. Current stays loaded in the Matrix unless the user clicks Edit patch in a step, or loads a different patch from browser storage through the Matrix loading operation.
 46. Saved patches as the only source of truth.
    - The Matrix holds the only copy of Current. A patch used in a sequence must be saved with Save or Save As, or its edits are lost. Saved patches in browser storage are the only source of truth: steps and sequences hold no unsaved patch copies, so remove the code that stores them (per-step drafts and the sequence's unsaved patch drafts). Internal copies kept only to make stepping faster are allowed, provided the user never sees or edits them. Following the pre-release rule, purge stored projects, sequences and app state that hold per-step drafts or unsaved patch drafts.
    - A Matrix edit affects sequencer steps only after saving with a name: it then affects every step assigned that named patch. Steps with other patches are unchanged.
-   - Save the code this entry removes for possible later reuse: record in step patch.md ("Per-step and per-sequence patch copies") the git commit that still holds it.
+   - The code this entry removes is saved, for possible later reuse, in step patch.md ("Per-step and per-sequence patch copies").
 
 ### Batch 3 — matrix and sequencer
 25. Confirm random pitch and random order independence only if requested; v123 exposes the existing mutually exclusive random-pitch playback mode as a two-state button.
