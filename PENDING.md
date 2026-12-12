@@ -45,6 +45,9 @@
 ### Next batch — pre-release update purge notice
 16. Include a pre-release message in the update confirmation dialog which states the number of patches, projects and sequences which are going to be purged. Don't mention any that are zero.
 
+### Next batch — patch deletion redo
+47. Fix: after deleting a saved patch and undoing the deletion, Redo does not delete the patch again.
+
 ## Matrix
 17. Add oscillator/LFO while playing without discontinuity if practical; never require manual stop or tail wait; remove outdated warning. Verify add-menu is never disabled except actual resource limit.
 
@@ -84,6 +87,7 @@
    - Current can't be assigned to a step. Only named saved patches, and Random Patch, can be assigned.
    - The default patch assigned to a new step is nothing.
    - A Mute or Open step with no earlier patch returns to nothing when Mute or Open is turned off, and a soloed Random step's default patch is nothing (v156 uses Current for both).
+   - Deleting a saved patch leaves the steps it is assigned to in the Missing Patch state, not No patch. The state is not loaded into the display until the Sequencer screen is activated, in keeping with the design rule not to update any screen when it is not active.
    - Following the pre-release rule, purge stored projects, sequences and app state that hold a step assigned Current, or a sequence copy of Current.
 
 ### Next batch — sequence transport ownership and editing
