@@ -86,7 +86,8 @@
 38. Step patch assignment.
    - Current can't be assigned to a step. Only named saved patches, and Random Patch, can be assigned.
    - The default patch assigned to a new step is nothing.
-   - A Mute or Open step with no earlier patch returns to nothing when Mute or Open is turned off, and a soloed Random step's default patch is nothing (v156 uses Current for both).
+   - A Mute or Open step with no earlier patch returns to nothing when Mute or Open is turned off (v156 uses Current).
+   - A soloed Random step plays a random patch, same as a non-soloed one: Solo no longer locks a Random step to one patch.
    - Following the pre-release rule, purge stored projects, sequences and app state that hold a step assigned Current, or a sequence copy of Current.
 
 ### Next batch — sequence transport ownership and editing
