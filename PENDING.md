@@ -138,8 +138,8 @@
 
 ## Step patch preloading
 
-31. Step patch preloading. All preloading tasks, for named patches and Random Patch, stay at the bottom of PENDING.md.
+31. Step patch preloading. All preloading tasks, for named patches and Random steps, stay at the bottom of PENDING.md.
    - Hidden copies in steps are allowed only for performance (to make stepping faster); each must be a copy of a saved, named patch, and the user never sees or edits it.
    - Task: load the hidden copy of a named patch into a step when the patch is assigned to the step.
    - Task: for a Random step, preload only the next random patch, at the first opportunity after the last time the step was played. A Random step can draw from hundreds or thousands of patches, too many to preload them all.
-   - Existing: when the sequence starts, and when its patches change while it runs, the app sends the engine a copy of every saved patch assigned to a step, or of the entire saved library if any step is Random.
+   - Existing: when the sequence starts, and while it runs whenever that set of patches changes, the app sends the engine a copy of every saved patch assigned to a step (the sequence's edited copy instead, where one exists), or of the entire saved library if any step is Random, plus the patch of the step now sounding; steps go with their own edited copies, and Current goes at start.
