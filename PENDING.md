@@ -73,6 +73,8 @@
    - If the Matrix holds an unsaved patch, the user is asked to save or discard it before the step's patch is loaded and edited, identical to normal patch editing.
    - There is only one definition of ending a patch edit, the same however the patch got loaded into the Matrix, using the same code: when something else gets loaded into the Matrix, when the Matrix is cleared, or when the app is closed. Closing an edit that has unsaved changes asks the user's approval.
    - On Save, the affected steps are all steps assigned that patch. Steps with other patches are unchanged.
+   - Live sequence preview: live preview any patch being edited in the steps it's assigned to, if/when the sequence is played. This holds however the patch got loaded into the Matrix: loaded manually from storage through the patch list component in the Matrix, or loaded by clicking Edit patch on a step. If the Matrix is then cleared or loaded with a different patch without saving the patch changes, the assigned steps retain the saved version of the patch.
+   - Add an enable/disable button to the Matrix editor for live sequence preview, to hear unsaved patch edits in a playing sequence. With it turned off, sequences play the saved patch instead of the unsaved edits.
    - Loading any patch from storage, editing it and clicking Save or Save As behaves the same way, and both scenarios share the same code and operations.
    - Selecting a step in the Sequencer doesn't load its patch into the Matrix. Current stays loaded in the Matrix unless the user clicks Edit patch in a step, or loads a different patch from browser storage through the Matrix loading operation.
    - The Matrix holds the only copy of Current. A patch used in a sequence must be saved with Save or Save As, or its edits are lost. Saved patches in browser storage are the only source of truth: steps and sequences hold no unsaved patch copies, so remove the code that stores them (per-step drafts and the sequence's unsaved patch drafts). Internal copies kept only to make stepping faster are allowed, provided the user never sees or edits them. Following the pre-release rule, purge stored projects, sequences and app state that hold per-step drafts or unsaved patch drafts.
@@ -82,6 +84,7 @@
    - Current can't be assigned to a step. Only named saved patches, and Random Patch, can be assigned.
    - The default patch assigned to a new step is nothing.
    - A Mute or Open step with no earlier patch returns to nothing when Mute or Open is turned off, and a soloed Random step's default patch is nothing (v156 uses Current for both).
+   - Deleting a saved patch leaves the steps it was assigned to with no patch assigned, instead of Mute; so does a Random step whose Random Group becomes empty.
    - Following the pre-release rule, purge stored projects, sequences and app state that hold a step assigned Current, or a sequence copy of Current.
 
 ### Next batch — sequence transport ownership and editing
