@@ -87,8 +87,8 @@
 19. Move matrix pin-operation controls into the unused left part of the matrix stats/header row above source/oscillator headers, including the pin removal action. Rename that action "Delete"; preserve context/selection-dependent behavior and use the existing shared button components. Retain connection count/legend on the right and responsive wrapping.
 
 ### Matrix randomize buttons
-32. Rename the Matrix's "Random Envelopes" button "Randomize Settings". It randomizes all settings, including envelopes, center frequencies, etc., except patch connections. Existing: Random Envelopes randomizes only envelopes: those of the selected connected pins when two or more pins are selected, otherwise all envelopes.
-33. Rename the Matrix's "Random Patch" button "Random Connections", so the Matrix's patch generator isn't confused with the Random Patch step assignment. Existing: Random Patch replaces the connections with random routes, each with a random gain (routes into the output also get a random pan), and also randomizes all envelopes and center frequencies, in one undoable change.
+32. Rename the Matrix's "Random Envelopes" button "Randomize Settings". It randomizes all settings, including envelopes, center frequencies, etc., except patch connections. Existing: it randomizes only envelopes.
+33. Rename the Matrix's "Random Patch" button "Random Connections", so the Matrix's patch generator isn't confused with the Random Patch step assignment.
 
 ### Future batch — Matrix interface controls
 20. Envelope interface.
