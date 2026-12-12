@@ -4,7 +4,7 @@ import {CurrentScope,autoScopeMilliseconds,lowestScopeFrequency,drawOriginalGrid
 import {VanillaScope} from './vanilla-scope.mjs';
 import {MathiasScope} from './vendor/oscilloscope.mjs';
 import {resizeScopeCanvas,scopePixelRatio} from './scope-canvas.mjs';
-export {drawVanillaScope} from './vanilla-scope.mjs';
+// export {drawVanillaScope} from './vanilla-scope.mjs';
 const implementations=Object.freeze({original:CurrentScope,vanilla:VanillaScope,library:MathiasScope});
 export const scopeModes=Object.freeze(Object.keys(implementations));
 export const scopeResolution=Object.freeze([960,300]);

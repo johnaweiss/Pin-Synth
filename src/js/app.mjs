@@ -7,7 +7,7 @@ import {createArchiveClient} from './archive-client.mjs';
 import { DiagnosticSession } from './diagnostic-archive.mjs';
 import { topologyStamp, patchTopology, createTopology, remapPatch, instrumentRemovalMap, matrixSourceOrder } from './topology-v103.mjs';
 import { insertSegment, positionAtFrame, renderedNoteAtFrame, renderFrameAt, outputFrameAt, frameAtBeat } from './transport.mjs';
-import { topology, configureModelTopology, sources, dests, wavePaths, pinKey, allowedPin, frequencyKeys, names, envelopeKinds, envelopeFields, envelopeLevelFields, clone, specialStep, patchAssignment, seqModes, parseIni, validEnvelope, randomTick, validPreset, validSequenceItem, exportHeader, APPLICATION_VERSION, decodeBundle, configuredValue, scaleModulationRoutes, generateEnvelope, randomCenterFrequency, randomPatchRoutes, zeroDelayPin, outputDelayForbidden } from './model.mjs';
+import { topology, configureModelTopology, sources, dests, wavePaths, pinKey, allowedPin, frequencyKeys, names, envelopeKinds, envelopeFields, envelopeLevelFields, clone, specialStep, patchAssignment, seqModes, parseIni, validEnvelope, /* randomTick, */ validPreset, validSequenceItem, exportHeader, APPLICATION_VERSION, decodeBundle, configuredValue, scaleModulationRoutes, generateEnvelope, randomCenterFrequency, randomPatchRoutes, zeroDelayPin, outputDelayForbidden } from './model.mjs';
 import { renderPowerList, registerPowerList, bindPowerList, setPickerLabel } from './plist.mjs';
 import { literalFilter, newestFirst, planAppendNames, sequenceUsesDeleted, muteDeletedAssignments, undoMutedAssignments, clearNamedPatchDrafts, renamePatchReferences } from './library-data.mjs';
 import { clampEnvelopeTimes } from './envelope-time.mjs';
@@ -1849,7 +1849,7 @@ async function settingsBundle(){
  await nameAllocator.reserveExisting(allLibraryNames());
  const namingMetadata=await nameAllocator.exportMetadata();
  return {namingMetadata,...exportHeader('user-prefs'),preferences:{
-  theme:document.documentElement.dataset.theme??(document.body.classList.contains('light')?'light':'dark'),
+  theme:document.documentElement.dataset.theme??(/* document.body.classList.contains('light')?'light': */'dark'),
   dspFactor:dspFactor(),diagnostics:{enabled:diagnosticEnabled,detail:diagnosticDetail},
   sequenceFollow:seqFollow,scope:scopePreferences(),editorSelection:editorSelectionPreference,
   frequencyViewport:{scale:$('freq-graph').scale,center:$('freq-graph').viewport},
@@ -2915,7 +2915,7 @@ function syncMatrixControls(){
  if(!visibleConsole('matrix-palette'))return;
 
  const all=allEnvelopeScope(),visible=!seqPreviewPending;
- $('matrix-palette').classList.toggle('envelopes-open',visible);
+ // $('matrix-palette').classList.toggle('envelopes-open',visible);
  const hide=(id,value)=>{const el=$(id);if(el.hidden!==value)el.hidden=value;};
  const pinControls=!newRandomMode&&!!pinGainScope(),freqControls=!newRandomMode&&(all||sourceOnlyScope()),panControls=!newRandomMode&&selectedOutputKeys().length>0;
  hide('frequency-editor',!freqControls);hide('pin-editor',!pinControls);hide('pin-pan-control',!panControls);
@@ -2966,7 +2966,7 @@ function switchPalette(id){
   screen.hidden=!current;
   button.setAttribute('aria-current',current?'page':'false');
  }
- $('instrument').setAttribute('data-palette',id);
+ // $('instrument').setAttribute('data-palette',id);
  try{localStorage.setItem(activePaletteKey,id);}catch{}
  syncPinInspection();
  if(id==='sequencer-panel'){if(seqExplicitEdit&&stepPaneIndex===seqSelected&&stepPaneIndex>=0)renderStepPane();if(returningNamed){seqExplicitEdit=false;showMatrixContext();}syncSequenceRowSize();scheduleSequenceFollow(true);}
@@ -3760,7 +3760,7 @@ function renderRowActions(){
  const count=sequence.steps.length;
  $('sequence-step-count').textContent=count+' '+(count===1?'step':'steps')+(selectedRows.size?' · '+selectedRows.size+' selected':'');
  $('sequence-row-actions').classList.toggle('has-selection',selectedRows.size>0);
- $('sequencer-panel').classList.toggle('empty-sequence',count===0);
+ // $('sequencer-panel').classList.toggle('empty-sequence',count===0);
  $('sequencer-panel').classList.toggle('row-targeting',!!seqRowOperation);
  for(let i=0;i<seqRowElements.length;i++){
   const selected=selectedRows.has(i*sequenceRowSize);
