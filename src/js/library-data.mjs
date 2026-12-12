@@ -42,24 +42,18 @@ export function sequenceUsesDeleted(a,deleted){
   ||Object.keys(a.voiceDrafts??{}).some(v=>deleted.has(v));
 }
 /** Drop deleted patches from Random Groups, fixed patches and drafts. A step's own patch and
- * resume patch stay (shown as Missing Patch); a soloed Random step whose fixed patch is deleted,
- * and Random steps when no saved patch remains, get no patch.
- * @param {any} a @param {Set<string>} deleted @param {number} remaining */
-export function unassignDeletedAssignments(a,deleted,remaining,defaultPitch=0){
+ * resume patch stay (shown as Missing Patch), and a Random step stays Random.
+ * @param {any} a @param {Set<string>} deleted */
+export function dropDeletedReferences(a,deleted){
  let changed=false;
  const steps=a.steps.map(s=>{
-  let next={...s};
-  if(s.patch==='random'&&s.playMode==='solo'&&deleted.has(s.fixedPatch)){
-   next={pitch:defaultPitch,patch:'none'};
-  }else{
-   if(deleted.has(next.fixedPatch))delete next.fixedPatch;
-   if(next.drafts){next.drafts=Object.fromEntries(Object.entries(next.drafts).filter(([voice])=>!deleted.has(voice)));if(!Object.keys(next.drafts).length)delete next.drafts;}
-   if(next.randomGroup?.some(v=>deleted.has(v))){
-    next.randomGroup=next.randomGroup.filter(v=>!deleted.has(v));
-    // An emptied group means all saved patches; the step stays Random.
-    if(!next.randomGroup.length)delete next.randomGroup;
-   }
-   if(next.patch==='random'&&!remaining){next={pitch:defaultPitch,patch:'none'};}
+  const next={...s};
+  if(deleted.has(next.fixedPatch))delete next.fixedPatch;
+  if(next.drafts){next.drafts=Object.fromEntries(Object.entries(next.drafts).filter(([voice])=>!deleted.has(voice)));if(!Object.keys(next.drafts).length)delete next.drafts;}
+  if(next.randomGroup?.some(v=>deleted.has(v))){
+   next.randomGroup=next.randomGroup.filter(v=>!deleted.has(v));
+   // An emptied group means all saved patches.
+   if(!next.randomGroup.length)delete next.randomGroup;
   }
   if(JSON.stringify(next)===JSON.stringify(s))return s;
   changed=true;return next;

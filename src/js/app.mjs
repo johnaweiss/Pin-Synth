@@ -9,7 +9,7 @@ import { topologyStamp, patchTopology, createTopology, remapPatch, instrumentRem
 import { insertSegment, positionAtFrame, renderedNoteAtFrame, renderFrameAt, outputFrameAt, frameAtBeat } from './transport.mjs';
 import { topology, configureModelTopology, sources, dests, wavePaths, pinKey, allowedPin, frequencyKeys, names, envelopeKinds, envelopeFields, envelopeLevelFields, clone, specialStep, patchAssignment, seqModes, parseIni, validEnvelope, /* randomTick, */ validPreset, validSequenceItem, exportHeader, APPLICATION_VERSION, decodeBundle, configuredValue, scaleModulationRoutes, generateEnvelope, randomCenterFrequency, randomPatchRoutes, zeroDelayPin, outputDelayForbidden } from './model.mjs';
 import { renderPowerList, registerPowerList, bindPowerList, setPickerLabel } from './plist.mjs';
-import { literalFilter, newestFirst, planAppendNames, sequenceUsesDeleted, unassignDeletedAssignments, undoUnassignedSteps, clearNamedPatchDrafts, renamePatchReferences } from './library-data.mjs';
+import { literalFilter, newestFirst, planAppendNames, sequenceUsesDeleted, dropDeletedReferences, undoUnassignedSteps, clearNamedPatchDrafts, renamePatchReferences } from './library-data.mjs';
 import { clampEnvelopeTimes } from './envelope-time.mjs';
 import { registerEnvelopeGraph, shiftEnvelopeLevels, shiftFrequencyEnvelope } from './envelope-graph.mjs';
 import {builtinProfiles,builtinNames,isBuiltinProfile,profileBundle,decodeProfileBundle} from './envelope-profiles.mjs';
@@ -1510,16 +1510,13 @@ function deletePresets(keys){
  const used=savedSequences.filter(item=>affectedByDeletion(item.sequence)).map(item=>item.name);
  if(sequence&&affectedByDeletion(sequence))used.unshift('Current sequence');
  // Steps assigned a deleted patch keep it and show Missing Patch; Random steps stay Random.
- const plannedSaved=savedSequences.map(item=>unassignDeletedAssignments(item.sequence,deleted,remaining,config.sequencePitch.default));
- const next=sequence?unassignDeletedAssignments(sequence,deleted,remaining,config.sequencePitch.default):null;
+ const plannedSaved=savedSequences.map(item=>dropDeletedReferences(item.sequence,deleted));
+ const next=sequence?dropDeletedReferences(sequence,deleted):null;
  const missing=a=>a.steps.some(s=>deleted.has(s.patch)||deleted.has(s.resumePatch));
  const willMiss=(sequence&&missing(sequence))||savedSequences.some(item=>missing(item.sequence));
- const unassigns=(before,after)=>after&&before.steps.some((step,i)=>step.patch!=='none'&&after.steps[i]?.patch==='none');
- const willUnassign=(sequence&&unassigns(sequence,next))||savedSequences.some((item,i)=>unassigns(item.sequence,plannedSaved[i]));
  const message='Delete '+names.length+' saved '+(names.length===1?'patch':'patches')+'?\n\n'+names.join('\n')+
   (used.length?'\n\n'+(remaining?'Sequences with explicit references to these patches:':'Sequences affected by deleting the last patches:')+'\n'+used.join('\n'):'')+
-  (willMiss?'\n\nSequencer steps assigned these patches will show Missing Patch.':'')+
-  (willUnassign?'\n\nSome Random steps will have no patch assigned.':'');
+  (willMiss?'\n\nSequencer steps assigned these patches will show Missing Patch.':'');
  if(!approve(message))return false;
  finishSliderEdit();
  const affected=[];
@@ -1546,7 +1543,7 @@ function removeMissingSavedReferences(){
   // A missing step patch stays assigned and shows as Missing Patch; only group, fixed and draft references are cleaned.
   for(const s of a.steps)for(const v of [s.fixedPatch,...(s.randomGroup??[]),...Object.keys(s.drafts??{})])if(v?.startsWith('saved:')&&!available.has(v))missing.add(v);
   for(const v of Object.keys(a.voiceDrafts??{}))if(!available.has(v))missing.add(v);
-  return missing.size?unassignDeletedAssignments(a,missing,available.size,config.sequencePitch.default):a;
+  return missing.size?dropDeletedReferences(a,missing):a;
  };
  let changed=false;
  savedSequences=savedSequences.map(item=>{
@@ -4378,7 +4375,8 @@ function queueSequenceNote(m){
 }
 function visibleSequenceIndex(m){return (m.assignmentRevision===undefined||m.assignmentRevision>=seqLayoutRevision)&&sequence.steps[m.index]?m.index:-1;}
 function rememberRandomNote(m){
- if(m.requested!=='random'||sequence.steps[m.index]?.patch!=='random'||visibleSequenceIndex(m)<0)return false;
+ // A silent Random step chose nothing.
+ if(m.requested!=='random'||m.muted||sequence.steps[m.index]?.patch!=='random'||visibleSequenceIndex(m)<0)return false;
  seqRandomVoices.set(m.index,m.voice??null);seqLastRandomNames.set(m.index,voiceName(m.voice??null));return true;
 }
 function sequenceNote(m){
@@ -4397,7 +4395,7 @@ function sequenceNote(m){
  if(rememberRandomNote(m)){
   if(seqSelected===m.index&&seqPreviewPending)showSelectedStep();
  }
- seqLastNote={index:visibleSequenceIndex(m),renderedIndex:m.index,requested:m.requested,pitch:m.pitch,masterPitch:m.masterPitch??sequence.masterPitch,muted:!!m.muted,name:missingPatch(m.requested)?stepPatchLabel(m.requested,true):m.requested==='none'?'No patch':m.requested==='mute'?'Mute':m.requested==='open'?(m.muted?'Open · silent':'Open · '+voiceName(seqVoice)):m.patch?.name??voiceName(seqVoice)};
+ seqLastNote={index:visibleSequenceIndex(m),renderedIndex:m.index,requested:m.requested,pitch:m.pitch,masterPitch:m.masterPitch??sequence.masterPitch,muted:!!m.muted,name:missingPatch(m.requested)?stepPatchLabel(m.requested,true):m.requested==='none'?'No patch':m.requested==='random'&&!presets.length?'Random · no saved patches':m.requested==='mute'?'Mute':m.requested==='open'?(m.muted?'Open · silent':'Open · '+voiceName(seqVoice)):m.patch?.name??voiceName(seqVoice)};
  // Playback only updates lightweight transport/voice metadata. The matrix
  // and its envelope controls stay frozen until a deliberate edit/selection.
  renderNoteStatus();
