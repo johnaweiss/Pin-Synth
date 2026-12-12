@@ -1509,9 +1509,9 @@ function deletePresets(keys){
  const affectedByDeletion=a=>sequenceUsesDeleted(a,deleted)||(!remaining&&a.steps.some(s=>s.patch==='random'&&!s.randomGroup?.length));
  const used=savedSequences.filter(item=>affectedByDeletion(item.sequence)).map(item=>item.name);
  if(sequence&&affectedByDeletion(sequence))used.unshift('Current sequence');
- // Steps assigned a deleted patch keep it and show Missing Patch; emptied Random steps get no patch.
- const plannedSaved=savedSequences.map(item=>unassignDeletedAssignments(item.sequence,deleted,remaining,config.sequencePitch.default,true));
- const next=sequence?unassignDeletedAssignments(sequence,deleted,remaining,config.sequencePitch.default,true):null;
+ // Steps assigned a deleted patch keep it and show Missing Patch; Random steps stay Random.
+ const plannedSaved=savedSequences.map(item=>unassignDeletedAssignments(item.sequence,deleted,remaining,config.sequencePitch.default));
+ const next=sequence?unassignDeletedAssignments(sequence,deleted,remaining,config.sequencePitch.default):null;
  const missing=a=>a.steps.some(s=>deleted.has(s.patch)||deleted.has(s.resumePatch));
  const willMiss=(sequence&&missing(sequence))||savedSequences.some(item=>missing(item.sequence));
  const unassigns=(before,after)=>after&&before.steps.some((step,i)=>step.patch!=='none'&&after.steps[i]?.patch==='none');
@@ -1519,7 +1519,7 @@ function deletePresets(keys){
  const message='Delete '+names.length+' saved '+(names.length===1?'patch':'patches')+'?\n\n'+names.join('\n')+
   (used.length?'\n\n'+(remaining?'Sequences with explicit references to these patches:':'Sequences affected by deleting the last patches:')+'\n'+used.join('\n'):'')+
   (willMiss?'\n\nSequencer steps assigned these patches will show Missing Patch.':'')+
-  (willUnassign?'\n\nRandom steps left with no patches to choose from will have no patch assigned.':'');
+  (willUnassign?'\n\nSome Random steps will have no patch assigned.':'');
  if(!approve(message))return false;
  finishSliderEdit();
  const affected=[];
@@ -1546,7 +1546,7 @@ function removeMissingSavedReferences(){
   // A missing step patch stays assigned and shows as Missing Patch; only group, fixed and draft references are cleaned.
   for(const s of a.steps)for(const v of [s.fixedPatch,...(s.randomGroup??[]),...Object.keys(s.drafts??{})])if(v?.startsWith('saved:')&&!available.has(v))missing.add(v);
   for(const v of Object.keys(a.voiceDrafts??{}))if(!available.has(v))missing.add(v);
-  return missing.size?unassignDeletedAssignments(a,missing,available.size,config.sequencePitch.default,true):a;
+  return missing.size?unassignDeletedAssignments(a,missing,available.size,config.sequencePitch.default):a;
  };
  let changed=false;
  savedSequences=savedSequences.map(item=>{
@@ -2236,14 +2236,13 @@ function renderSequenceAssignments(){
 function validFixedPatch(value,saved=new Set(presets.map(p=>'saved:'+p.name))){
  return value==='current'||value==='none'||specialStep(value)||saved.has(value);
 }
-function unassignStep(step){for(const k of Object.keys(step))delete step[k];Object.assign(step,{pitch:config.sequencePitch.default,patch:'none'});}
 function cleanStepAssignments(step,saved){
  let changed=false;
  if(!patchAssignment(step.patch)){step.patch='current';changed=true;}
  if(step.fixedPatch!==undefined&&!validFixedPatch(step.fixedPatch,saved)){delete step.fixedPatch;changed=true;}
  if(step.randomGroup){
   const group=[...new Set(step.randomGroup.filter(x=>saved.has(x)))];
-  if(group.length!==step.randomGroup.length){if(group.length)step.randomGroup=group;else {delete step.randomGroup;if(step.patch==='random')unassignStep(step);}changed=true;}
+  if(group.length!==step.randomGroup.length){if(group.length)step.randomGroup=group;else delete step.randomGroup;changed=true;}
  }
  return changed;
 }
