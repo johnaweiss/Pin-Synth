@@ -44,7 +44,7 @@
 
 ### Next batch — app start and new project
 48. App start and new project.
-   - Task: app start loads the project that was loaded on last exit; if none, it loads the "new project" environment. Existing: start-up reopens the active project recorded in the project index, or the unnamed project; the first-start case is not yet checked.
+   - Task: app start loads the project that was loaded on last exit; if none, it loads the "new project" environment. Existing: start-up reopens the active project recorded in the project index, or the unnamed project. On first start (no project index), the app creates the Demo project and an unnamed project, and the unnamed project captures the built-in fallback sequence: 8 steps, every step assigned Current.
    - Task: a new project has no loaded patch or sequence, and holds an unnamed, unsaved sequence containing a single unassigned step (no patch). Existing: a new project opens with an empty sequence (no steps) and the Matrix reset to its default patch.
 
 ### Next batch — patch deletion redo
@@ -109,7 +109,7 @@
    - Future batch — Output transport: Remove the separate Stop Output button (leave Sequencer transport controls).
    - Future batch — Output transport: Shared transport/header batch: common static HTML/CSS and logic for logo and transport on consoles with Play. Sequence-only controls Loop/Once, Stop, Next Step, Play/Pause in that order on Output and Sequencer.
    - Future batch — Output transport: Add Play dropdown Patch | Sequence, label the assigned mode under controls; starts in editor assign that editor's mode. Changing assignment alone must not interrupt currently audible playback; controls reflect assigned mode's actual stopped/paused/playing state. Pressing Play starts/resumes assigned mode and stops other mode. Patch is current patch only.
-   - Future batch — Output transport: Selected steps restrict sequence playback to those steps; Loop/Once retains its function. No selection plays full sequence. Reconcile existing checked-row playback without changing ordinary editing operations.
+   - Future batch — Output transport: Selected steps restrict sequence playback to those steps; Loop/Once retains its function. No selection plays full sequence. Reconcile existing checked-row playback without changing ordinary editing operations. This remains a separate feature from Solo: it doesn't change the soloing rules and isn't changed by them.
 
 ## GUI
 
