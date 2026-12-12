@@ -1061,11 +1061,6 @@ class PatchEngine extends AudioWorkletProcessor {
   this.setPatch(selected.pins,true,selected.masterEnv,selected.sourceEnvs,boundary);
  }
  playStepPatch(requested,index=this.sequenceIndex,previewVoice=undefined){
-  const step=this.sequence.steps[index],solo=requested==='random'&&step?.playMode==='solo'&&step.fixedPatch;
-  if(solo){
-   const voice=solo==='current'?null:solo,selected=this.stepPatchFor(index,voice);
-   if(selected){this.applyPreset(selected,voice,true);return selected;}
-  }
   // const audition=this.sequencePaneAudition;
   // const override=requested==='random'&&audition?.indices.includes(index)?this.sequencePatchFor(audition.voice)??audition.patch:null;
   // if(override){this.applyPreset(override,audition.voice,true);return override;}

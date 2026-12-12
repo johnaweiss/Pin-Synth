@@ -220,7 +220,7 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
 - It opens from a step's patch button. Its title is "Step N · patch name"; clicking the title closes it.
 - Edit patch: open this step's patch in the Synthesizer for an isolated edit (see "Editing a step's patch" below). It is enabled only when the step's patch is Current or a saved patch; for a Random step its tooltip says "Turn off Random Patch to edit this step".
 - Duplicate: opens the Duplicate dialog (number of copies, inserted after the selection).
-- Mute: the step is silent. Open: the step continues the previous note. Solo: on a Random step, play the one patch chosen in the list instead of a random one. Solo can be turned on for any step, but playback reads it only for Random steps.
+- Mute: the step is silent. Open: the step continues the previous note. Solo: can be turned on for any step; playback does not read it. A soloed Random step plays a random patch, the same as a non-soloed one.
 - All steps / Same patch: when one is on, changes made in the pane apply to every step, or to every step with the same patch, instead of only to the selected steps. Same patch is disabled when the step has no single patch. Changing the step selection turns both off.
 - Random Patch: the step plays a random patch from its Random Group. An empty group means all saved patches.
 - Random Pitches: the step plays a random pitch.

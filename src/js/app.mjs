@@ -1653,7 +1653,7 @@ async function importBundle(raw,kind){
  const replacePatch=importReplacementPlan(incoming,presets),replaceSequence=importReplacementPlan(arrangements,savedSequences);
 
  const patchVoices=new Set([...replacePatch.replaced.values()].map(n=>'saved:'+n));
- const affectedByPatch=a=>patchVoices.size&&(sequenceUsesDeleted(a,patchVoices)||a.steps.some(st=>stepBaseAssignment(st)==='random'&&st.playMode!=='solo'&&!st.randomGroup?.length));
+ const affectedByPatch=a=>patchVoices.size&&(sequenceUsesDeleted(a,patchVoices)||a.steps.some(st=>stepBaseAssignment(st)==='random'&&!st.randomGroup?.length));
  const affected=savedSequences.filter(item=>affectedByPatch(item.sequence)).map(item=>item.name);
  if(sequence&&affectedByPatch(sequence))affected.unshift('Current sequence');
  const conflicts=[...Array.from(replacePatch.replaced,([from,to])=>'Patch: '+to),...Array.from(replaceSequence.replaced,([from,to])=>'Sequence: '+to)];
@@ -2262,7 +2262,7 @@ function openStepPane(i){
  selectSequenceStep(i,false,false,true);stepPaneIndex=i;
  $('step-patch-search').value='';$('step-group-search').value='';
  const step=sequence.steps[i],base=stepBaseAssignment(step),last=stepVoice(i);
- stepPaneChoice=base==='random'?(step.playMode==='solo'?step.fixedPatch:last===null?'current':last??step.fixedPatch)??null:base;
+ stepPaneChoice=base==='random'?(last===null?'current':last??step.fixedPatch)??null:base;
  stepPaneGroupChoice=step.randomGroup?.includes(stepPaneChoice)?stepPaneChoice:null;seqPickers[i]?.setAttribute('aria-expanded','true');
  $('step-pane').hidden=false;renderStepPane();
 
@@ -2321,12 +2321,12 @@ function editStepPanePatch(){
 function toggleStepPlaybackMode(mode){
  const i=stepPaneIndex;if(!sequence.steps[i])return;
  const off=editStepIndices(i).every(j=>stepPlaybackMode(sequence.steps[j])===mode);
- editStepSettings(i,(st,j)=>{
+ editStepSettings(i,st=>{
   const base=stepBaseAssignment(st);
   if(off)return {patch:base,resumePatch:undefined,playMode:undefined};
   if(mode==='mute'||mode==='open')return {patch:mode,resumePatch:base,playMode:undefined};
-  const fixed=st.fixedPatch??(j===i?stepPaneChoice:null)??(seqLastRandomNames.has(j)?'saved:'+seqLastRandomNames.get(j):'current');
-  return {patch:base,resumePatch:undefined,playMode:'solo',...(base==='random'?{fixedPatch:fixed==='current'||fixed?.startsWith('saved:')&&validFixedPatch(fixed)?fixed:'current'}:{})};
+  // Solo never locks a Random step to one patch.
+  return {patch:base,resumePatch:undefined,playMode:'solo'};
  });
  seqEditingVoice=undefined;showSelectedStep();renderStepPane();renderNoteStatus();
 }
@@ -3073,7 +3073,6 @@ function stepPatchFor(i,voice){
 function stepVoice(i){
  const assignment=sequence.steps[i]?.patch;
  if(assignment==='random'){
-  const step=sequence.steps[i];if(step.playMode==='solo'&&step.fixedPatch&&step.fixedPatch!=='none'&&!specialStep(step.fixedPatch))return step.fixedPatch==='current'?null:step.fixedPatch;
   const last=seqLastRandomNames.get(i);
   if(last!==undefined){const voice=last==='Current patch'?null:'saved:'+last;if(patchForVoice(voice))return voice;}
   return seqRandomVoices.get(i);
@@ -4434,9 +4433,8 @@ function editCenterFrequency(v){
 function renderSelectedStepStatus(){
  if(!visibleConsole('sequencer-panel'))return;
  const step=sequence?.steps[seqSelected];if(!step)return false;
- const audition=step.playMode==='solo'&&step.fixedPatch;
  const last=seqLastRandomNames.get(seqSelected);
- const name=step.patch==='random'?((last??'Random saved patch — not played yet')+(audition&&last!==voiceName(step.fixedPatch)?' · Solo: '+voiceName(step.fixedPatch):'')):
+ const name=step.patch==='random'?(last??'Random saved patch — not played yet'):
   missingPatch(step.patch)?stepPatchLabel(step.patch,true):step.patch==='none'?'No patch':step.patch==='mute'?'Mute':step.patch==='open'?'Open':voiceName(step.patch);
  const readout=$('sequence-status'),text='Selected '+stepSelectionLabel()+' · '+name;
  if(readout.textContent!==text)readout.textContent=text;
