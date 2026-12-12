@@ -1481,9 +1481,11 @@ class PatchEngine extends AudioWorkletProcessor {
   const step=this.sequence.steps[stepAtBeat(this.transportSegment,this.beatNumber)];return !!step&&this.silentStep(step);
  }
  // Plays nothing for its duration: Mute, no patch assigned, a missing saved patch,
- // or Random while no saved patch exists.
+ // Random while no saved patch exists, or any step that isn't soloed while a step is soloed.
  silentStep(step){
-  return step.patch==='mute'||step.patch==='none'||step.playMode==='mute'||
+  const steps=this.sequence.steps;
+  if(this.soloSteps!==steps){this.soloSteps=steps;this.soloActive=steps.some(s=>s.playMode==='solo');}
+  return this.soloActive&&step.playMode!=='solo'||step.patch==='mute'||step.patch==='none'||step.playMode==='mute'||
    step.patch.startsWith('saved:')&&!this.sequencePatchFor(step.patch)||step.patch==='random'&&!this.sequenceByName.size;
  }
  process(_,outputs){

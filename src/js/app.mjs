@@ -2284,6 +2284,10 @@ function stepScopeVoice(i){
  if(base==='random')return step.fixedPatch==='current'?null:step.fixedPatch?.startsWith('saved:')?step.fixedPatch:undefined;
  return base;
 }
+// Solo is only available on a step with an assigned patch or Random (not Open); it replaces Mute.
+function soloAvailable(step){const base=stepBaseAssignment(step);return step.patch!=='open'&&(base==='random'||base.startsWith('saved:'));}
+// While any step is soloed, every other step is silent.
+function soloMutes(i){return sequence.steps[i]?.playMode!=='solo'&&sequence.steps.some(s=>s.playMode==='solo');}
 function stepPlaybackMode(step){
  if(step.patch==='mute'||step.playMode==='mute')return 'mute';
  if(step.patch==='open')return 'open';
@@ -2320,14 +2324,15 @@ function editStepPanePatch(){
 }
 function toggleStepPlaybackMode(mode){
  const i=stepPaneIndex;if(!sequence.steps[i])return;
- const off=editStepIndices(i).every(j=>stepPlaybackMode(sequence.steps[j])===mode);
+ const ids=editStepIndices(i).filter(j=>mode!=='solo'||soloAvailable(sequence.steps[j]));if(!ids.length)return;
+ const off=ids.every(j=>stepPlaybackMode(sequence.steps[j])===mode);
  editStepSettings(i,st=>{
   const base=stepBaseAssignment(st);
   if(off)return {patch:base,resumePatch:undefined,playMode:undefined};
   if(mode==='mute'||mode==='open')return {patch:mode,resumePatch:base,playMode:undefined};
   // Solo never locks a Random step to one patch.
   return {patch:base,resumePatch:undefined,playMode:'solo'};
- });
+ },null,ids);
  seqEditingVoice=undefined;showSelectedStep();renderStepPane();renderNoteStatus();
 }
 function renderStepPane(){
@@ -2355,6 +2360,7 @@ function renderStepPane(){
   const count=selected.filter(s=>stepPlaybackMode(s)===key).length;
   $('step-'+key).setAttribute('aria-pressed',count===selected.length?'true':count?'mixed':'false');
  }
+ $('step-solo').disabled=!selected.some(soloAvailable);
  $('step-edit-patch').disabled=stepPaneEditVoice()===undefined;
  $('step-edit-patch').title=random?'Turn off Random Patch to edit this step':'Open the selected step patch in Matrix';
  if(!anyRandom&&!$('step-random-group-panel').hidden)managedLists.get('step-random-group')?.clear();
@@ -2390,7 +2396,7 @@ function editStepSettings(i,changes,gesture=null,explicitIndices=null){
  finishSliderEdit();
  if(gesture===null||sequenceGesture!==gesture){
   if(targets.length>1)beginSequenceChange();
-  else {pushSequenceUndo({stepEdit:{i,field:'settings',value:clone(step)}});renderSequenceHistory();}
+  else {const [{index,original}]=updates;pushSequenceUndo({stepEdit:{i:index,field:'settings',value:clone(original)}});renderSequenceHistory();}
  }
  sequenceGesture=gesture;
  for(const {index,next,original} of updates){
@@ -3743,6 +3749,8 @@ function normalizeSequenceSteps(steps,saved=new Set(presets.map(p=>'saved:'+p.na
   if(step?.randomPitch===true)next.randomPitch=true;
   if(['solo','mute'].includes(step?.playMode))next.playMode=step.playMode;
   if(validFixedPatch(step?.resumePatch,saved)||step?.resumePatch==='random'||step?.resumePatch?.startsWith('saved:'))next.resumePatch=step.resumePatch;
+  // Pre-release purge: drop Solo where it is not available (Open, No patch, Current, Mute without a patch).
+  if(next.playMode==='solo'&&!soloAvailable(next))delete next.playMode;
   if(typeof step?.draftId==='string')next.draftId=step.draftId;
   if(step?.drafts&&typeof step.drafts==='object'){
    const drafts=Object.fromEntries(Object.entries(step.drafts).filter(([v,p])=>(v==='current'||saved.has(v))&&validPreset(p)).map(([v,p])=>[v,normalizeNative(p)]));
@@ -4394,7 +4402,7 @@ function sequenceNote(m){
  if(rememberRandomNote(m)){
   if(seqSelected===m.index&&seqPreviewPending)showSelectedStep();
  }
- seqLastNote={index:visibleSequenceIndex(m),renderedIndex:m.index,requested:m.requested,pitch:m.pitch,masterPitch:m.masterPitch??sequence.masterPitch,muted:!!m.muted,name:missingPatch(m.requested)?stepPatchLabel(m.requested,true):m.requested==='none'?'No patch':m.requested==='random'&&!presets.length?'Random · no saved patches':m.requested==='mute'?'Mute':m.requested==='open'?(m.muted?'Open · silent':'Open · '+voiceName(seqVoice)):m.patch?.name??voiceName(seqVoice)};
+ seqLastNote={index:visibleSequenceIndex(m),renderedIndex:m.index,requested:m.requested,pitch:m.pitch,masterPitch:m.masterPitch??sequence.masterPitch,muted:!!m.muted,name:missingPatch(m.requested)?stepPatchLabel(m.requested,true):m.requested==='none'?'No patch':m.requested==='random'&&!presets.length?'Random · no saved patches':m.requested==='mute'?'Mute':m.requested==='open'?(m.muted?'Open · silent':'Open · '+voiceName(seqVoice)):m.muted&&soloMutes(m.index)?stepPatchLabel(m.requested)+' · muted by Solo':m.patch?.name??voiceName(seqVoice)};
  // Playback only updates lightweight transport/voice metadata. The matrix
  // and its envelope controls stay frozen until a deliberate edit/selection.
  renderNoteStatus();
