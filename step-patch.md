@@ -1,12 +1,6 @@
 # Step patch editing
 
-Step patch editing: the live preview requirement, and the design the owner rejected, with the reasons, its obsolete PENDING.md items and its v156 code, kept so parts can be reused if the functionality returns.
-
-## Live preview
-
-- Live preview any patch being edited in steps it's assigned to, if/when the sequence is played.
-- This behavior holds however the patch got loaded into the Matrix: loaded manually from storage through the patch list component in the Matrix, or loaded by clicking Edit patch on a step.
-- If the Matrix is then cleared or loaded with a different patch without saving the patch changes, the assigned steps retain the saved version of the patch.
+Step patch editing: the design the owner rejected, with the reasons, its obsolete PENDING.md items and its v156 code, kept so parts can be reused if the functionality returns.
 
 ## Step patch editing session (v131–v156)
 
