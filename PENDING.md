@@ -86,6 +86,10 @@
 18. Add a deterministic sound-preserving optimization pass to newly generated Random Patch results only. Investigate reuse of multiple waveform outputs from one oscillator when effective center frequency, initial phase, frequency envelope, input routing/AM/FM/PWM/sync, feedback dependencies and timing are demonstrably equivalent; equal center frequency alone is insufficient. Preserve separate pin gains, pans, envelopes, modulation targets, topology/capacity requirements and intended waveform/phase relationships. Find other provably safe optimizations (e.g. redundant/dead routes or source work with no path to an audible output), verify with numerical waveform/DSP comparisons and quantify CPU savings; do not change manually built/saved patches, introduce artistic changes, or silently prune feedback paths. Avoid extra hot-path DSP work.
 19. Move matrix pin-operation controls into the unused left part of the matrix stats/header row above source/oscillator headers, including the pin removal action. Rename that action "Delete"; preserve context/selection-dependent behavior and use the existing shared button components. Retain connection count/legend on the right and responsive wrapping.
 
+### Next batch — Matrix randomize buttons
+32. Rename the Matrix's "Random Envelopes" button "Randomize Settings". It randomizes all settings, including envelopes, center frequencies, etc., except patch connections. Existing: Random Envelopes randomizes only envelopes: those of the selected connected pins, or all envelopes when none are selected.
+33. Rename the Matrix's "Random Patch" button "Random Connections", so the Matrix's patch generator isn't confused with the Random Patch step assignment. Existing: Random Patch replaces the connections with random routes, each with a random gain and pan, and also randomizes all envelopes and center frequencies, in one undoable change.
+
 ### Future batch — Matrix interface controls
 20. Envelope interface.
    - v150 — scope presentation and cycle controls: Future envelope-interface batch: remove the redundant "Bypassed · check Enabled" caption; retain Enabled checkbox behavior.
@@ -138,8 +142,8 @@
 
 ## Step patch preloading
 
-31. Step patch preloading. All preloading tasks, for named patches and Random steps, stay at the bottom of PENDING.md.
+31. Step patch preloading. All preloading tasks, for named patches and Random Patch, stay at the bottom of PENDING.md.
    - Hidden copies in steps are allowed only for performance (to make stepping faster); each must be a copy of a saved, named patch, and the user never sees or edits it.
    - Task: load the hidden copy of a named patch into a step when the patch is assigned to the step.
-   - Task: for a Random step, preload only the next random patch, at the first opportunity after the last time the step was played. A Random step can draw from hundreds or thousands of patches, too many to preload them all.
+   - Task: for a step assigned Random Patch, preload only the next random patch, at the first opportunity after the last time the step was played. A step assigned Random Patch can draw from hundreds or thousands of patches, too many to preload them all.
    - Existing: when the sequence starts, and while it runs whenever that set of patches changes, the app sends the engine a copy of every saved patch assigned to a step (the sequence's edited copy instead, where one exists), or of the entire saved library if any step is Random, plus the patch of the step now sounding; steps go with their own edited copies, and Current goes at start.
