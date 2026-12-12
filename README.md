@@ -1,4 +1,5 @@
 # Pin Synth
+![Status: Work in Progress](https://img.shields.io/badge/Status-Work%20in%20Progress-yellow)
 
 Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in the browser as an installable, offline-capable web app (PWA). There is no server-side code. This file orients a new agent quickly. Details live in the documents listed under "Project documents".
 
