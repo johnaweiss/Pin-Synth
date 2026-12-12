@@ -262,7 +262,7 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
   ![Sequencer while playing](docs/gui/sequencer-playing.png)
   ![Synthesizer while the sequence plays](docs/gui/synthesizer-during-sequence.png)
 
-### Current behaviour that PENDING.md entries 3 and 22 change
+### Current behaviour that PENDING.md entries 2 and 22 change
 - Selecting a step (its number, or its patch button) also loads that step's patch into the Synthesizer. While the step stays selected, opening the Synthesizer shows "Editing step N · patch" without Edit patch, and Matrix edits are stored in that step as its own copy of the patch. With the step pane's All steps or Same patch on, the copy goes into every step, or every step with the same patch.
 - During playback with no step selected, Synthesizer edits are stored in the sounding step's copy.
 - The Import dialog's "local sound edits" are those per-step copies.
