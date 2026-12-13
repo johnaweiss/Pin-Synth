@@ -2,14 +2,22 @@
 
 ## Patch copies
 
-### Next batch — remove patch copies in steps
+### Next batch — patch copies in steps
 2. Patch copies in steps.
-   - Target: remove the code that stores edited patch copies in steps and sequences, so a step or sequence has no way to hold a copy that deviates from a saved, named patch. No check for deviating copies. Hidden copies of saved patches, for performance, are in entry 31. Currently: steps hold their own edited copies of their patches (step.drafts). Sequences have a field for edited patch copies (sequence.voiceDrafts), which the app loads, saves and sends to the engine, but no code writes edits into it: its only writer (rememberVoicePatch) is unreachable, so only stored data from earlier versions can fill it. The code calls both "drafts".
-   - Target: selecting a step in the Sequencer doesn't load its patch into the Matrix. Current stays loaded in the Matrix unless the user clicks Edit patch in a step, or loads a different patch from browser storage through the Matrix loading operation. Matrix edits are never stored in a step, whether a step is selected or the sequence is playing. Currently: selecting a step loads its patch into the Matrix, and Matrix edits are stored in that step as its own copy; during playback with no step selected, Matrix edits are stored in the sounding step's copy.
+   - Currently: selecting a step loads its patch into the Matrix, and Matrix edits are stored in that step as its own copy; during playback with no step selected, Matrix edits made while a step's patch sounds are stored in that step's copy. Steps hold their own edited copies of their patches (step.drafts).
+   - Currently: sequences have a field for edited patch copies (sequence.voiceDrafts). No code puts new edits into it, because the only code that would (rememberVoicePatch) can't be reached; its contents come only from stored, imported or undo data. The app uses those contents in place of the saved patches, saves them, and sends them to the engine.
+   - Currently: saving Matrix edits under the patch's existing name deletes that patch's copies from the steps of the open sequence and of saved sequences (clearNamedPatchDrafts), so those steps play the saved patch.
+   - Currently: assigning a patch to a step stores no copy in the step.
+   - Currently: when the sequence starts, the app sends the engine a copy of every saved patch assigned to a step; if the sequence has a step assigned Random Patch, it sends the entire saved library, and the engine picks each random patch itself when the step plays.
+   - Target: Do NOT remove step copies of their patches. Instead, disallow editing of patch copies stored in sequence steps. Use those copies only as hidden copies of saved patches, for performance benefit (to make stepping faster). Each hidden copy should be a copy of a saved, named patch, and the user should never see it.
+   - Target: when Matrix edits are saved, copy the new patch to the hidden performance copy of all steps which use the patch, whether a step is selected or the sequence is playing.
+   - Target: remove the sequence field for edited patch copies (sequence.voiceDrafts).
+   - Target: load the hidden copy of a named patch into a step when the patch is assigned to the step.
+   - Target: for a step assigned Random Patch, preload only its next randomly selected patch into that step, at the first opportunity after the last time the step was played. A step assigned Random Patch can draw from hundreds or thousands of patches, too many to preload them all.
 
 ### Next batch — draft naming
 3. Draft naming.
-   - Target: "draft" means any unsaved object, qualified by kind: "draft patch", "draft sequence" or "draft project", never bare "draft". Rename the code to match. Currently: the code uses bare "draft" for a project's unsaved working state (p.draft, hasDraft, localDraftSnapshot), and for patch copies inside steps and sequences (step.drafts, voiceDrafts, seqVoiceDrafts, validatedDrafts, draftId, stepDraftId, draftMap), which entry 2 removes.
+   - Target: "draft" means any unsaved object, qualified by kind: "draft patch", "draft sequence" or "draft project", never bare "draft". Rename the code to match. Currently: the code uses bare "draft" for a project's unsaved working state (p.draft, hasDraft, localDraftSnapshot), and for patch copies inside steps and sequences (step.drafts, voiceDrafts, seqVoiceDrafts, validatedDrafts, draftId, stepDraftId, draftMap), which entry 2 changes.
 
 ## Purge
 
@@ -123,6 +131,11 @@
 ### Next batch — Delete steps visibility
 27. Make Delete steps visible whenever steps are selected. Its button sits in the row-actions area, which is shown only when a sequencer row is selected, so selecting steps alone leaves it hidden (found in v148; the same rule is still in v155 code). Unverified claim moved from CHANGELOG.md (v148): "Delete steps appears for selected steps".
 
+### Next batch — step selection and the Matrix
+40. Step selection and the Matrix.
+   - Currently: selecting a step loads its patch into the Matrix.
+   - Target: selecting a step in the Sequencer shouldn't load its patch into the Matrix. Current should stay loaded in the Matrix unless the user clicks Edit patch in a step, or loads a different patch from browser storage through the Matrix loading operation.
+
 ## Transport
 28. Transport controls.
    - Next batch — static markup: Sequencer transport order: Loop/Once, Stop, Next step, Play/Pause. Add a next-step (next-frame) icon matching the existing shared transport CSS; clicking advances one step in the active sequence order and preserves the current play/pause state. Do not automatically start or pause playback as part of advancing. Clarify stopped-state/end-of-once behavior if needed.
@@ -154,11 +167,3 @@
 ### New patch
 38. New patch contents.
    - Target: start new patch with single osc, sine, 1 amp env on output pin. Currently: New keeps the configured starting size (2 oscillators and 2 LFOs by default), connects OSC 1 Sine to the output pin with its amplitude envelope enabled, and enables the master envelope.
-
-## Step patch preloading
-
-31. Step patch preloading.
-   - Hidden copies in steps are allowed only for performance (to make stepping faster); each must be a copy of a saved, named patch, and the user never sees or edits it.
-   - Target: load the hidden copy of a named patch into a step when the patch is assigned to the step.
-   - Target: for a step assigned Random Patch, preload only its next randomly selected patch into that step, at the first opportunity after the last time the step was played. A step assigned Random Patch can draw from hundreds or thousands of patches, too many to preload them all.
-   - Currently: when the sequence starts, the app sends the engine a copy of every saved patch assigned to a step; if the sequence has a step assigned Random Patch, it sends the entire saved library, and the engine picks each random patch itself when the step plays.
