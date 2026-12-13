@@ -9,9 +9,9 @@
    - Currently: saving Matrix edits under the patch's existing name deletes that patch's copies from the steps of the open sequence and of saved sequences (clearNamedPatchDrafts), so those steps play the saved patch.
    - Currently: assigning a patch to a step stores no copy in the step.
    - Currently: when the sequence starts, the app sends the engine a copy of every saved patch assigned to a step; if the sequence has a step assigned Random Patch, it sends the entire saved library, and the engine picks each random patch itself when the step plays.
-   - Target: Do NOT remove step copies of their patches. Instead, disallow editing of patch copies stored in sequence steps. Use those copies only as hidden copies of saved patches, for performance benefit (to make stepping faster). Each hidden copy should be a copy of a saved, named patch, and the user should never see it.
+   - Target: Do NOT remove step copies of their patches. Instead, disallow editing of patch copies stored in sequence steps. Use those copies only as hidden copies of saved patches, for performance benefit (to make the sequencer code faster). Each hidden copy should be a copy of a saved, named patch, and the user should never see it.
    - Target: when Matrix edits are saved, copy the new patch to the hidden performance copy of all steps which use the patch, whether a step is selected or the sequence is playing.
-   - Target: remove the sequence field for edited patch copies (sequence.voiceDrafts).
+   - Target: remove the sequence field for edited patch copies (sequence.voiceDrafts) and all related, unused code.
    - Target: load the hidden copy of a named patch into a step when the patch is assigned to the step.
    - Target: for a step assigned Random Patch, preload only its next randomly selected patch into that step, at the first opportunity after the last time the step was played. A step assigned Random Patch can draw from hundreds or thousands of patches, too many to preload them all.
 

@@ -1833,7 +1833,7 @@ Step patch editing: the design the owner rejected, with the reasons, its obsolet
 ## Per-step and per-sequence patch copies (v156)
 
 - Design: Matrix edits made while a step was selected, or while the sequence ran with no step selected, were stored as that step's own version of its patch (`step.drafts`), played under the saved patch's name and saved with the sequence. Sequences could also hold unsaved versions of saved patches (`sequence.voiceDrafts`, engine `sequencePatchEdits`). The step pane's All steps and Same patch spread step versions to other steps. Import reported them as "local sound edits".
-- Reason: saved patches in browser storage are the only source of truth. A patch used in a sequence must be saved with Save or Save As, or its edits are lost. Hidden copies kept only to make stepping faster are allowed.
+- Reason: saved patches in browser storage are the only source of truth. A patch used in a sequence must be saved with Save or Save As, or its edits are lost. Hidden copies kept only to make the sequencer code faster are allowed.
 - Code: v156, `src/js/app.mjs` (`rememberStepPatch`, `rememberRangePatch`, `rememberVoicePatch`, `liveInspection`), `src/js/library-data.mjs`, `src/js/model.mjs`, `src/js/sequence-performance.mjs`, `src/js/modulation-demos.mjs`, `src/js/engine.mjs` (`sequencePatchEdits`). The code is copied below, verbatim from git commit a6f65ad (v156), with each line's number in a leading comment. A reference inside a function under 45 lines is copied with its whole function; otherwise only the line is copied.
 
 ### Code
