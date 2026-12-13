@@ -1,11 +1,5 @@
 # Approved pending work after v138
 
-## Current removal
-
-### Next batch — remove Current step patch
-1. Remove Current step patch. Completed, not committed.
-   - Target: remove the sequence copy of Current (sequence.currentPatch) and the shared-Current editing code (one copy of Matrix edits shared by every Current step: sharedCurrentEdit, rememberSharedCurrentPatch, step.drafts.current), so the app creates no new data holding Current. Currently: Current can't be assigned to a step. Every sequence still saves its own copy of Current and sends it to the engine, which plays it when a step's chosen patch is unavailable. sharedCurrentEdit and rememberSharedCurrentPatch are unreachable, but step.drafts.current is still written when a Random step falls back to Current and its edits are stored.
-
 ## Patch copies
 
 ### Next batch — remove patch copies in steps
@@ -21,7 +15,7 @@
 
 ### Next batch — purge script
 4. Purge script.
-   - Following the pre-release rule, purge stored projects, sequences and app state that hold a step assigned Current, or a sequence copy of Current (entry 1), or edited patch copies in steps or sequences (entry 2), or the bare "draft" names that entry 3 renames. Target: write the purge as a development-only script, external to the app and not part of it; it deletes each whole stored project or sequence, and the app state, that holds any of these. Currently: there is no purge code.
+   - Following the pre-release rule, purge stored projects, sequences and app state that hold a step assigned Current, or a sequence copy of Current, or edited patch copies in steps or sequences (entry 2), or the bare "draft" names that entry 3 renames. Target: write the purge as a development-only script, external to the app and not part of it; it deletes each whole stored project or sequence, and the app state, that holds any of these. Currently: there is no purge code.
    - During the pre-release period, every update can be accompanied by this script, which purges non-compliant sequences, if any.
 
 ## Audio engine
@@ -100,7 +94,7 @@
    - Random sequence button; clarify sequence randomization parameters before implementation.
    - Batch 3 — matrix and sequencer: Confirm random pitch and random order independence only if requested; v123 exposes the existing mutually exclusive random-pitch playback mode as a two-state button.
 22. Patch editing and sequencer steps. Merges the former entries on Edit patch, step selection, saved patches as the only source of truth, and the envelope-map dead code; the earlier version of this entry merged the former v131 entry with the Edit patch claims of CHANGELOG.md v130, whose implemented parts are recorded in CHANGELOG.md.
-   - Because Current can't be assigned to a step (entry 1), editing a step's patch is simply a normal patch editing session, eliminating special handling and the step editing session indicator with its Return to step button.
+   - Because Current can't be assigned to a step, editing a step's patch is simply a normal patch editing session, eliminating special handling and the step editing session indicator with its Return to step button.
    - The Edit patch button remains in the step pane. On click, the step's patch loads into the Matrix through the normal load operation, the same as loading a patch from browser storage through the list component, and the Matrix behaves as a normal patch editing session. The Matrix is never linked to a step, even if the user clicked Edit patch on a step.
    - There is only one definition of ending a patch edit, the same however the patch got loaded into the Matrix, using the same code: when something else gets loaded into the Matrix (including a step's patch loaded by Edit patch), when the Matrix is cleared, or when the app is closed. Closing an edit that has unsaved changes asks the user's approval. If the Matrix holds an unsaved patch, the user is asked to save or discard it before another patch is loaded (including a step's patch loaded by Edit patch), or when the user clears the Matrix by clicking New, identical to normal patch editing.
    - Target: on Save, or on Save As onto an existing patch's name, which overwrites that patch, every step assigned that patch gets the new patch of the same name, because a step's assigned patch is based on its saved name. Steps with other patches are unchanged. Currently: in v156 Save As onto an existing name is refused ("That name is already in use.").
