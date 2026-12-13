@@ -4,7 +4,7 @@
 
 ### Next batch — remove patch copies in steps
 2. Patch copies in steps.
-   - Target: remove the code that stores edited patch copies in steps and sequences, so a step or sequence has no way to hold a copy that deviates from a saved, named patch. No check for deviating copies. Hidden copies of saved patches, for performance, are in entry 31. Currently: steps hold their own edited copies of their patches (step.drafts), and sequences hold edited copies of the patches they use (sequence.voiceDrafts); the code calls both "drafts".
+   - Target: remove the code that stores edited patch copies in steps and sequences, so a step or sequence has no way to hold a copy that deviates from a saved, named patch. No check for deviating copies. Hidden copies of saved patches, for performance, are in entry 31. Currently: steps hold their own edited copies of their patches (step.drafts). Sequences have a field for edited patch copies (sequence.voiceDrafts), which the app loads, saves and sends to the engine, but no code writes edits into it: its only writer (rememberVoicePatch) is unreachable, so only stored data from earlier versions can fill it. The code calls both "drafts".
    - Target: selecting a step in the Sequencer doesn't load its patch into the Matrix. Current stays loaded in the Matrix unless the user clicks Edit patch in a step, or loads a different patch from browser storage through the Matrix loading operation. Matrix edits are never stored in a step, whether a step is selected or the sequence is playing. Currently: selecting a step loads its patch into the Matrix, and Matrix edits are stored in that step as its own copy; during playback with no step selected, Matrix edits are stored in the sounding step's copy.
 
 ### Next batch — draft naming
@@ -89,6 +89,10 @@
    - v150 — scope presentation and cycle controls: Future envelope-interface batch: remove the redundant "Bypassed · check Enabled" caption; retain Enabled checkbox behavior.
    - Future batch — Matrix interface controls: Move existing Pin | Source | Master | All | Random envelope scope segmented control to top of controls panel, replacing changing controls heading; retain Envelopes heading.
 
+### Next batch — Matrix output during playback
+39. Matrix output to the engine during playback.
+   - Target: enable Matrix output to reach the audio engine during playback, including before the first step's patch sounds. Currently: during playback with no step selected, until the first step's patch sounds, Matrix output from frequency changes of a selected source and from envelope changes (field values, vertical shift, enable) doesn't reach the engine.
+
 ## Seq
 21. Sequence randomization.
    - Random sequence button; clarify sequence randomization parameters before implementation.
@@ -153,7 +157,7 @@
 
 ## Step patch preloading
 
-31. Step patch preloading. All preloading tasks, for named patches and Random Patch, stay at the bottom of PENDING.md.
+31. Step patch preloading.
    - Hidden copies in steps are allowed only for performance (to make stepping faster); each must be a copy of a saved, named patch, and the user never sees or edits it.
    - Target: load the hidden copy of a named patch into a step when the patch is assigned to the step.
    - Target: for a step assigned Random Patch, preload only its next randomly selected patch into that step, at the first opportunity after the last time the step was played. A step assigned Random Patch can draw from hundreds or thousands of patches, too many to preload them all.
