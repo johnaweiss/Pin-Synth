@@ -32,7 +32,7 @@ export function modulationDemoSequenceBundle(){
  const {patches}=modulationDemoBundle();
  const sequence={performanceData:{tempo:3,masterPitch:0,mode:'forward',playMode:'once'},
   steps:patches.map(p=>({patch:'saved:'+p.name,pitch:0})),
-  voiceDrafts:{},currentPatch:patches[0]};
+  voiceDrafts:{}};
  return {...exportHeader('sequences','current'),patches,
   sequences:[{name:'Modulation demos — 7 × 20 seconds',sequence}]};
 }

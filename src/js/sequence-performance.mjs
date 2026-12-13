@@ -11,6 +11,5 @@ export function encodeSequenceRecord(a){
  const result={performanceData:readPerformanceData(a),steps:a.steps};
  // These are patch definitions, not global playback preferences.
  if(a.voiceDrafts!==undefined)result.voiceDrafts=a.voiceDrafts;
- if(a.currentPatch!==undefined)result.currentPatch=a.currentPatch;
  return result;
 }

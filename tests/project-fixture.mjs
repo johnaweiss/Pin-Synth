@@ -12,7 +12,7 @@ export function fixture(name, patchCount, sequenceCount, stepsPerSequence, undoC
   const arr=deep(base);arr.steps=Array.from({length:stepsPerSequence},(_,i)=>{
    const patch=patches[(i+n)%patches.length],voice='saved:'+patch.name;
    return {patch:voice,pitch:i%24-12,...(i%11===0?{drafts:{[voice]:deep(patch)},volume:.75}:{}),...(i%7===0?{randomPitch:true}:{}),...(i%19===0?{randomGroup:[voice,'saved:'+patches[(i+n+1)%patches.length].name]}:{})};
-  });arr.currentPatch=deep(patches[n%patches.length]);return arr;
+  });return arr;
  }
  const sequences=Array.from({length:sequenceCount},(_,i)=>({name:'Sequence '+i,createdAt:i,sequence:arrangement(i)}));
  const history=Array.from({length:undoCount},(_,i)=>({undoOrder:i*2+1,action:'Envelope edit',editor:deep(patches[i%patches.length]),memory:[],reverbUnlocked:false,globalFields:{},sequenceContext:false,workingPresetName:patches[i%patches.length].name,drafts:null,stepDrafts:null,working:null}));

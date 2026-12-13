@@ -24,8 +24,8 @@ const near=(a,b)=>Math.abs(a-b)<1e-7;
 for(const factor of [1,2,4,8]){
  const {e,send,tick,p}=make(factor);tick(80);let rate=e.step.map(v=>v*e.dspRate);
  assert.ok(near(rate[0],20)&&near(rate[1],20)&&near(rate[2],.5)&&near(rate[3],1.5));
- send({type:'sequence-config',tempo:3,masterPitch:-24,mode:'forward',playMode:'loop',pitchMin:-96,pitchMax:96,pitchStep:1,steps:[{patch:'current',pitch:-12}],patches:[]});
- send({type:'sequence-start',id:17,currentPatch:p,startIndex:0});tick(80);rate=e.step.map(v=>v*e.dspRate);
+ send({type:'sequence-config',tempo:3,masterPitch:-24,mode:'forward',playMode:'loop',pitchMin:-96,pitchMax:96,pitchStep:1,steps:[{patch:'saved:'+p.name,pitch:-12}],patches:[p]});
+ send({type:'sequence-start',id:17,startIndex:0});tick(80);rate=e.step.map(v=>v*e.dspRate);
  assert.ok(near(rate[0],20)&&near(rate[1],20)&&near(rate[2],.5)&&near(rate[3],1.5));
  const env=make(factor,{sourceEnvs:[hold(.25),hold(),hold(),hold()]});env.tick(80);assert.ok(near(env.e.step[0]*env.e.dspRate,5));
  const fm=make(factor,{pins:[...pins,{source:t.oscillators[2].sourceOffset,row:2,gain:.5,ampEnv:hold()}]});let lo=Infinity,hi=0;fm.tick(1000,rate=>{lo=Math.min(lo,rate[0]);hi=Math.max(hi,rate[0]);});assert.ok(lo<10.1&&hi>29.9);

@@ -38,7 +38,7 @@ export function testSequenceSpinners(c,tempoEl,pitchEl){
 export async function testSequenceSave(){
  const picker={value:''},old=[globalThis.document,sequenceSnapshot,finishSliderEdit,persistSavedSequences,renderSequenceHistory,renderSavedSequences,savedSequences,sequenceHistory,sequenceGesture,presets,undoSerial];
  globalThis.document={getElementById:id=>picker};
- let tempo=120;sequenceSnapshot=()=>({performanceData:{tempo,mode:'forward'},steps:[{patch:'current',pitch:0}]});
+ let tempo=120;sequenceSnapshot=()=>({performanceData:{tempo,mode:'forward'},steps:[{patch:'none',pitch:0}]});
  finishSliderEdit=persistSavedSequences=renderSequenceHistory=renderSavedSequences=()=>{};
  savedSequences=[];sequenceHistory=[];presets=[];sequenceGesture=null;
  try{
@@ -176,11 +176,10 @@ export function testActualModEdit(p,c,v){
  try{editPinGain(v);rememberConnected();return currentPreset(p.name);}
  finally{updatePinReadout=oldRead;sendPatch=oldSend;}
 }
-export async function testSequenceEdits(p,c,{scope='selected',assignment='saved:'+p.name,sourceSelected=false,playing=true,voice='saved:'+p.name,pick=false,staleCurrent=false,namedSession=false,exitMode=null}={}){
+export async function testSequenceEdits(p,c,{scope='selected',assignment='saved:'+p.name,sourceSelected=false,playing=true,voice='saved:'+p.name,pick=false,namedSession=false,exitMode=null}={}){
  config=c;seqSelected=0;seqEditingVoice=voice;seqExplicitEdit=true;seqPreviewPending=false;seqRunning=playing;seqActive=0;seqId=42;stepScope=scope;seqRange=null;seqMulti=null;reverbUnlocked=false;
  const other={...clone(p),name:'Other',pins:p.pins.map(q=>q.row===topology.output?{...q,source:3}:q)};
  presets=[clone(p),other];seqWorkingPatch=clone(p);sequence={steps:[{patch:assignment,pitch:5,volume:.42,softClip:false,randomPitch:true},{patch:'saved:Other',pitch:1},{patch:assignment,pitch:9}],voiceDrafts:{}};stepPaneIndex=0;stepPaneChoice=assignment;seqPaused=false;seqSentLibrary=null;namedStepEdit=null;workingPresetName=p.name;
- if(staleCurrent){sequence.steps[0].drafts={current:clone(other)};sequence.steps[2].drafts={current:clone(other),['saved:'+p.name]:clone(p)};}
  seqRandomVoices.clear();seqLastRandomNames.clear();seqLiveNote={voice,patch:clone(p),frequency:p.frequency};
  matrixAllMode=true;selectedMaster=false;selectedPin=null;selectedSource=sourceSelected?0:null;extraSelectedPins.clear();newRandomMode=false;
  pins.clear();pinMemory.clear();envelopeSettings.clear();
@@ -188,12 +187,12 @@ export async function testSequenceEdits(p,c,{scope='selected',assignment='saved:
  sourceEnvs=clone(p.sourceEnvs);frequency=clone(p.frequency);masterEnv=clone(p.masterEnv);({volume,wet,decay}=p);
  const messages=[],old=[updatePinReadout,renderPinPan,renderPinLabels,renderEnvelopeUI,stopEnvelopeGestures,beginPatchChange,commitPatchChange,deferSequenceSave,renderSequenceHistory,renderSequenceStepAssignment,renderStepPane,updatePins,updateFrequencyUI,renderOutput,updateSaveButton,updateStepSelectionUI,showMatrixContext,renderNoteStatus,updateBack,persistState,persistSequence,persistPresets,persistSavedSequences,renderPresets,showSavedPatchName,node];
  [updatePinReadout,renderPinPan,renderPinLabels,renderEnvelopeUI,stopEnvelopeGestures,deferSequenceSave,renderSequenceHistory,renderSequenceStepAssignment,renderStepPane,updatePins,updateFrequencyUI,renderOutput,updateSaveButton,updateStepSelectionUI,showMatrixContext,renderNoteStatus,updateBack,persistState,persistSequence,persistPresets,persistSavedSequences,renderPresets,showSavedPatchName]=Array(23).fill(()=>{});
- if(!namedSession&&!(pick&&voice!==null)){beginPatchChange=()=>{};commitPatchChange=()=>{};}
+ if(!namedSession&&!pick){beginPatchChange=()=>{};commitPatchChange=()=>{};}
  node={port:{postMessage:m=>messages.push(clone(m))}};
  const oldConfirm=globalThis.confirm,alerts=[];
  try{
   const prior=clone(sequence.steps),working=clone(seqWorkingPatch);let selection;
-  if(namedSession||pick&&voice!==null)beginNamedStepEdit(0,voice);
+  if(namedSession||pick)beginNamedStepEdit(0,voice);
   if(pick){selectPreset(other);selection={prior,steps:clone(sequence.steps),working,afterWorking:clone(seqWorkingPatch),voice:seqEditingVoice,explicit:seqExplicitEdit,pane:stepPaneIndex,choice:stepPaneChoice};stepScope='selected';}
   editPinPan(.8);editPinGain(.13);randomEnvelopes();
   const editor=currentPreset(p.name),dirty=namedStepDirty(),preExit=clone(sequence.steps),preSaved=clone(presets),undoCount=namedStepEdit?.undo.length;
@@ -213,7 +212,7 @@ export async function testSequenceEdits(p,c,{scope='selected',assignment='saved:
  }
 }
 export function testStepEditEligibility(p){
- const v='saved:'+p.name;presets=[p];sequence={steps:[{patch:'random',fixedPatch:v,playMode:'solo'},{patch:v},{patch:'current'},{patch:'mute',resumePatch:'random',fixedPatch:v}]};
+ const v='saved:'+p.name;presets=[p];sequence={steps:[{patch:'random',fixedPatch:v,playMode:'solo'},{patch:v},{patch:'none'},{patch:'mute',resumePatch:'random',fixedPatch:v}]};
  const result=[];for(let i=0;i<sequence.steps.length;i++){stepPaneIndex=i;stepPaneChoice=v;result.push(stepPaneEditVoice());}
  sequence=null;presets=[];stepPaneIndex=-1;stepPaneChoice=null;return result;
 }
@@ -266,7 +265,7 @@ export function testExactPatchRedo(c){
  }finally{[stopEnvelopeGestures,updatePins,updateFrequencyUI,renderOutput,renderEnvelopeUI,updateBack,updateSaveButton,persistState,sendPatch,node,Math.random]=old;cells.clear();history=[];patchRedo.length=0;sequenceRedo.length=0;}
 }
 export function testSequenceRedo(c){
- config=c;sequence={tempo:120,masterPitch:0,mode:'forward',playMode:'loop',voiceDrafts:{},steps:[{pitch:2,patch:'current'},{pitch:-3,patch:'mute'}]};seqRunning=false;seqSelected=-1;sequenceHistory=[];patchRedo.length=0;sequenceRedo.length=0;selectedRows.clear();
+ config=c;sequence={tempo:120,masterPitch:0,mode:'forward',playMode:'loop',voiceDrafts:{},steps:[{pitch:2,patch:'none'},{pitch:-3,patch:'mute'}]};seqRunning=false;seqSelected=-1;sequenceHistory=[];patchRedo.length=0;sequenceRedo.length=0;selectedRows.clear();
  const picker={value:''};const old=[globalThis.document,stopSequenceNumberControls,finishSliderEdit,renderSequenceHistory,renderSequenceNumberControls,syncSequenceConfig,renderNoteStatus,deferSequenceSave,persistSequence,renderRowActions,renderSequenceStepAssignment,syncSequenceArrangement,showStepPitch,persistSavedSequences,removeMissingSavedReferences];
  globalThis.document={getElementById:id=>id==='saved-sequences'?picker:null};
  [stopSequenceNumberControls,finishSliderEdit,renderSequenceHistory,renderSequenceNumberControls,syncSequenceConfig,renderNoteStatus,deferSequenceSave,persistSequence,renderRowActions,renderSequenceStepAssignment,syncSequenceArrangement,showStepPitch,persistSavedSequences,removeMissingSavedReferences]=Array(14).fill(()=>{});
@@ -275,7 +274,7 @@ export function testSequenceRedo(c){
   beginSequenceChange('pitch:0');sequence.steps[0].pitch=8;sequenceGesture=null;
   undoSequence();const first=sequence.steps[0].pitch;undoSequence();const second=sequence.tempo;
   redoSequence();const third=sequence.tempo;redoSequence();const fourth=sequence.steps[0].pitch;
-  savedSequences=[{name:'Test',sequence:{steps:[{patch:'current',pitch:3}]}}];picker.value='Test';
+  savedSequences=[{name:'Test',sequence:{steps:[{patch:'none',pitch:3}]}}];picker.value='Test';
   pushSequenceUndo({saved:[],selectedSequence:''});undoSequence();const deleted=savedSequences.length===0&&picker.value==='';redoSequence();const restored=savedSequences[0]?.name==='Test'&&picker.value==='Test';
   const inverse=captureSequenceInverse({arrangement:{steps:[{pitch:1},{pitch:2},{pitch:3}]},indexMap:[2,0],checkedRows:[],keepRows:true}).indexMap;
   undoSequence();pushPatchUndo({action:'New edit'});const cleared=!patchRedo.length&&!sequenceRedo.length;
@@ -285,7 +284,7 @@ export function testSequenceRedo(c){
 
 export async function testProjectSwitch(c,raw){
  config=c;const p={...normalizePreset(raw,topology),centerScalePercent:40},q={...clone(p),name:'Second',centerScalePercent:80,frequency:[...p.frequency]};q.frequency[0]=c.osc1.max;
- sequence={tempo:113,masterPitch:5,mode:'forward',playMode:'loop',steps:[{patch:'saved:'+p.name,pitch:2}],voiceDrafts:{},currentPatch:clone(p)};
+ sequence={tempo:113,masterPitch:5,mode:'forward',playMode:'loop',steps:[{patch:'saved:'+p.name,pitch:2}],voiceDrafts:{}};
  seqWorkingPatch=clone(p);presets=[p];savedSequences=[{name:'First Sequence',sequence:sequenceSnapshot()}];workingPresetName=p.name;unsupportedPresets=[];unsupportedSequences=[];
  seqSelected=-1;seqRunning=false;seqStarting=false;namedStepEdit=null;reverbUnlocked=false;history=[];sequenceHistory=[];
  const picker={value:'First Sequence'},elements=new Map();const el=id=>id==='saved-sequences'?picker:elements.get(id)??elements.set(id,{textContent:'',hidden:false,setAttribute(){},classList:{toggle(){}}}).get(id);
@@ -300,7 +299,7 @@ export async function testProjectSwitch(c,raw){
   initializeProjectCatalog();const fresh=projects.length===1&&projects[0].name==='Demo'&&activeProjectName===null&&unnamedProject.patches.length===0;
   // In-memory fixture for the otherwise worker-backed project index.
   unnamedProject=projectRecord(null,presets,savedSequences);
-  projects=[projectRecord('First',presets,savedSequences),projectRecord('Second',[q],[{name:'Second Sequence',sequence:{performanceData:{tempo:90,masterPitch:-2,mode:'forward'},steps:[{patch:'saved:Second',pitch:1}],currentPatch:q,voiceDrafts:{}}}])];activeProjectName='First';projectsReady=true;projectSwitchBusy=false;
+  projects=[projectRecord('First',presets,savedSequences),projectRecord('Second',[q],[{name:'Second Sequence',sequence:{performanceData:{tempo:90,masterPitch:-2,mode:'forward'},steps:[{patch:'saved:Second',pitch:1}],voiceDrafts:{}}}])];activeProjectName='First';projectsReady=true;projectSwitchBusy=false;
   projects[1].workspace={state:{projectOutput:{wet:.21,decay:2.1,reverbUnlocked:true},randomDistributionEnabled:{amp:true,freq:false}}};
   frequency[0]=c.osc1.min;sequence.tempo=145;pushPatchUndo({editor:original,action:'unsaved change'});const unsaved=frequency[0];
   const switched=await loadProject('Second');
@@ -475,19 +474,19 @@ for(const field of ['delay','sustain','startLevel','endLevel']){
  const p={name:'Relative test',topology:topologyStamp(t),frequency:[440,800,1,2],pins:routes,sourceEnvs:t.oscillators.map(()=>({...env})),masterEnv:env,volume:.6,wet:.2,decay:2};
  const edited=app.testActualModEdit(p,config,.13);
  check(edited.pins[0].gain===.13&&Math.abs(edited.pins[1].gain-.04875)<1e-12&&edited.pins[3].gain===.7&&!Object.hasOwn(edited,'volume')&&!Object.hasOwn(edited,'wet')&&!Object.hasOwn(edited,'decay'),'actual matrix global gain edit preserves OUT and excludes output preferences from patch');
- for(const options of [{},{assignment:'random',scope:'same'},{sourceSelected:true},{scope:'all'},{playing:false,voice:null,assignment:'current'}]){
-  const result=await app.testSequenceEdits(p,config,options),voice=options.voice===null?'current':'saved:'+p.name;
-  const draft=options.voice===null?result.shared:result.drafts[0][voice];
+ for(const options of [{},{assignment:'random',scope:'same'},{sourceSelected:true},{scope:'all'}]){
+  const result=await app.testSequenceEdits(p,config,options),voice='saved:'+p.name;
+  const draft=result.drafts[0][voice];
   check(draft&&draft.pins[3].pan===.8&&draft.pins[0].gain===.13&&Math.abs(draft.pins[1].gain-.04875)<1e-12&&draft.pins[3].gain===.7&&JSON.stringify(draft.masterEnv)!==JSON.stringify(p.masterEnv),'sequence editor applies pan, proportional modulation amplitude and random envelopes: '+JSON.stringify(options));
   if(options.scope==='all'){
    const other=result.drafts[1]['saved:Other'];
    check(other.pins[3].pan===.8&&JSON.stringify(other.pins[3].ampEnv)!==JSON.stringify(p.pins[3].ampEnv),'global pan and random envelopes include other selected steps with different routes');
   }
-  if(options.playing!==false&&options.voice!==null)check(result.messages.filter(m=>m.type==='sequence-step-patch'&&m.index===0).length===3,'each edit reaches the worklet for its explicit step');
+  if(options.playing!==false)check(result.messages.filter(m=>m.type==='sequence-step-patch'&&m.index===0).length===3,'each edit reaches the worklet for its explicit step');
 
  }
  const eligible=app.testStepEditEligibility(p);
- check(eligible[0]===undefined&&eligible[1]==='saved:'+p.name&&eligible[2]===undefined&&eligible[3]===undefined,'Random Patch disables Edit patch, including solo and muted Random steps; a saved patch is editable; Current is not a step assignment');
+ check(eligible[0]===undefined&&eligible[1]==='saved:'+p.name&&eligible[2]===undefined&&eligible[3]===undefined,'Random Patch disables Edit patch, including solo and muted Random steps; a saved patch is editable; a step with no patch has nothing to edit');
  const picked=await app.testSequenceEdits(p,config,{scope:'same',pick:true});
  const sel=picked.selection,voice='saved:'+p.name;
  check(sel.explicit&&sel.voice===voice&&sel.pane===0&&sel.choice===voice,'recall in named edit preserves original name and step pane');
@@ -501,12 +500,6 @@ for(const field of ['delay','sustain','startLevel','endLevel']){
  check(committed.exit&&committed.alerts.length===0&&committed.presets.find(x=>x.name===p.name).pins[3].pan===.8&&committed.steps[0].patch===voice&&committed.steps[2].patch===voice&&committed.drafts.every(d=>Object.keys(d).length===0)&&JSON.stringify(committed.shared)===JSON.stringify(p),'Save overwrites the original named patch for all references without modifying buffered Current, even when names match');
  const saveAs=await app.testSequenceEdits(p,config,{namedSession:true,scope:'all',exitMode:'saveas'});
  check(saveAs.exit&&saveAs.alerts.length===0&&saveAs.steps[0].patch!==voice&&saveAs.steps[0].patch.startsWith('saved:')&&saveAs.steps[0].pitch===5&&saveAs.steps[0].volume===.42&&JSON.stringify(saveAs.steps.slice(1))===JSON.stringify(saveAs.preExit.slice(1))&&saveAs.presets.find(x=>'saved:'+x.name===saveAs.steps[0].patch).pins[3].pan===.8&&saveAs.presets.find(x=>x.name===p.name).pins[3].pan===-1&&JSON.stringify(saveAs.shared)===JSON.stringify(p),'Save As assigns new named patch to only the edited step, keeps other assignments and Current unchanged');
- const current=await app.testSequenceEdits(p,config,{voice:null,assignment:'current'});
- check(current.steps[0].patch==='current'&&current.steps[2].patch==='current'&&current.drafts.every(d=>Object.keys(d).length===0)&&current.shared.pins[3].pan===.8&&current.shared.pins[0].gain===.13&&current.messages.filter(m=>m.type==='sequence-voice-patch'&&m.voice===null).length===3,'explicit Current edits update one shared voice for all Current steps');
- const stale=await app.testSequenceEdits(p,config,{voice:null,assignment:'current',staleCurrent:true});
- check(!stale.drafts[0].current&&!stale.drafts[2].current&&stale.drafts[2]['saved:'+p.name]&&stale.messages.some(m=>m.type==='sequence-arrangement'),'shared Current edits remove only old Current overrides, preserving any named drafts');
- const currentPick=await app.testSequenceEdits(p,config,{voice:null,assignment:'current',pick:true});
- check(currentPick.selection.explicit&&currentPick.selection.voice===null&&currentPick.selection.choice==='current'&&JSON.stringify(currentPick.selection.steps)===JSON.stringify(currentPick.selection.prior)&&currentPick.selection.afterWorking.pins[3].source===3&&currentPick.shared.pins[3].pan===.8,'saved-patch recall in the Current editor replaces shared Current, without reassigning any step');
  const disabled=structuredClone(p);
  disabled.masterEnv.enabled=false;disabled.sourceEnvs[0].enabled=false;disabled.pins[3].ampEnv.enabled=false;
  const disabledEdit=(await app.testSequenceEdits(disabled,config)).drafts[0]['saved:'+p.name];
@@ -585,26 +578,20 @@ function render(e,n,frame=0,probe=null){let energy=[0,0];for(let i=0;i<n;i++){gl
  const edited=await app.testSequenceEdits(p,config),e=make(1,0),voice='saved:'+p.name;
  const send=m=>e.port.onmessage({data:m});
  send({type:'sequence-config',tempo:120,masterPitch:0,mode:'forward',playMode:'loop',pitchMin:-24,pitchMax:24,pitchStep:1,steps:[{patch:voice,pitch:0},{patch:voice,pitch:0}],patches:[p]});
- send({type:'sequence-start',id:42,currentPatch:p,startIndex:0});render(e,10);
+ send({type:'sequence-start',id:42,startIndex:0});render(e,10);
  check(e.sequenceRunning&&e.sequenceSoundingIndex===0&&e.sequenceVoice===voice,'actual worklet playing the targeted fixed step');
  const deadline=e.nextBeatFrame;
  for(const m of edited.messages)send(m);
  const out=e.routePool[t.output][0],draft=edited.drafts[0][voice];
  check(e.sequenceHeldPatch.pins[3].pan===.8&&Math.abs(out.leftTarget-Math.sqrt(.1))<1e-12&&Math.abs(out.rightTarget-Math.sqrt(.9))<1e-12&&out.target===.7&&e.routePool[1][0].target===.13&&Math.abs(e.routePool[2][3].target-.04875)<1e-12,'worklet applies the step pan and proportional modulation edits to the playing DSP routes');
  check(e.sequenceHeldPatch.masterEnv.level===draft.masterEnv.level&&JSON.stringify(e.sequenceHeldPatch.masterEnv)===JSON.stringify(draft.masterEnv)&&e.masterAge===0&&e.sourceAges.every(x=>x===0)&&e.nextBeatFrame===deadline&&e.sequenceRunning&&!e.sequence.steps[1].drafts,'worklet receives randomized envelope shapes and retriggers only the sounding step without resetting the transport deadline');
- const sharedEdit=await app.testSequenceEdits(p,config,{voice:null,assignment:'current',pick:true}),sharedEngine=make(1,0),post=m=>sharedEngine.port.onmessage({data:m});
- post({type:'sequence-config',tempo:120,masterPitch:0,mode:'forward',playMode:'loop',pitchMin:-24,pitchMax:24,pitchStep:1,steps:[{patch:'current',pitch:0},{patch:voice,pitch:0},{patch:'current',pitch:0}],patches:[p]});
- post({type:'sequence-start',id:42,currentPatch:p,startIndex:0});render(sharedEngine,10);
- const sharedDeadline=sharedEngine.nextBeatFrame;
- for(const m of sharedEdit.messages)post(m);
- check(sharedEngine.sequenceVoice===null&&sharedEngine.sequenceHeldPatch.pins[3].source===3&&sharedEngine.sequenceHeldPatch.pins[3].pan===.8&&sharedEngine.stepPatchFor(2,null)===sharedEngine.sequenceCurrentPatch&&sharedEngine.stepPatchFor(1,voice)===p&&sharedEngine.nextBeatFrame===sharedDeadline,'worklet updates the shared Current voice on both Current steps, leaving named patches and timing intact');
 
  const transient=await app.testSequenceEdits(p,config,{namedSession:true,exitMode:'discard'}),previewEngine=make(1,0),preview=m=>previewEngine.port.onmessage({data:m});
- preview({type:'sequence-config',tempo:120,masterPitch:0,mode:'forward',playMode:'loop',pitchMin:-24,pitchMax:24,pitchStep:1,steps:[{patch:voice,pitch:0},{patch:'current',pitch:0},{patch:voice,pitch:0}],patches:[p]});
- preview({type:'sequence-start',id:42,currentPatch:p,startIndex:0});render(previewEngine,10);
+ preview({type:'sequence-config',tempo:120,masterPitch:0,mode:'forward',playMode:'loop',pitchMin:-24,pitchMax:24,pitchStep:1,steps:[{patch:voice,pitch:0},{patch:'none',pitch:0},{patch:voice,pitch:0}],patches:[p]});
+ preview({type:'sequence-start',id:42,startIndex:0});render(previewEngine,10);
  const previewDeadline=previewEngine.nextBeatFrame,previewMessages=transient.messages.filter(m=>m.type==='sequence-edit-preview');
  for(const m of previewMessages.filter(m=>m.patch))preview(m);
- check(previewEngine.sequenceHeldPatch.pins[3].pan===.8&&previewEngine.stepPatchFor(2,voice)===previewEngine.sequenceEditPreview.patch&&previewEngine.stepPatchFor(1,null)===p&&!previewEngine.sequence.steps[0].drafts&&previewEngine.nextBeatFrame===previewDeadline,'named worklet preview affects matching voices transiently without mutating Current, steps or beat deadline');
+ check(previewEngine.sequenceHeldPatch.pins[3].pan===.8&&previewEngine.stepPatchFor(2,voice)===previewEngine.sequenceEditPreview.patch&&!previewEngine.sequence.steps[0].drafts&&previewEngine.nextBeatFrame===previewDeadline,'named worklet preview affects matching voices transiently without mutating steps or beat deadline');
  for(const m of previewMessages.filter(m=>!m.patch))preview(m);
  check(previewEngine.sequenceEditPreview===null&&previewEngine.stepPatchFor(0,voice)===p&&previewEngine.sequenceHeldPatch.pins[3].pan===-1&&previewEngine.nextBeatFrame===previewDeadline,'discard clears runtime preview and restores the saved voice without seeking');
 
@@ -646,8 +633,8 @@ check(telemetry?.triggerChannel===1&&Math.abs(Math.min(...telemetry.frequencies)
   const p={name:'Pitch independence',topology:topologyStamp(t),frequency:[250,530,.5,1.5],pins:[{source:0,row:t.output,gain:.6,pan:0,ampEnv:held}],sourceEnvs:t.oscillators.map(()=>freq),masterEnv:held,volume:.67,wet:0,decay:1};
   const tick=n=>{render(e,n,frame);frame+=128*n;};post({type:'pin-meter-active',enabled:true});tick(42);
   const meterCount=e.messages.filter(m=>m.type==='pin-meter').length;
-  post({type:'sequence-config',tempo:120,masterPitch:0,mode:'forward',playMode:'loop',pitchMin:-24,pitchMax:24,pitchStep:1,steps:[{patch:'current',pitch:0},{patch:'current',pitch:12}],patches:[]});
-  post({type:'sequence-start',id:7,currentPatch:p,startIndex:0});tick(40);
+  post({type:'sequence-config',tempo:120,masterPitch:0,mode:'forward',playMode:'loop',pitchMin:-24,pitchMax:24,pitchStep:1,steps:[{patch:'saved:'+p.name,pitch:0},{patch:'saved:'+p.name,pitch:12}],patches:[p]});
+  post({type:'sequence-start',id:7,startIndex:0});tick(40);
   post({type:'pin-meter-active',enabled:true});
   const rates=()=>e.step.map(v=>v*e.dspRate);
   const base=rates();const start=[e.phase[2],e.phase[3]];

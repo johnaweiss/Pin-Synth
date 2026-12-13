@@ -3,7 +3,7 @@
 ## Current removal
 
 ### Next batch — remove Current step patch
-1. Remove Current step patch.
+1. Remove Current step patch. Completed, not committed.
    - Target: remove the sequence copy of Current (sequence.currentPatch) and the shared-Current editing code (one copy of Matrix edits shared by every Current step: sharedCurrentEdit, rememberSharedCurrentPatch, step.drafts.current), so the app creates no new data holding Current. Currently: Current can't be assigned to a step. Every sequence still saves its own copy of Current and sends it to the engine, which plays it when a step's chosen patch is unavailable. sharedCurrentEdit and rememberSharedCurrentPatch are unreachable, but step.drafts.current is still written when a Random step falls back to Current and its edits are stored.
 
 ## Patch copies

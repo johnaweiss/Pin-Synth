@@ -522,7 +522,8 @@ function sendPatch(retrigger=false,rangeTransform=null){
   }
   return;
  }
- send('patch',{frequency:[...frequency],centerScalePercent,pins:pinArray(),sourceEnvs:sourceEnvs.map(e=>({...e})),masterEnv:{...masterEnv},retrigger});
+ // Current is not part of a running sequence.
+ if(!seqRunning)send('patch',{frequency:[...frequency],centerScalePercent,pins:pinArray(),sourceEnvs:sourceEnvs.map(e=>({...e})),masterEnv:{...masterEnv},retrigger});
 }
 function allEnvelopeScope(){return matrixAllMode||selectedPin===null&&selectedSource===null&&!selectedMaster;}
 function sourceOnlyScope(){return !allEnvelopeScope()&&selectedPin===null&&!selectedMaster&&selectedSource!==null;}
@@ -1333,11 +1334,9 @@ function selectPreset(p){
  return startPlayback();
 }
 // Named step edits have an isolated editor and an ephemeral audio preview.
-// Current retains the shared working patch and never enters this session.
-function sharedCurrentEdit(){return seqExplicitEdit&&seqSelected>=0&&seqEditingVoice===null&&sequence?.steps[seqSelected]&&stepBaseAssignment(sequence.steps[seqSelected])==='current';}
 function beginNamedStepEdit(index,voice){
  const old=namedStepEdit;
- namedStepEdit={index,voice,baseline:clone(currentPreset(voiceName(voice))),currentBuffer:old?.currentBuffer??clone(seqWorkingPatch??sequence.currentPatch??currentPreset('Current patch')),currentName:old?old.currentName:workingPresetName,currentMemory:old?.currentMemory??clone([...pinMemory]),undo:[],redo:[]};
+ namedStepEdit={index,voice,baseline:clone(currentPreset(voiceName(voice))),currentBuffer:old?.currentBuffer??clone(seqWorkingPatch??currentPreset('Current patch')),currentName:old?old.currentName:workingPresetName,currentMemory:old?.currentMemory??clone([...pinMemory]),undo:[],redo:[]};
  updateBack();
 }
 function namedStepDirty(){return !!namedStepEdit&&patchSignature(namedStepEdit.baseline)!==patchSignature(currentPreset(voiceName(namedStepEdit.voice)));}
@@ -1359,7 +1358,7 @@ function finishNamedStepEdit(warn=true){
  const session=namedStepEdit;clearNamedStepPreview();
  // Restore the buffered Current voice and its pin memory. Neither the
  // original named library nor step assignments were modified by preview.
- seqWorkingPatch=session.currentBuffer;sequence.currentPatch=session.currentBuffer;workingPresetName=session.currentName;
+ seqWorkingPatch=session.currentBuffer;workingPresetName=session.currentName;
  pinMemory.clear();for(const [key,value] of session.currentMemory)pinMemory.set(key,value);
  const saved=stepPatchFor(session.index,session.voice)??session.baseline;
  restorePreset(saved,false,!seqRunning&&running,false,!reverbUnlocked,true);
@@ -1371,15 +1370,13 @@ function finishNamedStepEdit(warn=true){
 function selectEditedStepPreset(p){
  const i=seqSelected,step=sequence.steps[i];if(!step||!ensureCapacityFor(p,step.drafts))return;
  stopEnvelopeGestures();
- const shared=sharedCurrentEdit(),patch=fitPatch(p);
- const before=beginPatchChange(shared?'Replace Current patch':'Recall patch into named editor');
- if(shared){
-  workingPresetName=p.name;rememberSharedCurrentPatch({...patch,name:'Current patch'},true);
- }else if(!namedStepEdit)return;
+ const patch=fitPatch(p);
+ const before=beginPatchChange('Recall patch into named editor');
+ if(!namedStepEdit)return;
  // A library recall within a named edit changes the temporary sound,
  // not the original name or any sequencer assignment before Save/Save As.
  selectedPreset=p;restorePreset(patch,false,false,false,!reverbUnlocked,false);
- if(!shared)previewNamedStep(currentPreset(voiceName(seqEditingVoice)),true);
+ previewNamedStep(currentPreset(voiceName(seqEditingVoice)),true);
  commitPatchChange(before);
  updateStepSelectionUI();showMatrixContext();renderNoteStatus();stepPreviewIndex=i;
  if(seqRunning){
@@ -1477,11 +1474,11 @@ async function savePreset(forceNew=false,requestedName=null){
   // Current-patch steps are independent snapshots unless the working
   // editor itself is the named patch being committed.
   if(!namedStepEdit&&workingPresetName===active.name){
-   seqWorkingPatch=sequence.currentPatch={...clone(patch),name:'Current patch'};
+   seqWorkingPatch={...clone(patch),name:'Current patch'};
   }
   // One atomic worklet message changes the library and step snapshots.
   // No seek, restart, retrigger or deadline adjustment.
-  if(seqRunning)send('sequence-arrangement',{assignmentRevision:seqAssignmentRevision,steps:wireSteps(),patches:changedSequenceLibrary(),updatedVoice:voice,currentPatch:!namedStepEdit&&workingPresetName===active.name?wireSequencePatch(seqWorkingPatch):undefined});
+  if(seqRunning)send('sequence-arrangement',{assignmentRevision:seqAssignmentRevision,steps:wireSteps(),patches:changedSequenceLibrary(),updatedVoice:voice});
  }
  if(namedStepEdit){clearNamedStepPreview();resetNamedEditBaseline();}
  renderPresets(false);persistPresets();persistSavedSequences();persistState();if(sequence)persistSequence();
@@ -1964,7 +1961,7 @@ function patchSignature(p){
 function stepDraftId(step){return step.draftId??=(globalThis.crypto?.randomUUID?.()??Date.now().toString(36)+'-'+(++stepEditSerial)+'-'+Math.random().toString(36).slice(2));}
 function localDraftSnapshot(){
  if(seqSelected<0&&(!seqRunning||seqActive<0))return {};
- const ids=sharedCurrentEdit()?sequence.steps.flatMap((step,i)=>stepBaseAssignment(step)==='current'?[i]:[]):seqSelected>=0?editStepIndices(seqSelected):[seqActive];
+ const ids=seqSelected>=0?editStepIndices(seqSelected):[seqActive];
  return Object.fromEntries(ids.map(i=>[stepDraftId(sequence.steps[i]),clone(sequence.steps[i].drafts??{})]));
 }
 function patchUndoSnapshot(){
@@ -1993,7 +1990,7 @@ function commitPatchChange(before){
   if(before&&(patchSignature(before.editor)!==patchSignature(currentPreset('History'))||!sameData(before.memory,[...pinMemory]))){clearRedo();namedStepEdit.undo.push(before);}
   updateBack();updateSaveButton();return;
  }
- if(before&&!before.independentOutputOnly&&sequence&&!seqRunning&&seqSelected<0){seqWorkingPatch=sequence.currentPatch=currentPreset('Current patch');}
+ if(before&&!before.independentOutputOnly&&sequence&&!seqRunning&&seqSelected<0){seqWorkingPatch=currentPreset('Current patch');}
  if(before){
   const after=patchUndoSnapshot();
   const changed=!sameData(before.memory,after.memory)||(before.sequenceContext?!sameData([before.drafts,before.working,before.stepDrafts],[after.drafts,after.working,after.stepDrafts]):patchSignature(before.editor)!==patchSignature(after.editor));
@@ -2097,7 +2094,7 @@ function backPatch(redo=false){
   }
   sequence.voiceDrafts=clone(before.drafts);seqVoiceDrafts.clear();seqVoiceFreqs.clear();seqPlaybackPatches.clear();
   for(const [voice,p] of Object.entries(sequence.voiceDrafts))seqVoiceDrafts.set(voice,p);
-  seqWorkingPatch=before.working??before.editor;sequence.currentPatch=seqWorkingPatch;
+  seqWorkingPatch=before.working??before.editor;
   clearSequenceEnvelopeEdits();syncEditedLibrary();
   if(seqSelected>=0)showSelectedStep();
   else if(seqRunning){
@@ -2108,8 +2105,8 @@ function backPatch(redo=false){
    updateLiveInspection();
   }else restorePreset(before.editor,false,true,false,!reverbUnlocked,true);
  }else{
-  if(seqRunning){seqWorkingPatch=before.editor;sequence.currentPatch=seqWorkingPatch;syncEditedLibrary();if(seqSelected>=0)showSelectedStep();else restorePreset(before.editor,false,false,false,!reverbUnlocked,true);}
-  else {restorePreset(before.editor,false,true,false,!reverbUnlocked,true);if(sequence)seqWorkingPatch=sequence.currentPatch=currentPreset('Current patch');}
+  if(seqRunning){seqWorkingPatch=before.editor;syncEditedLibrary();if(seqSelected>=0)showSelectedStep();else restorePreset(before.editor,false,false,false,!reverbUnlocked,true);}
+  else {restorePreset(before.editor,false,true,false,!reverbUnlocked,true);if(sequence)seqWorkingPatch=currentPreset('Current patch');}
  }
  if(before.globalFields&&seqSelected<0&&(!seqRunning||before.action==='Random Patch'&&before.stepSelected<0)){
   for(const kind of envelopeKinds)globalEnvelopeFields[kind]=clone(before.globalFields[kind]);renderEnvelopeUI();
@@ -2206,7 +2203,7 @@ function sequenceLibrary(){
 function syncEditedLibrary(){
  if(seqRunning){
   const patches=seqSentLibrary=sequenceLibrary();
-  send('sequence-library-edit',{id:seqId,patches:patches.map(wireSequencePatch),currentPatch:wireSequencePatch(seqWorkingPatch??currentPreset('Current patch'))});
+  send('sequence-library-edit',{id:seqId,patches:patches.map(wireSequencePatch)});
  }
 }
 // A saved patch the library no longer holds: the step keeps it and plays nothing.
@@ -2309,7 +2306,7 @@ function stepPaneEditVoice(){
 function editStepPanePatch(){
  const i=stepPaneIndex,voice=stepPaneEditVoice();if(i<0||voice===undefined)return;
  if(!ensureCapacityFor(patchForVoice(voice),sequence.steps[i]?.drafts))return;
- const patch=voice===null?fitPatch(patchForVoice(null)):stepPatchFor(i,voice);if(!patch)return;
+ const patch=stepPatchFor(i,voice);if(!patch)return;
  // Leave the step pane mounted in the hidden Sequencer. Its search, scroll
  // and settings are preserved when returning to the step.
  stopEnvelopeGestures();
@@ -3079,13 +3076,15 @@ function patchForVoice(voice){
  return sequence?.voiceDrafts?.[voice]??seqVoiceDrafts.get(voice)??presets.find(p=>'saved:'+p.name===voice);
 }
 function stepPatchFor(i,voice){
- return fitPatch(sequence?.steps[i]?.drafts?.[voice??'current']??patchForVoice(voice));
+ // A step never plays Current.
+ if(voice===null)return null;
+ return fitPatch(sequence?.steps[i]?.drafts?.[voice]??patchForVoice(voice));
 }
 function stepVoice(i){
  const assignment=sequence.steps[i]?.patch;
  if(assignment==='random'){
   const last=seqLastRandomNames.get(i);
-  if(last!==undefined){const voice=last==='Current patch'?null:'saved:'+last;if(patchForVoice(voice))return voice;}
+  if(last!==undefined){const voice='saved:'+last;if(patchForVoice(voice))return voice;}
   return seqRandomVoices.get(i);
  }
  return specialStep(assignment)||assignment==='none'?undefined:assignment;
@@ -3096,7 +3095,7 @@ function showSelectedStep(){
  if(stepBaseAssignment(sequence.steps[seqSelected])==='random')seqExplicitEdit=false;
  renderSelectedStepStatus();
  const voice=sequence.steps[seqSelected].patch==='random'&&seqEditingVoice!==undefined&&!seqPreviewPending?seqEditingVoice:stepVoice(seqSelected);
- const patch=voice===undefined?null:sharedCurrentEdit()?fitPatch(patchForVoice(null)):stepPatchFor(seqSelected,voice);
+ const patch=voice===undefined?null:stepPatchFor(seqSelected,voice);
  seqEditingVoice=voice;seqPreviewPending=!patch;
  if(!patch){selectedPreset=null;selectedMaster=false;extraSelectedPins.clear();selectedPin=null;selectedSource=null;updatePinReadout();renderEnvelopeUI();updateFrequencyUI();showMatrixContext();return;}
  const freqs=patch.frequency;
@@ -3134,13 +3133,13 @@ function selectSequenceStep(i,toggle=true,extend=false,keepRange=false,positionP
   if(seqSelected===i&&toggle&&selected.length===1){if(positionPaused&&seqPaused)positionPausedStep(i);clearStepSelection();return;}
   seqMulti=null;seqRange=null;seqAnchor=i;
  }
- if(!seqRunning&&seqSelected<0&&!seqWorkingPatch){seqWorkingPatch=sequence.currentPatch??currentPreset('Current patch');sequence.currentPatch=seqWorkingPatch;}
+ if(!seqRunning&&seqSelected<0&&!seqWorkingPatch)seqWorkingPatch=currentPreset('Current patch');
  seqExplicitEdit=false;
  if(seqSelected!==i)stepScope='selected';seqSelected=i;seqEditingVoice=undefined;seqPreviewPending=false;updateStepSelectionUI();showSelectedStep();
  // Active playback is never disturbed by an editor selection. Paused
  // positioning is explicit and the worklet owns the next beat deadline.
  if(positionPaused&&seqPaused)positionPausedStep(i);
- if(stepPaneIndex>=0&&stepPaneIndex!==i){seqPickers[stepPaneIndex]?.setAttribute('aria-expanded','false');stepPaneIndex=i;const step=sequence.steps[i];stepPaneChoice=stepBaseAssignment(step)==='random'?(step.fixedPatch??'current'):stepBaseAssignment(step);stepPaneGroupChoice=null;seqPickers[i]?.setAttribute('aria-expanded','true');renderStepPane();}
+ if(stepPaneIndex>=0&&stepPaneIndex!==i){seqPickers[stepPaneIndex]?.setAttribute('aria-expanded','false');stepPaneIndex=i;const step=sequence.steps[i];stepPaneChoice=stepBaseAssignment(step)==='random'?(step.fixedPatch??null):stepBaseAssignment(step);stepPaneGroupChoice=null;seqPickers[i]?.setAttribute('aria-expanded','true');renderStepPane();}
 }
 function ensureEditingStep(){
  if(!seqRunning)return !seqPreviewPending;
@@ -3174,26 +3173,13 @@ function applyPatchDelta(base,before,after){
 }
 function rememberStepPatch(index,voice,edited,retrigger=false){
  const step=sequence.steps[index];if(!step||!edited)return;
- stepDraftId(step);step.drafts={...step.drafts,[voice??'current']:edited};
+ stepDraftId(step);step.drafts={...step.drafts,[voice]:edited};
  if(seqRunning)send('sequence-step-patch',{id:seqId,index,voice,patch:wireSequencePatch(edited),retrigger});
  if(seqActive===index&&seqLiveNote?.voice===voice)seqLiveNote={...seqLiveNote,patch:edited,frequency:edited.frequency};
  deferSequenceSave();
 }
-function rememberSharedCurrentPatch(patch,retrigger=false){
- // Remove only obsolete local Current overrides when an explicit shared
- // Current edit is made. Other named drafts, including on these steps,
- // remain untouched. Arrangement precedes the live voice update.
- let changed=false;
- for(const step of sequence.steps)if(stepBaseAssignment(step)==='current'&&Object.hasOwn(step.drafts??{},'current')){
-  const {current,...rest}=step.drafts;
-  if(Object.keys(rest).length)step.drafts=rest;else delete step.drafts;changed=true;
- }
- if(changed)syncSequenceArrangement(false);
- rememberVoicePatch(null,{...patch,name:'Current patch'},retrigger);
-}
 function rememberRangePatch(voice,patch,retrigger=false,transform=null){
  if(namedStepEdit){previewNamedStep(patch,retrigger);return;}
- if(voice===null&&sharedCurrentEdit()){rememberSharedCurrentPatch(patch,retrigger);return;}
  if(seqSelected<0){rememberVoicePatch(voice,patch,retrigger);return;}
  const before=stepPatchFor(seqSelected,voice);
  for(const index of editStepIndices(seqSelected)){
@@ -3208,20 +3194,21 @@ function rememberRangePatch(voice,patch,retrigger=false,transform=null){
 }
 function rememberVoicePatch(voice,patch,retrigger=false){
  if(voice===undefined||!sequence)return;
- if(voice===null){seqWorkingPatch=patch;sequence.currentPatch=patch;}
+ if(voice===null)seqWorkingPatch=patch;
  else{seqVoiceDrafts.set(voice,patch);sequence.voiceDrafts[voice]=patch;}
  seqVoiceFreqs.set(voice,patch.frequency);
  seqPlaybackPatches.set(voice,patch);
  if(seqLiveNote?.voice===voice)seqLiveNote={...seqLiveNote,patch,frequency:patch.frequency};
+ // Current is the Matrix's own patch: it belongs to neither the sequence nor the engine.
+ if(voice===null)return;
  if(seqRunning){const wire=wireSequencePatch(patch);logSync('voice-edit',{step:seqSelected>=0?seqSelected+1:null,voice,patchId:wire.sequenceSnapshotId,retrigger});send('sequence-voice-patch',{id:seqId,voice,patch:wire,retrigger});}
  deferSequenceSave();
 }
 function replaceWorkingPatch(){
  const patch=currentPreset('Current patch');
- seqWorkingPatch=patch;sequence.currentPatch=patch;
+ seqWorkingPatch=patch;
  seqVoiceFreqs.delete(null);seqPlaybackPatches.set(null,patch);
  if(seqLiveNote?.voice===null)seqLiveNote={...seqLiveNote,patch,frequency:patch.frequency};
- send('sequence-set-current-patch',{patch:wireSequencePatch(patch)});
  showMatrixContext();
 }
 function updateLiveInspection(){
@@ -3334,7 +3321,7 @@ function auditionStepPatch(i,requested,fromPane=false){
  if(!ensureCapacityFor(patchForVoice(voice),sequence.steps[i]?.drafts))return;
  const patch=stepPatchFor(i,voice);if(!patch)return;
  finishSliderEdit();
- if(!seqRunning&&seqSelected<0&&!seqWorkingPatch)seqWorkingPatch=sequence.currentPatch??currentPreset('Current patch');
+ if(!seqRunning&&seqSelected<0&&!seqWorkingPatch)seqWorkingPatch=currentPreset('Current patch');
  if(!selectedStepIndices().includes(i)){seqMulti=null;seqRange=null;seqAnchor=i;}
  seqSelected=i;seqEditingVoice=voice;seqPreviewPending=false;
  if(sequence.steps[i].patch==='random')for(const j of editStepIndices(i))if(sequence.steps[j].patch==='random')seqRandomVoices.set(j,voice);
@@ -3396,7 +3383,7 @@ function wireSequenceGesture(el,id){
 }
 function sequenceSnapshot(){
  const arrangement=sequenceArrangement();
- return {...arrangement,voiceDrafts:clone(sequence.voiceDrafts),currentPatch:clone(seqWorkingPatch??currentPreset('Current patch'))};
+ return {...arrangement,voiceDrafts:clone(sequence.voiceDrafts)};
 }
 function renderSavedSequences(){
  const picker=$('saved-sequences');
@@ -3566,7 +3553,7 @@ async function saveProject(forceNew=false,requestedName=null){
 }
 function restoreProjectWorkspace(p,staged){
  const state=p.workspace?.state,arrangement=p.workspace?.sequence??staged.sequences[0]?.sequence;
- const patch=validPreset(state?.current)?state.current:validPreset(arrangement?.currentPatch)?arrangement.currentPatch:staged.patches[0];
+ const patch=validPreset(state?.current)?state.current:staged.patches[0];
  const target=patch?patchTopology(patch):startingTopology;
  clearStepSelection(false);endPinSolo();closeSavedPatchList();closeSequenceMenu();closeStepPane();
  clearSequenceEnvelopeEdits();selectedRows.clear();seqRowOperation=null;seqRandomVoices.clear();seqLastRandomNames.clear();seqVoiceDrafts.clear();seqVoiceFreqs.clear();seqPlaybackPatches.clear();seqRenderedPatches.clear();seqSentLibrary=null;
@@ -3580,12 +3567,10 @@ function restoreProjectWorkspace(p,staged){
  workingPresetName=state&&Object.hasOwn(state,'workingPresetName')?state.workingPresetName:(patch&&presets.some(x=>x.name===patch.name)?patch.name:null);
  selectedPreset=presets.find(x=>x.name===workingPresetName)??null;
  readProjectSettings(state);
- sequence={tempo:config.sequenceTempo.default,masterPitch:config.sequenceMasterPitch.default,mode:'forward',playMode:'loop',steps:[],voiceDrafts:{},currentPatch:null};
+ sequence={tempo:config.sequenceTempo.default,masterPitch:config.sequenceMasterPitch.default,mode:'forward',playMode:'loop',steps:[],voiceDrafts:{}};
  seqWorkingPatch=null;
  if(patch)restorePreset(patch,false,false,false,true);else{resetPatch();applyEditorSelection();updatePins();updateFrequencyUI();}
- // Current in the sequence remains its own stored definition, rather
- // than accidentally taking the last selected named voice.
- seqWorkingPatch=sequence.currentPatch=validPreset(arrangement?.currentPatch)?normalizeNative(arrangement.currentPatch):currentPreset('Current patch');
+ seqWorkingPatch=currentPreset('Current patch');
  if(arrangement){
   sequence.voiceDrafts=validatedDrafts(arrangement.voiceDrafts);
   restoreSequenceArrangement(arrangement,null,true);
@@ -3758,7 +3743,7 @@ function normalizeSequenceSteps(steps,saved=new Set(presets.map(p=>'saved:'+p.na
   if(next.playMode==='solo'&&!soloAvailable(next,saved))delete next.playMode;
   if(typeof step?.draftId==='string')next.draftId=step.draftId;
   if(step?.drafts&&typeof step.drafts==='object'){
-   const drafts=Object.fromEntries(Object.entries(step.drafts).filter(([v,p])=>(v==='current'||saved.has(v))&&validPreset(p)).map(([v,p])=>[v,normalizeNative(p)]));
+   const drafts=Object.fromEntries(Object.entries(step.drafts).filter(([v,p])=>saved.has(v)&&validPreset(p)).map(([v,p])=>[v,normalizeNative(p)]));
    if(Object.keys(drafts).length)next.drafts=drafts;
   }
   if(step?.softClip===false)next.softClip=false;
@@ -4012,7 +3997,6 @@ function loadSavedSequence(name){
  selectedRows.clear();seqRowOperation=null;clearStepSelection(false);
  seqLastRandomNames.clear();seqRandomVoices.clear();
  sequence.voiceDrafts=validatedDrafts(a.voiceDrafts);seqVoiceDrafts.clear();seqVoiceFreqs.clear();seqPlaybackPatches.clear();
- if(validPreset(a.currentPatch)){workingPresetName=null;selectedPreset=null;seqWorkingPatch=sequence.currentPatch=normalizeNative(a.currentPatch);}
  clearSequenceEnvelopeEdits();syncEditedLibrary();
  restoreSequenceArrangement(a,null,true);
  if(!seqRunning&&seqSelected<0&&seqWorkingPatch)restorePreset(seqWorkingPatch,false,true,false,!reverbUnlocked,false,true);
@@ -4044,7 +4028,7 @@ function undoSequence(redo=false){
  const started=typeof performance!=='undefined'?performance.now():0;
  stopSequenceNumberControls();finishSliderEdit();sequenceGesture=null;const wasTransferring=!!seqRowOperation;seqRowOperation=null;redo=redo===true;const from=redo?sequenceRedo:sequenceHistory,to=redo?sequenceHistory:sequenceRedo;const pending=from.at(-1);if(!pending)return;const inverse=captureSequenceInverse(pending);if(!inverse||!ensureCapacityFor(pending))return;const entry=pending;moveHistoryEntry(from,to,inverse,redo);
  if(entry.saved){savedSequences=entry.saved;if(typeof entry.selectedSequence==='string')$('saved-sequences').value=entry.selectedSequence;removeMissingSavedReferences();persistSavedSequences();}
- if(entry.patches){sequence.voiceDrafts=validatedDrafts(entry.patches.voiceDrafts);seqVoiceDrafts.clear();seqVoiceFreqs.clear();seqPlaybackPatches.clear();seqWorkingPatch=sequence.currentPatch=entry.patches.currentPatch;clearSequenceEnvelopeEdits();syncEditedLibrary();}
+ if(entry.patches){sequence.voiceDrafts=validatedDrafts(entry.patches.voiceDrafts);seqVoiceDrafts.clear();seqVoiceFreqs.clear();seqPlaybackPatches.clear();clearSequenceEnvelopeEdits();syncEditedLibrary();}
  if(entry.stepEdit){
   const {i,field,value}=entry.stepEdit,step=sequence.steps[i];
   if(step){
@@ -4085,7 +4069,7 @@ function supportedSavedSequence(item){
 }
 function setupSequence(){
  const tempo=config.sequenceTempo,pitch=config.sequencePitch,masterPitch=config.sequenceMasterPitch;
- sequence={tempo:tempo.default,masterPitch:masterPitch.default,mode:'forward',playMode:'loop',voiceDrafts:{},currentPatch:null,steps:[{pitch:pitch.default,patch:'none'}]};
+ sequence={tempo:tempo.default,masterPitch:masterPitch.default,mode:'forward',playMode:'loop',voiceDrafts:{},steps:[{pitch:pitch.default,patch:'none'}]};
  try{
   let saved=storage.read(sequenceKey,null);if(saved&&!supportedSavedSequence({name:'Current',sequence:saved})){storage.write(sequenceKey+':unsupported',saved);error('The previous working sequence uses an unsupported format and was retained separately.');saved=null;}const p=normalizeSequencePerformance(saved);
   if(Number.isFinite(p.tempo))sequence.tempo=p.tempo;
@@ -4094,7 +4078,6 @@ function setupSequence(){
   sequence.playMode=p.playMode==='once'?'once':'loop';
 
   sequence.voiceDrafts=validatedDrafts(saved?.voiceDrafts);
-  if(validPreset(saved?.currentPatch)){sequence.currentPatch=normalizeNative(saved.currentPatch);seqWorkingPatch=sequence.currentPatch;}
   if(Array.isArray(saved?.steps))sequence.steps=normalizeSequenceSteps(saved.steps);
 
  }catch{}
@@ -4216,13 +4199,13 @@ async function toggleSequence(){
  if(!running||!sequence.steps.length){if(running&&!sequence.steps.length)stopAll();renderSequenceTransport();return;}
  resetNotePresentation();seqSentLibrary=null;playbackStatsSample=null;playbackStatsAt=-Infinity;outputTimingSample=null;outputTimingAt=-Infinity;finishSliderEdit();clearSequenceEnvelopeEdits();seqAuditionName=null;
  seqVoiceDrafts.clear();seqVoiceFreqs.clear();seqPlaybackPatches.clear();
- if(!seqWorkingPatch)seqWorkingPatch=sequence.currentPatch??currentPreset('Current patch');
- seqWorkingPatch=fitPatch(seqWorkingPatch);sequence.currentPatch=seqWorkingPatch;persistSequence();
- seqVoice=null;seqLiveNote={voice:null,patch:seqWorkingPatch,frequency:seqWorkingPatch.frequency};
+ if(!seqWorkingPatch)seqWorkingPatch=currentPreset('Current patch');
+ seqWorkingPatch=fitPatch(seqWorkingPatch);persistSequence();
+ seqVoice=null;seqLiveNote=null;
  seqRunning=true;seqPaused=false;seqAwaitingResume=false;setActiveStep(-1);seqLastNote=null;const id=++seqId;
  acquireScreenWake();setSequenceHealth('');
  logSync('start',{sampleRate:ctx?.sampleRate,tempo:sequence.tempo,baseLatency:ctx?.baseLatency,outputLatency:ctx?.outputLatency,latencyHint:'playback',playbackStatsSupported:!!ctx?.playbackStats,userAgent:navigator.userAgent});
- syncSequencePatches();syncSequenceConfig();send('sequence-start',{id,sourceId:++sourceId,currentPatch:wireSequencePatch(seqWorkingPatch),startIndex:seqSelected>=0?seqSelected:undefined});
+ syncSequencePatches();syncSequenceConfig();send('sequence-start',{id,sourceId:++sourceId,startIndex:seqSelected>=0?seqSelected:undefined});
  if(namedStepDirty())previewNamedStep(currentPreset(voiceName(namedStepEdit.voice)),true);
  startNotePresentation();
  if(seqSelected>=0)showSelectedStep();else{showMatrixContext();renderEnvelopeUI();updateLiveInspection();}
@@ -4417,7 +4400,7 @@ function sequenceFrequencyState(m){
  if(!seqRunning||m.id!==seqId)return;
  const voice=m.voice??null;if(voice===null&&seqWorkingPatch||sequence.voiceDrafts[voice])return;seqVoiceFreqs.set(voice,m.frequency);
  if(seqLiveNote?.voice===voice)seqLiveNote={...seqLiveNote,frequency:m.frequency};
- if(seqSelected>=0&&!seqPreviewPending&&!seqExplicitEdit&&seqEditingVoice===voice&&!sequence.steps[seqSelected]?.drafts?.[voice??'current']){
+ if(seqSelected>=0&&!seqPreviewPending&&!seqExplicitEdit&&seqEditingVoice===voice&&!sequence.steps[seqSelected]?.drafts?.[voice]){
   frequency=[...m.frequency];if(selectedSource!==null)updateFrequencyUI(false);
  }else if(seqSelected<0&&voice===seqVoice&&selectedSource!==null)updateFrequencyUI(false);
 }
@@ -4441,7 +4424,7 @@ function editCenterFrequency(v){
  }else if(seqRunning){
   const voice=seqLiveNote?.voice??null,step=seqActive,patch=stepPatchFor(step,voice);
   if(patch&&step>=0){const f=[...patch.frequency];f[index]=v;rememberStepPatch(step,voice,{...patch,frequency:f});}
- }else{frequency[index]=v;send('frequency',{index,value:v});if(sequence){seqWorkingPatch=sequence.currentPatch=currentPreset('Current patch');}}
+ }else{frequency[index]=v;send('frequency',{index,value:v});if(sequence){seqWorkingPatch=currentPreset('Current patch');}}
  updateCenterFrequencySummary();
 }
 function renderSelectedStepStatus(){
@@ -4807,7 +4790,7 @@ async function startPlayback(mode='matrix',stepVolume=1){
   running=true;tailing=false;audioGapSummary='';
   if(mode==='matrix'){
    const patch=currentPreset('Current');
-   if(sequence&&seqSelected<0){seqWorkingPatch=sequence.currentPatch=patch;deferSequenceSave();}
+   if(sequence&&seqSelected<0)seqWorkingPatch=patch;
    logSync('matrix-start',{outputPins:patch.pins.filter(p=>p.row===topology.output).length,volume,wet,frequency:patch.frequency,state:audio.state,sampleRate:audio.sampleRate});
    $('matrix-signal').textContent='Checking output…';
    send('matrix-start',{patch,id:++sourceId,stepVolume:stepPreviewIndex>=0?sequence.steps[stepPreviewIndex]?.volume??1:stepVolume,stepSoftClip:stepPreviewIndex<0||sequence.steps[stepPreviewIndex]?.softClip!==false});
