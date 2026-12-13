@@ -27,6 +27,7 @@ Step patch editing: the design the owner rejected, with the reasons, its obsolet
 - PENDING.md entry 39 text dropped by the same ruling: "and assigns it to this step" (from "Save As onto an existing patch's name overwrites that patch and assigns it to this step; every step it is assigned to gets the change.")
 - PENDING.md entry 24 text replaced by the owner's revision (the revision drops "shared Current,"): "Loading a saved patch from the library assigns it to that step immediately, leaving shared Current, other steps, transport and the saved library untouched."
 - PENDING.md entry 22 (Patch editing and sequencer steps) bullet dropped by the rulings that editing a step's patch is a normal patch editing session and that any patch loaded from storage can be edited and saved the same way: "Two patches can be edited in the Matrix: the Current patch, or a saved patch assigned to one or more sequencer steps."
+- PENDING.md entry 22 (Patch editing and sequencer steps) text dropped by the owner's ruling that steps never sound with the Matrix's settings unless the user is editing a patch used in the active sequence, with no exception for Random steps: "When no saved patches exist, a Random step plays the patch in the Matrix only if this button is enabled; otherwise it plays nothing."
 
 ### Code
 
