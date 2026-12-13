@@ -522,8 +522,7 @@ function sendPatch(retrigger=false,rangeTransform=null){
   }
   return;
  }
- // Current is not part of a running sequence.
- if(!seqRunning)send('patch',{frequency:[...frequency],centerScalePercent,pins:pinArray(),sourceEnvs:sourceEnvs.map(e=>({...e})),masterEnv:{...masterEnv},retrigger});
+ send('patch',{frequency:[...frequency],centerScalePercent,pins:pinArray(),sourceEnvs:sourceEnvs.map(e=>({...e})),masterEnv:{...masterEnv},retrigger});
 }
 function allEnvelopeScope(){return matrixAllMode||selectedPin===null&&selectedSource===null&&!selectedMaster;}
 function sourceOnlyScope(){return !allEnvelopeScope()&&selectedPin===null&&!selectedMaster&&selectedSource!==null;}
