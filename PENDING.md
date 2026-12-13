@@ -15,7 +15,7 @@
 
 ### Next batch — purge script
 4. Purge script.
-   - Following the pre-release rule, purge stored projects, sequences and app state that hold a step assigned Current, or a sequence copy of Current, or edited patch copies in steps or sequences (entry 2), or the bare "draft" names that entry 3 renames. Target: write the purge as a development-only script, external to the app and not part of it; it deletes each whole stored project or sequence, and the app state, that holds any of these. Currently: there is no purge code.
+   - Following the pre-release rule, purge stored projects, sequences and app state that hold a step assigned Current, or a sequence copy of Current (CHANGELOG.md: Current removal), or edited patch copies in steps or sequences (entry 2), or the bare "draft" names that entry 3 renames. Target: write the purge as a development-only script, external to the app and not part of it; it deletes each whole stored project or sequence, and the app state, that holds any of these. Currently: there is no purge code.
    - During the pre-release period, every update can be accompanied by this script, which purges non-compliant sequences, if any.
 
 ## Audio engine
@@ -94,7 +94,7 @@
    - Random sequence button; clarify sequence randomization parameters before implementation.
    - Batch 3 — matrix and sequencer: Confirm random pitch and random order independence only if requested; v123 exposes the existing mutually exclusive random-pitch playback mode as a two-state button.
 22. Patch editing and sequencer steps. Merges the former entries on Edit patch, step selection, saved patches as the only source of truth, and the envelope-map dead code; the earlier version of this entry merged the former v131 entry with the Edit patch claims of CHANGELOG.md v130, whose implemented parts are recorded in CHANGELOG.md.
-   - Because Current can't be assigned to a step, editing a step's patch is simply a normal patch editing session, eliminating special handling and the step editing session indicator with its Return to step button.
+   - Because Current can't be assigned to a step (CHANGELOG.md: Step patch assignment), editing a step's patch is simply a normal patch editing session, eliminating special handling and the step editing session indicator with its Return to step button.
    - The Edit patch button remains in the step pane. On click, the step's patch loads into the Matrix through the normal load operation, the same as loading a patch from browser storage through the list component, and the Matrix behaves as a normal patch editing session. The Matrix is never linked to a step, even if the user clicked Edit patch on a step.
    - There is only one definition of ending a patch edit, the same however the patch got loaded into the Matrix, using the same code: when something else gets loaded into the Matrix (including a step's patch loaded by Edit patch), when the Matrix is cleared, or when the app is closed. Closing an edit that has unsaved changes asks the user's approval. If the Matrix holds an unsaved patch, the user is asked to save or discard it before another patch is loaded (including a step's patch loaded by Edit patch), or when the user clears the Matrix by clicking New, identical to normal patch editing.
    - Target: on Save, or on Save As onto an existing patch's name, which overwrites that patch, every step assigned that patch gets the new patch of the same name, because a step's assigned patch is based on its saved name. Steps with other patches are unchanged. Currently: in v156 Save As onto an existing name is refused ("That name is already in use.").
@@ -133,6 +133,22 @@
 
 ### Next batch — list panel actions at small sizes
 30. Keep list panel actions inside the panel at every size the panel allows. In v129, with the step panel resized to 400 px, both of its lists collapse and its add-group button lies outside the panel, below its bottom edge. Unverified claim moved from CHANGELOG.md (v129): "actions … track the panel bottom". Note: the list component generally required continued refinement.
+
+## Future version
+
+### Osc
+34. Show only used source types and outputs.
+   - Target: show only used source types, show only used outputs. Eg, on osc, don't show all available waveshapes. Currently: every oscillator shows all three waveshape outputs (Sine, Triangle, Square), and every LFO shows its Triangle output and its Square trigger output, whether used or not.
+35. More source types.
+   - Target: support more types of sources: osc, LFO, wavetable, function, more later. Most shall support one or more modulations. Blank cell on mods unsupported for that type of source. Currently: the only source types are oscillators and LFOs.
+36. Add New by type and position.
+   - Target: on click Add New, user chooses which type. Option in settings to add new to top, bottom, or under selected row. Currently: the Matrix's Add menu offers Oscillator or LFO; a new oscillator is added after the last oscillator, and a new LFO after the last LFO.
+37. Default output per source.
+   - Target: each type starts with default output (sine for osc). Right-click existing output to add more outputs from those available. Currently: every oscillator has all three waveshape outputs from the start.
+
+### New patch
+38. New patch contents.
+   - Target: start new patch with single osc, sine, 1 amp env on output pin. Currently: New keeps the configured starting size (2 oscillators and 2 LFOs by default), connects OSC 1 Sine to the output pin with its amplitude envelope enabled, and enables the master envelope.
 
 ## Step patch preloading
 
