@@ -74,7 +74,7 @@ export function registerPowerList(){
  });
 }
 
-/** @typedef {{availableKeys:()=>string[],render:()=>void,delete:(keys:string[])=>boolean,duplicate:(keys:string[])=>boolean|Promise<boolean>,exportSelected:(keys:string[])=>void,exportAll:()=>void,exportCurrent?:()=>void,import:()=>void,hasItems:()=>boolean}} LibraryActions */
+/** @typedef {{availableKeys:()=>string[],render:()=>void,delete:(keys:string[])=>boolean|Promise<boolean>,duplicate:(keys:string[])=>boolean|Promise<boolean>,exportSelected:(keys:string[])=>void,exportAll:()=>void,exportCurrent?:()=>void,import:()=>void,hasItems:()=>boolean}} LibraryActions */
 /** Shared library management mode, separate from ordinary audition/recall.
  * @param {HTMLElement} list @param {HTMLInputElement} search @param {HTMLElement} toolbar @param {LibraryActions} actions */
 export function bindPowerList(list,search,toolbar,actions){
@@ -97,7 +97,7 @@ export function bindPowerList(list,search,toolbar,actions){
  const current=actions.exportCurrent?make('Export current',()=>actions.exportCurrent()):null;
  const creating=actions.create?make(actions.createLabel??'New',()=>actions.create()):null;
  const importing=make('Import',()=>actions.import());
- const deleting=make('Delete',()=>{const keys=deletionKeys();if(keys.length&&actions.delete(keys)){clear();actions.render();}});
+ const deleting=make('Delete',async()=>{const keys=deletionKeys();if(keys.length&&await actions.delete(keys)){clear();actions.render();}});
  deleting.classList.add('library-delete');deleting.title='Permanently remove selected saved items (confirmation required)';
  const summary=list.ownerDocument?.createElement('span')??document.createElement('span');summary.className='library-selected-count';
  toolbar.replaceChildren(...(creating?[creating]:[]),select,all,duplicate,...(rename?[rename]:[]),selected,everything,...(current?[current]:[]),importing,deleting);

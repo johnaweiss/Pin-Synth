@@ -42,17 +42,22 @@ async function run(){
   };
   const waitReady=()=>page.waitForFunction(()=>!document.querySelector('#instrument').inert&&document.querySelector('#save-project')?.disabled===false&&document.querySelector('#project-status').textContent.includes('patches'));
   const status=()=>page.locator('#project-status').innerText();
+  const projectOption=name=>page.locator('#project-list').getByRole('option',{name:new RegExp('^'+name+'(?: · unsaved)?$')});
   await page.locator('[data-screen="projects-palette"]').click();await page.locator('#global-menu-close').click();await waitReady();
-  assert.match(await status(),/^Unsaved/);assert.equal(await page.locator('#project-list [role=option][value="Old Project"]').count(),0);
+  assert.match(await status(),/^Unsaved/);assert.equal(await projectOption('Old Project').count(),0);
   const snapshot=()=>page.evaluate(async version=>{
    const {decodeArchive}=await import('/'+version+'/archive-codec.mjs');
    const db=await new Promise((r,j)=>{const open=indexedDB.open('pin-synth-storage-v2',1);open.onsuccess=()=>r(open.result);open.onerror=()=>j(open.error);});
    const records=await new Promise((r,j)=>{const q=db.transaction('records','readonly').objectStore('records').getAll();q.onsuccess=()=>r(q.result);q.onerror=()=>j(q.error);});db.close();
    const raw=Object.fromEntries(records.map(x=>[x.key,decodeArchive(x.value)]));
-   const manifest=raw['pin-synth-project-manifest-v2'];
+   const header=raw['pin-synth-project-manifest-v2'],prefix='project-catalog:';
+   const projectRecords=Object.entries(raw).filter(([key])=>key.startsWith(prefix))
+    .map(([key,value])=>({...value,id:key.slice(prefix.length)})).sort((a,b)=>a.order-b.order);
+   const active=projectRecords.find(record=>record.id===header.active);
+   const manifest=header.projects?header:{version:header.version,active:active.name,projects:projectRecords.filter(record=>record.saved)};
    const dir=await (await navigator.storage.getDirectory()).getDirectoryHandle('pin-synth-projects-v2');
    const files={};for await(const [name,handle] of dir.entries()){const blob=await handle.getFile();files[name]={size:blob.size};}
-   return {manifest,records:raw,files,binary:records.every(x=>x.value instanceof Uint8Array)};
+   return {manifest,projectRecords,records:raw,files,binary:records.every(x=>x.value instanceof Uint8Array)};
   },existsSync(resolve(servedRoot,'src/js/archive-codec.mjs'))?'src/js':'v145');
   const first=await snapshot();assert.ok(first.binary);assert.deepEqual(first.manifest.projects.map(p=>p.name),['Demo']);assert.equal(Object.keys(first.files).length,2);
   console.log('PASS fresh binary storage ignores old app data');
@@ -112,7 +117,8 @@ async function run(){
    await search.fill('No match 80247');
    assert.equal(await options.count(),0);
    await search.fill(query);
-   assert.deepEqual(await options.evaluateAll(rows=>rows.map(row=>row.value)),[value]);
+   const field=listId==='project-list'?'textContent':'value';
+   assert.deepEqual(await options.evaluateAll((rows,field)=>rows.map(row=>row[field]),field),[value]);
    await toolbar.getByRole('button',{name:'Select',exact:true}).click();
    await options.first().click();
    assert.equal(await options.first().getAttribute('aria-selected'),'true');
@@ -132,7 +138,7 @@ async function run(){
   console.log('PASS Projects, patches and sequences use the same PowerList element, wildcard search and selection');
 
   let saved=await snapshot();assert.ok(saved.binary);assert.equal(saved.manifest.active,'Test Project');assert.equal(saved.manifest.projects[0].file,first.manifest.projects[0].file);
-  assert.equal(saved.manifest.version,4);
+  assert.equal(saved.manifest.version,5);
   assert.equal(saved.manifest.projects.find(p=>p.name==='Test Project').hasDraftProject,false);
   const exportButton=page.locator('#project-list-actions button').filter({hasText:/^Export current$/i});
   const downloadPromise=page.waitForEvent('download');await exportButton.click();const download=await downloadPromise;
@@ -147,7 +153,7 @@ async function run(){
   console.log('PASS shared blank Save As, binary project export with editor state and undo');
   await waitReady();
   // Rename with actual long press. The input is prefilled and fully selected.
-  const project=page.locator('#project-list [value="Test Project"]');
+  const project=projectOption('Test Project');
   await project.click({delay:600});await page.locator('#project-list-actions button').filter({hasText:/^Rename$/}).click();
   await page.locator('#library-name-input').waitFor({state:'visible'});
   assert.equal(await page.locator('#library-name-input').inputValue(),'Test Project');assert.equal(await page.locator('#library-name-input').evaluate(e=>e.selectionEnd-e.selectionStart),'Test Project'.length);
@@ -155,9 +161,9 @@ async function run(){
   await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Renamed Project'));
   // Activate another project and switch back, without rebuilding either hidden editor.
   const hiddenRows=await page.locator('#sequence-steps .seq-step').count();
-  await page.locator('#project-list [value="Demo"]').click();await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Demo'));await waitReady();
+  await projectOption('Demo').click();await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Demo'));await waitReady();
   assert.equal(await page.locator('#sequence-steps .seq-step').count(),hiddenRows);
-  await page.locator('#project-list [value="Renamed Project"]').click();await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Renamed Project'));await waitReady();
+  await projectOption('Renamed Project').click();await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Renamed Project'));await waitReady();
   assert.match(await status(),/1 patch.*1 sequence/);
   await page.reload();await waitReady();assert.match(await status(),/^Renamed Project.*1 patch.*1 sequence/);
   saved=await snapshot();assert.equal(saved.manifest.active,'Renamed Project');assert.ok(saved.binary);
@@ -173,15 +179,15 @@ async function run(){
   await page.waitForFunction(()=>document.querySelector('#saved-sequences').value==='Draft Project Sequence');
   await go('projects-palette');
   assert.match(await status(),/^Renamed Project · unsaved · 2 patches · 2 sequences/);
-  await page.locator('#project-list [value="Demo"]').click();
+  await projectOption('Demo').click();
   await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Demo'));
   await waitReady();
   await page.reload();await waitReady();
-  assert.match(await page.locator('#project-list [value="Renamed Project"]').innerText(),/unsaved/);
+  assert.match(await projectOption('Renamed Project').innerText(),/unsaved/);
   const projectSummary=(await snapshot()).manifest.projects.find(p=>p.name==='Renamed Project');
   assert.equal(projectSummary.hasDraftProject,true);
   assert.equal(Object.hasOwn(projectSummary,'hasDraft'),false);
-  await page.locator('#project-list [value="Renamed Project"]').click();
+  await projectOption('Renamed Project').click();
   await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Renamed Project'));
   await waitReady();
   assert.match(await status(),/^Renamed Project · unsaved · 2 patches · 2 sequences/);
@@ -196,8 +202,8 @@ async function run(){
   console.log('PASS draft project libraries survive switching, reload and export without changing the saved library');
   // Reimport the exported pre-rename project and restore its complete workspace.
   await page.locator('#project-file').setInputFiles({name:'Test-Project.project.msgpack',mimeType:'application/msgpack',buffer:await readFile(await download.path())});
-  await page.locator('#project-list [value="Test Project"]').waitFor({state:'visible'});await waitReady();
-  await page.locator('#project-list [value="Test Project"]').click();await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Test Project'));await waitReady();
+  await projectOption('Test Project').waitFor({state:'visible'});await waitReady();
+  await projectOption('Test Project').click();await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Test Project'));await waitReady();
   assert.match(await status(),/1 patch.*1 sequence/);const restored=await snapshot();assert.ok(Object.keys(restored.records).some(x=>x.startsWith('undo:patch:')));
   await go('matrix-palette');await page.locator('#saved-patches').click();
   const patchExport=page.waitForEvent('download');await page.locator('#saved-patch-pane').getByRole('button',{name:'Export All',exact:true}).click();
@@ -238,8 +244,8 @@ async function run(){
    await go('projects-palette');
    await page.evaluate(()=>{window.longTasks=[];window.longTaskObserver=new PerformanceObserver(list=>window.longTasks.push(...list.getEntries().map(x=>x.duration)));window.longTaskObserver.observe({type:'longtask',buffered:false});});
    await page.locator('#project-file').setInputFiles({name:'Large.project.msgpack',mimeType:'application/msgpack',buffer:Buffer.from(packed)});
-   await page.locator('#project-list [value="Large Project"]').waitFor({state:'visible',timeout:90000});await waitReady();
-   await page.locator('#project-list [value="Large Project"]').click();await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Large Project')||document.querySelector('#error.visible'),null,{timeout:90000});if(await page.locator('#error.visible').count())throw Error(await page.locator('#error').innerText());await waitReady();
+   await projectOption('Large Project').waitFor({state:'visible',timeout:90000});await waitReady();
+   await projectOption('Large Project').click();await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Large Project')||document.querySelector('#error.visible'),null,{timeout:90000});if(await page.locator('#error.visible').count())throw Error(await page.locator('#error').innerText());await waitReady();
    assert.match(await status(),/2000 patches.*60 sequences/);
    console.log('Import/activate long tasks:',await page.evaluate(()=>{window.longTaskObserver.disconnect();return window.longTasks.map(x=>Math.round(x));}));
    const big=await snapshot();assert.equal(Object.entries(big.records).filter(([k])=>k.startsWith('undo:patch:')).flatMap(([,v])=>v).length,12000);assert.equal(Object.entries(big.records).filter(([k])=>k.startsWith('undo:sequence:')).flatMap(([,v])=>v).length,12000);
@@ -255,12 +261,114 @@ async function run(){
    assert.equal(largeExport.workspace.history.length,12000);
    assert.equal(largeExport.workspace.sequenceHistory.length,12000);
    console.log('PASS large project export retains 60,000 steps and both complete undo histories');
-   await page.locator('#project-list [value="Demo"]').click();await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Demo'),null,{timeout:90000});await waitReady();
+   await projectOption('Demo').click();await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Demo'),null,{timeout:90000});await waitReady();
    console.log('Large project long-task durations (ms):',await page.evaluate(()=>window.longTasks.map(x=>Math.round(x))));
    console.log('PASS large project import, activation, save and switch with 24,000 undo entries');
   }
   assert.deepEqual(errors,[]);assert.equal(await page.locator('#error.visible').count(),0);
   console.log('PASS long-press rename, hidden row deferral, switching and reload preserve new-format data and undo');
+
+  await go('projects-palette');
+  if(!(await status()).startsWith('Test Project')){
+   await projectOption('Test Project').click();
+   await waitReady();
+  }
+  const beforeSwitch=await snapshot();
+  await page.evaluate(()=>{
+   const put=IDBObjectStore.prototype.put;
+   const journalKey='pin-synth-pagehide-journal-v2';
+   localStorage.removeItem(journalKey);
+   window.interruptedProjectSwitch=false;
+   IDBObjectStore.prototype.put=function(record,...args){
+    const request=put.call(this,record,...args);
+    if(!interruptedProjectSwitch&&record.key==='pin-synth-project-manifest-v2'){
+     interruptedProjectSwitch=true;
+     window.dispatchEvent(new Event('pagehide'));
+     window.projectSwitchJournal=localStorage.getItem(journalKey);
+     this.transaction.abort();
+    }
+    return request;
+   };
+  });
+  await projectOption('Demo').click();
+  await page.waitForFunction(()=>window.interruptedProjectSwitch&&!document.querySelector('#instrument').inert);
+  assert.equal(await page.evaluate(()=>window.projectSwitchJournal),null);
+  assert.match(await status(),/^Test Project/);
+  await page.reload();await waitReady();
+  assert.match(await status(),/^Test Project/);
+  const afterSwitch=await snapshot();
+  assert.equal(afterSwitch.records['pin-synth-project-manifest-v2'].active,beforeSwitch.records['pin-synth-project-manifest-v2'].active);
+  assert.deepEqual(afterSwitch.records['patch-matrix-state-v1'].draftPatch,beforeSwitch.records['patch-matrix-state-v1'].draftPatch);
+  assert.deepEqual(afterSwitch.records['patch-matrix-sequence-v1'],beforeSwitch.records['patch-matrix-sequence-v1']);
+  console.log('PASS interrupting the active-pointer transaction retains the previous editor and records no mixed pagehide journal');
+
+  const beforeDelete=await snapshot();
+  const toDelete=beforeDelete.projectRecords.find(row=>row.name==='Renamed Project');
+  assert.ok(toDelete?.saved);
+  const deleteProject=async name=>{
+   const actions=page.locator('#project-list-actions');
+   const select=actions.getByRole('button',{name:'Select',exact:true});
+   if(await select.isVisible())await select.click();
+   const row=projectOption(name);
+   if(await row.getAttribute('aria-selected')!=='true')await row.click();
+   const pending=page.waitForEvent('dialog');
+   const click=actions.getByRole('button',{name:'Delete',exact:true}).click();
+   const confirmation=await pending;
+   assert.match(confirmation.message(),/Delete.*saved project/);
+   await confirmation.accept();await click;await waitReady();
+  };
+  const deleteKey='project-catalog:'+toDelete.id;
+  await page.evaluate(key=>{
+   const remove=IDBObjectStore.prototype.delete,put=IDBObjectStore.prototype.put;
+   window.catalogWrites=[];
+   window.abortDeleteKey=key;
+   IDBObjectStore.prototype.delete=function(key){
+    const request=remove.call(this,key);
+    if(typeof key==='string'&&key.startsWith('project-catalog:'))catalogWrites.push(['delete',key]);
+    if(key===abortDeleteKey){abortDeleteKey=null;this.transaction.abort();}
+    return request;
+   };
+   IDBObjectStore.prototype.put=function(record,...args){
+    if(record?.key?.startsWith('project-catalog:'))catalogWrites.push(['put',record.key]);
+    return put.call(this,record,...args);
+   };
+  },deleteKey);
+  await deleteProject('Renamed Project');
+  await page.waitForFunction(()=>document.querySelector('#error')?.textContent.includes('Could not commit project catalog'));
+  assert.equal(await projectOption('Renamed Project').count(),1);
+  assert.equal(await projectOption('Renamed Project').getAttribute('aria-selected'),'true');
+  assert.deepEqual((await snapshot()).projectRecords,beforeDelete.projectRecords);
+  assert.ok(Object.hasOwn((await snapshot()).files,toDelete.file));
+  await page.evaluate(async file=>{
+   catalogWrites.length=0;
+   const dir=await (await navigator.storage.getDirectory()).getDirectoryHandle('pin-synth-projects-v2');
+   await dir.removeEntry(file);
+  },toDelete.file);
+  await deleteProject('Renamed Project');
+  await projectOption('Renamed Project').waitFor({state:'detached'});
+  assert.deepEqual(await page.evaluate(()=>catalogWrites),[['delete',deleteKey]]);
+  assert.deepEqual((await snapshot()).projectRecords,beforeDelete.projectRecords.filter(row=>row.id!==toDelete.id));
+  console.log('PASS aborted catalog delete keeps selection, project and archive; retry with archive already missing deletes only the targeted IndexedDB key');
+
+  const activeBefore=await snapshot();
+  const activeRecord=activeBefore.projectRecords.find(row=>row.name==='Test Project');
+  assert.ok(activeRecord?.saved);
+  await page.evaluate(()=>catalogWrites.length=0);
+  await deleteProject('Test Project');
+  assert.match(await status(),/^Test Project · unsaved/);
+  const activeAfter=await snapshot();
+  assert.equal(activeAfter.records['pin-synth-project-manifest-v2'].active,activeRecord.id);
+  assert.deepEqual(activeAfter.projectRecords.find(row=>row.id===activeRecord.id),{...activeRecord,saved:false});
+  assert.deepEqual(await page.evaluate(()=>catalogWrites),[['put','project-catalog:'+activeRecord.id]]);
+  for(const key of ['patch-matrix-state-v1','patch-matrix-sequence-v1','patch-matrix-presets-v1','patch-matrix-saved-sequences-v1']){
+   assert.deepEqual(activeAfter.records[key],activeBefore.records[key]);
+  }
+  assert.ok(!activeAfter.manifest.projects.some(row=>row.name==='Test Project'));
+  await page.reload();await waitReady();assert.match(await status(),/^Test Project · unsaved/);
+  await page.locator('#save-project').click();await waitReady();
+  assert.equal((await snapshot()).manifest.projects.find(row=>row.name==='Test Project').id,activeRecord.id);
+  console.log('PASS deleting the open project retains its name, matrix, sequence and library through reload and lets Save reuse its name');
+  assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());

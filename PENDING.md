@@ -4,11 +4,14 @@ Record new development tasks assigned in chat here and track them through the sa
 
 ## PowerList
 
-### Library import conflicts and shared management
+### Shared library operations and import conflicts
 
-- **10.** Library import conflicts and shared library management.
-  - Reimporting a project with an existing name must present the same shared Overwrite / Create New / Cancel import-conflict dialog as patch and sequence imports, including case-insensitive matches. Current project-file handler silently allocates a fresh name on collision and appends a duplicate. Overwrite only the matching project after explicit choice; Create New preserves the original and assigns a unique name; Cancel leaves everything unchanged. Resolve before reserving names or persisting. Handle active-project overwrite by restoring the imported workspace without accidentally resaving the outgoing workspace over it; respect full project history/data, atomic storage and independent user preferences. Test all three choices for active and inactive projects, including multi-project import.
-  - Consolidate patch, sequence and project library management into one shared parameterized component and operation code, built on the existing Power List rather than creating a second list system. Audit all three implementations and centralize common rename/duplicate/delete/import/export/conflict-handling behavior. Shared code must own the common action flow and confirmation/conflict decisions; per-kind arguments/adapters should supply only real differences (record validation, storage, references, active working state, naming and payload format). Do not reimplement the same import conflict flow in project-specific code. Preserve project isolation, reference updates, undo and persistence, and test every common behavior across all three kinds.
+- **10.** Share library operation behavior across patches, sequences and projects.
+  - Rename and Copy: Use one common rename function for patches, sequences and projects. Have projects call the same Copy operation as patches and sequences, with project-specific record handling in its adapter.
+  - Patch names in steps: Update existing sequence steps assigned to the old patch name only when renaming that patch. Saving a patch under a new name leaves those steps assigned to the old name.
+  - Delete: Use the same confirmation code across the three libraries. Keep the items in the list until deletion succeeds, then refresh the list and clear the selection. If the attempt fails, report the error and keep the items. Preserve existing undo and the handling of references to deleted items.
+  - Import and Export: Connect projects to the shared case-insensitive Overwrite / Create New / Cancel import flow. Share common export handling, including error reporting, while adapters supply each library's payload and storage access.
+  - Keep validation, references, active workspace updates, naming and payload differences in per-kind adapters. Verify the shared operations across all three libraries, including project isolation during asynchronous actions, reference updates, undo and persistence.
 
 ### Patch deletion redo
 
@@ -32,6 +35,7 @@ Record new development tasks assigned in chat here and track them through the sa
 ### App start and new project
 
 - **11.** App start and new project.
+  - Add a New Project operation that resets the Matrix and Sequencer.
   - Target: app start loads the project that was active at last exit. First start, or any start with no project active at last exit, loads a new, unsaved project named "New Project". Currently: start-up reopens the active project recorded in the project index, or the unnamed project; on first start (no project index) the app creates the Demo project and an unnamed project ("Unsaved"), which captures the built-in fallback sequence of 1 step with no patch.
   - Target: the first save of "New Project" forces Save As, to prevent saving with the name "New Project". Currently: not checked.
   - Target: a new project has no loaded patch, and gets an unnamed, unsaved sequence with 1 unassigned step (no patch). Currently: a new project opens with an empty sequence (no steps) and the Matrix reset to its default patch.
@@ -50,9 +54,15 @@ Record new development tasks assigned in chat here and track them through the sa
   - Target: prevent loading any sequence created with any earlier app version. Stored sequences and projects are supposed to carry the app version in their data or metadata. Currently: export files carry applicationVersion, and import only checks that it is an integer; saved sequence records in browser storage (name, createdAt, sequence) carry no version; the project index stores its own format version, not the app version; stored project files not yet checked.
 - **24.** Make BPM, order, master pitch and loop fully sequence-owned. Verify BPM, play direction/order, master pitch offset, and loop/once are sequence-owned across saving, loading, importing, project switching, undo, and deferred rendering of the Sequencer console. Use sequences with intentionally different values and compare actual transport as well as displayed controls. The supplied Scope tests project explicitly stores 3 BPM, Forward, 0 semitones, Once in both the saved sequence and workspace; screenshot shows those expected numeric/order values. User reports possible retention of previous BPM; investigate rather than presume a defect. Current restoreSequenceArrangement falls back to preceding tempo/masterPitch if either field is missing; require current-format complete sequence performance data rather than carrying another sequence's values forward (see entry 23: sequences created with an earlier app version are not loaded). No backwards-compatibility machinery.
 
+## Project import
+
+- **41.** Handle project import name conflicts and active-workspace replacement.
+  - The current project-file handler silently allocates a fresh name on collision and appends a duplicate. Resolve conflicts through the shared import flow before reserving names or persisting. Overwrite only the matching project after explicit choice. Create New preserves the original and assigns a unique name. Cancel leaves everything unchanged.
+  - Handle active-project overwrite by restoring the imported workspace without accidentally resaving the outgoing workspace over it. Preserve full project history and data, atomic storage and independent user preferences. Test all three choices for active and inactive projects, including multi-project import.
+
 ## Work order
 
-- Use patch save and deletion redo (entries 7–8) as regression checks for shared library management (entry 10). Settle project name persistence (entry 9) before finalizing that work's project adapter. Add native file extensions (entry 13) after the shared import flow. Establish startup and new-project behavior (entry 11) before deciding on change tracking (entry 12).
+- Use patch save and deletion redo (entries 7–8) as regression checks for shared library operations (entry 10). Use the shared import flow for project conflict handling (entry 41). Settle project name persistence (entry 9) before finalizing the project adapter. Add native file extensions (entry 13) after the shared import flow. Establish startup and new-project behavior (entry 11) before deciding on change tracking (entry 12).
 - Verify Matrix edits reach the engine during Sequencer playback (entry 14) before changing live instrument adds (entry 15). Review Frequency Offset and Randomize Settings together where both touch frequency controls (entries 16–17). The Random Connections rename and generator optimization (entries 18–19) concern the same generator.
 - Implement sequence version checks and sequence-owned transport together (entries 23–24). Batch shared step insertion behavior (entries 25–26) with verification of the selection controls and list-panel actions (entries 27–28). Implement Next Step (entry 29) after sequence playback order (entry 24), and group later Output transport work with the shared transport markup.
 - For future oscillator work, define source types and default outputs (entries 31–32) before the Add New controls and the unused-output filtering (entries 33–34).

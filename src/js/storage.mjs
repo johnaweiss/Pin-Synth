@@ -95,7 +95,6 @@ export function createPersistentStore(options={}){
  function hold(){held=true;}
  function release(){held=false;if(pending.size)schedule();}
  function resetUndo(kind){if(db)for(let block=0;block<Math.ceil(known[kind].length/undoBlock);block++)pending.set(journalKey(kind,block),removed);known[kind].length=0;restored[kind]=[];if(db)schedule();}
- function remove(key){values.delete(key);if(db){pending.set(key,removed);schedule();}}
  function write(key,value){
   values.set(key,value);
   if(db){pending.set(key,value);schedule();}
@@ -123,25 +122,32 @@ export function createPersistentStore(options={}){
   }
   ids.length=common;for(let i=common;i<entries.length;i++)ids.push(entries[i].undoOrder);
  }
- // Snapshot queued deltas in the worker immediately. Commit transactions in
- // enqueue order; an index is never committed before its project files.
- function flush(){
-  if(!db||!pending.size)return lastFlush;
+ // Keep a project's active pointer and editor records in one held batch.
+ // The previous editor has already been committed before a switch is held.
+ function flush(changes=null){
+  if(held&&!changes)return lastFlush;
+  if(!db)return changes?Promise.resolve(false):lastFlush;
+  if(!pending.size&&!changes?.size)return lastFlush;
   const batch=new Map(pending);pending.clear();
-  const token={};for(const key of batch.keys())latest.set(key,{token,value:batch.get(key)});
+  const writes=changes?new Map([...batch,...changes]):batch;
+  const token={},journaled=!held;
+  if(journaled)for(const key of batch.keys())latest.set(key,{token,value:batch.get(key)});
   const prior=lastFlush;
-  const encoding=codec.encodeRecords([...batch].filter(([,value])=>value!==removed));
+  const encoding=codec.encodeRecords([...writes].filter(([,value])=>value!==removed));
   // Handle an early worker error while an earlier transaction is pending.
   const encoded=encoding.then(value=>({value}),error=>({error}));
   const outcome=prior.then(async()=>{
    const result=await encoded;if(result.error)throw result.error;
    if(!db)throw Error('Storage database closed.');
    const packed=new Map(result.value),tx=db.transaction('records','readwrite'),done=transactionDone(tx),store=tx.objectStore('records');
-   try{for(const [key,value] of batch)if(value===removed)store.delete(key);else store.put({key,value:packed.get(key)});}
+   try{for(const [key,value] of writes)if(value===removed)store.delete(key);else store.put({key,value:packed.get(key)});}
    catch(e){try{tx.abort();}catch{}await done.catch(()=>{});throw e;}
    await done;
   }).then(()=>{
    for(const key of batch.keys())if(latest.get(key)?.token===token)latest.delete(key);
+   if(changes)for(const [key,value] of changes){
+    if(value===removed)values.delete(key);else values.set(key,value);
+   }
    failureWarned=false;return true;
   },e=>{
    for(const [key,value] of batch)if(latest.get(key)?.token===token){
@@ -151,11 +157,18 @@ export function createPersistentStore(options={}){
   });
   lastFlush=outcome;return outcome;
  }
+ // Commit explicit catalog changes with queued editor writes. Failed catalog
+ // operations stay out of the editor journal and must be retried by the caller.
+ function commit(writes,deletes=[]){
+  const changes=new Map(writes);
+  for(const key of deletes)changes.set(key,removed);
+  return flush(changes);
+ }
  // On pagehide only, write a small replayable journal of uncommitted deltas.
  // This covers an immediate refresh, where a pending IDB transaction may
  // be cancelled by navigation. Normal edits remain asynchronous.
  function checkpoint(){
-  if(!db||!journal)return;
+  if(held||!db||!journal)return;
   try{
    const remaining=new Map([...latest].map(([key,entry])=>[key,entry.value]));
    for(const [key,value] of pending)remaining.set(key,value);
@@ -163,5 +176,5 @@ export function createPersistentStore(options={}){
    else journal.removeItem(recoveryKey);
   }catch(e){report(Error('Unable to checkpoint pending edits: '+(e?.message??e)));}
  }
- return {open,purge,read,write,remove,readUndo,syncUndo,resetUndo,hold,release,flush,checkpoint};
+ return {open,purge,read,write,readUndo,syncUndo,resetUndo,hold,release,flush,commit,checkpoint};
 }

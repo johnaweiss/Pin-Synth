@@ -23,7 +23,10 @@ async function run({op,value,file,verify=false}){
   case 'read': return decodeProjects(decodeArchive(await (await readFile(file)).arrayBuffer()),{allowUnnamed:true})[0];
   case 'decodeProjects': return decodeProjects(decodeArchive(await value.arrayBuffer()));
   case 'file': return readFile(file);
-  case 'remove': await (await root()).removeEntry(validFile(file));return true;
+  case 'remove':
+   try{await (await root()).removeEntry(validFile(file));}
+   catch(e){if(e.name!=='NotFoundError')throw e;}
+   return true;
   case 'store': {
    const name=crypto.randomUUID()+'.msgpack',dir=await root(),handle=await dir.getFileHandle(name,{create:true});
    try{

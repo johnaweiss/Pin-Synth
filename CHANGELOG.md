@@ -1,8 +1,16 @@
 # Changelog
 
+## v164 — keyed project catalog
+
+- **Committed, entry 42:** Each project has an independent IndexedDB catalog record. Deleting an inactive project removes its catalog key and cleans up its archive. Deleting the open project marks it unsaved and keeps its name, archive, Matrix and Sequencer state.
+- Chromium verified that aborting a catalog transaction leaves the project and selection intact, an already-missing archive allows deletion, and an interrupted project switch keeps the previous editor on reload.
+- Updates from releases before v164 offer the existing manual purge because the catalog format changed. Verified that an approved update retains storage until Purge is clicked and restarts offline afterward.
+
 ## v163 — shared PowerList search
 
-- **Committed, entry 40:** Projects, patches and sequences filter choices through the same PowerList component. Verified wildcard matching and selection in all three listboxes in Chromium.
+- **Committed, entry 40:** The projects, patches and sequences listboxes share the PowerList component for option rendering, filtering, selection and toolbar controls. Verified wildcard matching and selection in all three listboxes in Chromium.
+- **Audit of v163, completed portions of library operations:** All three library toolbars invoke the shared naming dialog, and use the common name validation and allocation helpers. Patches and sequences share their rename and Copy workflows. Chromium verified rename, Copy, selected-copy export, and Delete cancellation and confirmation in each library.
+- **Audit of v163, completed portion of import conflicts:** Patch and sequence imports already share the case-insensitive conflict check and the Overwrite / Create New / Cancel dialog. Chromium verified all three choices on case-variant names, including that Cancel preserved the original, Create New retained it and imported a uniquely named copy, and Overwrite replaced the matching saved item.
 
 ## v162 — full-scale output clipping
 

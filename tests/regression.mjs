@@ -308,16 +308,16 @@ export async function testProjectSwitch(c,raw){
   restorePreset(p,false,false,false,true);setOutputLevel(.43);restoreProjectOutput({wet:.11,decay:1.75,reverbUnlocked:false});randomDistributionEnabled={amp:false,freq:true};
   editorSelectionPreference={mode:'master',keys:[],source:null};
   const original=clone(currentPreset('Current'));const firstSequence=clone(sequenceSnapshot());
-  initializeProjectCatalog();const fresh=projects.length===1&&projects[0].name==='Demo'&&activeProjectName===null&&unnamedProject.patches.length===0;
+  initializeProjectCatalog();const fresh=savedProjects().length===1&&savedProjects()[0].name==='Demo'&&activeProjectWorkspace().name===null&&activeProjectWorkspace().patches.length===0;
   // In-memory fixture for the otherwise worker-backed project index.
-  unnamedProject=projectRecord(null,presets,savedSequences);
-  projects=[projectRecord('First',presets,savedSequences),projectRecord('Second',[q],[{name:'Second Sequence',sequence:{performanceData:{tempo:90,masterPitch:-2,mode:'forward'},steps:[{patch:'saved:Second',pitch:1}],voiceDrafts:{}}}])];activeProjectName='First';projectsReady=true;projectSwitchBusy=false;
+  const unnamedEntry=projectEntry(projectRecord(null,presets,savedSequences),false);
+  projects=[projectEntry(projectRecord('First',presets,savedSequences)),projectEntry(projectRecord('Second',[q],[{name:'Second Sequence',sequence:{performanceData:{tempo:90,masterPitch:-2,mode:'forward'},steps:[{patch:'saved:Second',pitch:1}],voiceDrafts:{}}}])),unnamedEntry];activeProjectId=projects[0]._id;projectsReady=true;projectSwitchBusy=false;
   projects[1].workspace={state:{projectOutput:{wet:.21,decay:2.1,reverbUnlocked:true},randomDistributionEnabled:{amp:true,freq:false}}};
   frequency[0]=c.osc1.min;sequence.tempo=145;pushPatchUndo({editor:original,action:'unsaved change'});const unsaved=frequency[0];
-  const switched=await loadProject('Second');
+  const switched=await loadProject(projects[1]._id);
   const isolated=presets.length===1&&presets[0].name==='Second'&&sequence.steps[0].patch==='saved:Second'&&sequence.tempo===90&&picker.value==='Second Sequence'&&history.length===0;
   const nextOwnership=centerScalePercent===80&&volume===.43&&wet===.21&&Math.abs(decay-2.1)<1e-9&&reverbUnlocked&&randomDistributionEnabled.amp&&!randomDistributionEnabled.freq&&selectedMaster;
-  const back=await loadProject('First');
+  const back=await loadProject(projects[0]._id);
   const priorOwnership=centerScalePercent===40&&volume===.43&&wet===.11&&decay===1.75&&!reverbUnlocked&&!randomDistributionEnabled.amp&&randomDistributionEnabled.freq&&selectedMaster;
   const ownerPatch=currentPreset('Check'),ownerState=storage.read(stateKey,null),ownership=nextOwnership&&priorOwnership&&ownerPatch.centerScalePercent===40&&!['volume','wet','decay','randomDistributionEnabled','randomTemplates'].some(k=>Object.hasOwn(ownerPatch,k))&&ownerState.projectOutput.wet===.11&&!Object.hasOwn(ownerState.projectOutput,'volume')&&!Object.hasOwn(ownerState,'editorSelection');
   const retained=presets.length===1&&presets[0].name===p.name&&sequence.tempo===145&&sequence.masterPitch===5&&frequency[0]===unsaved&&picker.value==='First Sequence'&&history.length===1;
@@ -327,16 +327,16 @@ export async function testProjectSwitch(c,raw){
   presets.push({...clone(p),name:'Additional'});syncActiveProjectLibraries();
   const staged=projects.find(x=>x.name==='First'),draftProjectOnly=staged.patches.length===1&&staged.draftProject.patches.length===2;
   const newName=await saveProject(true),copy=projects.find(x=>x.name===newName);
-  const independent=newName!=='First'&&copy.patches.length===2&&staged.patches.length===1&&activeProjectName===newName;
+  const independent=newName!=='First'&&copy.patches.length===2&&staged.patches.length===1&&activeProjectWorkspace().name===newName;
   presets.pop();syncActiveProjectLibraries();const overwritten=(await saveProject(false))===newName&&copy.patches.length===1&&!copy.draftProject;
-  const unnamed=await loadProject(null),legacyRetained=unnamed&&presets.length===1&&presets[0].name===p.name&&activeProjectName===null;
-  const savedUnnamed=await saveProject(false),named=!!savedUnnamed&&activeProjectName===savedUnnamed&&unnamedProject===null&&projects.find(x=>x.name===savedUnnamed)?.patches.length===1;
+  const unnamed=await loadProject(unnamedEntry._id),legacyRetained=unnamed&&presets.length===1&&presets[0].name===p.name&&activeProjectWorkspace().name===null;
+  const savedUnnamed=await saveProject(false),named=!!savedUnnamed&&activeProjectWorkspace().name===savedUnnamed&&activeProjectWorkspace()._saved&&unnamedEntry.patches.length===1;
   presets=[];workingPresetName=null;picker.value='';
   const draftExportNames=[patchBundle().patches[0].name,sequenceBundle().sequences[0].name];
   return {switched,isolated,back,retained,originalSaved,fresh,draftProjectOnly,independent,overwritten,legacyRetained,named,ownership,draftExportNames};
  }finally{
   [globalThis.document,updatePins,updateFrequencyUI,renderOutput,renderEnvelopeUI,updateBack,updateSaveButton,renderPresets,renderSavedSequences,renderSequenceHistory,renderSequenceSettings,renderSequenceTransport,renderProjects,transport,stopEnvelopeGestures,stopSequenceNumberControls,shutdownForEdit,closeSavedPatchList,closeSequenceMenu,closeStepPane,updateSequence,renderRowActions,renderNoteStatus,syncEditedLibrary,persistProjectCatalog]=old;
-  projectsReady=false;projects=[];activeProjectName=null;unnamedProject=null;projectSwitchBusy=false;sequence=null;presets=[];savedSequences=[];history=[];sequenceHistory=[];editorSelectionPreference=null;
+  projectsReady=false;projects=[];activeProjectId=null;nextProjectOrder=0;projectSwitchBusy=false;sequence=null;presets=[];savedSequences=[];history=[];sequenceHistory=[];editorSelectionPreference=null;
  }
 }
 export function testRead(kind,field){return envelopeControlValue(kind,field,envelopeReadFields(kind,envelopeTargets(kind)));}

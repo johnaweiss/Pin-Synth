@@ -1,6 +1,6 @@
-const CACHE = 'pin-synth-v163';
+const CACHE = 'pin-synth-v164';
 const version = CACHE.slice('pin-synth-v'.length);
-const compatibleStorageSince = 158;
+const compatibleStorageSince = 164;
 const ASSETS = [
   "./index.html",
   "./manifest.webmanifest",

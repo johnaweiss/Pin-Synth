@@ -50,9 +50,9 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 - The reverb's wet and dry sends are independent.
 
 ### Storage
-- **IndexedDB `pin-synth-storage-v2`:** one `records` store holding binary MessagePack values (the vendored msgpackr 2.1.4). Undo history is kept in 32-entry blocks (`undo:patch:N`, `undo:sequence:N`). A pagehide journal in localStorage protects edits made just before the page closes.
+- **IndexedDB `pin-synth-storage-v2`:** one `records` store holding binary MessagePack values (the vendored msgpackr 2.1.4). Each project's catalog metadata has its own key. A separate record identifies the active project. Undo history is kept in 32-entry blocks (`undo:patch:N`, `undo:sequence:N`). A pagehide journal in localStorage protects edits made just before the page closes.
 - **OPFS folder `pin-synth-projects-v2`:** one standalone MessagePack file per project.
-- **localStorage:** installation preferences, which are independent of any patch or project. They include output level, scope settings, selections, diagnostics and the project manifest.
+- **localStorage:** installation preferences, which are independent of any patch or project. They include output level, scope settings, selections and diagnostics.
 - **Name history:** in OPFS (`name-allocator.mjs`), with a Web Lock serializing tabs.
 - The database name identifies the storage format.
 - During this pre-release development, there shall be no backwards compatibility machinery or operations. Whenever necessary , updates should Purge existing stored objects if the update would make them incompatible.
@@ -80,7 +80,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 ### Releases
 - The current version's code is always in `src/`. A new version raises the number in `src/js/version.mjs`, `version.json`, the `index.html` title and `data-version`, and the cache name in `sw.js`.
 - Until the first GitHub Release exists, development is committed directly to `main` (see `CLAUDE.md`).
-- When updating to the current version from a release before v158, Pin Synth shows **Purge** in place of the editor. Close any other Pin Synth tabs and windows, then click **Purge** to delete saved objects and unsaved work. Pin Synth restarts when the purge finishes, including offline.
+- When updating to the current version from a release before v164, Pin Synth shows **Purge** in place of the editor. Close any other Pin Synth tabs and windows, then click **Purge** to delete saved objects and unsaved work. Pin Synth restarts when the purge finishes, including offline.
 - If your installed v158 already stops at the incompatible-storage notice, close Pin Synth and run the [standalone purge page](https://johnaweiss.github.io/Pin-Synth/scripts/purge-prerelease-storage.html) in the same browser profile.
 
 ### Diagnostics
@@ -118,7 +118,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 ### Libraries and projects
 - **Libraries:** saved patches, sequences and envelope profiles, each with search, select, import, export and delete.
 - **Projects:** a project bundles its patches, sequences, draft patch, draft sequence, and undo history. A Demo project is pre-created.
-- Projects can be created, loaded, copied, renamed, deleted, imported and exported as a single MessagePack file.
+- Projects can be created, loaded, copied, renamed, deleted, imported and exported as a single MessagePack file. Deleting the open saved project keeps its name and editor open as an unsaved project.
 - Settings can be exported and imported separately.
 
 ### App

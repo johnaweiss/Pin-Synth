@@ -24,8 +24,8 @@ const nameAllocator=createNameAllocator();
 let nameOperationBusy=false,nameDialog;
 function allLibraryNames(extra=[]){
  const names=[...extra,...[...presets,...savedSequences,...unsupportedPresets,...unsupportedSequences].map(p=>p?.name)];
- for(const project of [...projects,unnamedProject].filter(Boolean)){
-  names.push(project.name);
+ for(const project of projects){
+  if(project._saved)names.push(project.name);
   if(project._unloaded){names.push(...project._summary.names);continue;}
   for(const library of [project,project.draftProject].filter(Boolean))for(const key of ['patches','sequences','unsupportedPatches','unsupportedSequences'])for(const item of library[key]??[])names.push(item?.name);
  }
@@ -256,10 +256,10 @@ function mountPowerList(id,search,actions){
  managedLists.set(id,bindPowerList($(id),$(search),$(id+'-actions'),actions));
 }
 const projectManifestKey='pin-synth-project-manifest-v2';
-const projectManifestVersion=4;
+const projectManifestVersion=5,projectRecordPrefix='project-catalog:';
 let archiveIO=null;
 const projectTimings=[];
-let projects=[],activeProjectName=null,unnamedProject=null,projectsReady=false,projectSwitchBusy=false,projectSaveBusy=false;
+let projects=[],activeProjectId=null,nextProjectOrder=0,projectsReady=false,projectSwitchBusy=false,projectSaveBusy=false;
 const approve=message=>globalThis.confirm?.(message)===true;
 function lockProjectUI(locked){for(const id of ['instrument','global-menu','global-menu-toggle']){const el=$(id);if(el)el.inert=locked;}}
 
@@ -3134,14 +3134,14 @@ function persistSavedSequences(){
  try{storage.write(savedSequencesKey,[...savedSequences.map(item=>({...item,sequence:encodeSequenceRecord(item.sequence)})),...unsupportedSequences]);storage.syncUndo('sequence',sequenceHistory);syncActiveProjectLibraries()}catch{error('Could not save sequences to browser storage.')}
  renderSavedSequences();
 }
-function activeProject(){return projects.find(p=>p.name===activeProjectName);}
-function activeProjectWorkspace(){return activeProject()??unnamedProject;}
-function unnamedProjectKey(){let key='@unsaved-project';while(projects.some(p=>p.name===key))key='@'+key;return key;}
-// Library and workspace payloads are immutable snapshots (replaced, never
-// mutated in place). Copy only the outer records here: avoid a JSON
-// serialize/parse of every project's entire undo history on each save.
-function projectList(){return [...projects,...(unnamedProject?[unnamedProject]:[])];}
-function placeholder(meta){return {name:meta.name,createdAt:meta.createdAt,_file:meta.file,_summary:meta,_unloaded:true};}
+function activeProjectWorkspace(){return projects.find(p=>p._id===activeProjectId);}
+function savedProjects(keys=null){
+ const selected=keys&&new Set(keys);
+ return projects.filter(p=>p._saved&&(!selected||selected.has(p._id)));
+}
+function projectEntry(data,saved=true){return {...data,_id:crypto.randomUUID(),_saved:saved,_order:nextProjectOrder++};}
+function projectRowKey(p){return projectRecordPrefix+p._id;}
+function placeholder(id,meta){return {name:meta.name,createdAt:meta.createdAt,_id:id,_saved:meta.saved,_order:meta.order,_file:meta.file,_summary:meta,_unloaded:true};}
 async function hydrateProject(p){
  if(!p?._unloaded)return p;
  const data=await archiveIO.read(p._file);
@@ -3149,36 +3149,54 @@ async function hydrateProject(p){
  Object.assign(p,data);delete p._unloaded;return p;
 }
 function unloadProject(p){
- if(!p?._file||p._unloaded||p===activeProjectWorkspace())return;
- const light=placeholder(p._summary??summarizeProject(p));
+ if(!p?._file||p._unloaded||p._id===activeProjectId)return;
+ const light=placeholder(p._id,p._summary);
  for(const key of Object.keys(p))delete p[key];Object.assign(p,light);
 }
-function verifyManifest(m){
- if(m?.version!==projectManifestVersion)throw Error('Stored project index uses an incompatible format.');
- if(!Array.isArray(m.projects))throw Error('Invalid project index.');
- for(const meta of [...m.projects,...(m.unnamed?[m.unnamed]:[])])if(!meta||typeof meta.file!=='string'||typeof meta.hasDraftProject!=='boolean'||!Array.isArray(meta.names)||!Number.isSafeInteger(meta.patchCount)||!Number.isSafeInteger(meta.sequenceCount))throw Error('Invalid stored project entry.');
- if(m.active!==null&&!m.projects.some(p=>p.name===m.active))throw Error('Active project is missing from index.');
-}
-// A new revision is written and closed before its index is committed. Only
-// changed projects receive new files. Keep old revisions until the index
-// transaction succeeds, so failed writes cannot destroy the previous save.
-async function persistProjectCatalog(changed=[],{verify=false}={}){
- const entries=projectList(),fresh=new Map(),previous=storage.read(projectManifestKey,null);
- for(const p of entries){
-  if(p._file&&!changed.includes(p))continue;
-  await hydrateProject(p);
-  const data=projectExport([p]),result=await archiveIO.store(data,verify);
-  fresh.set(p,summarizeProject(p,result.file));
+function readProjectCatalog(data){
+ const header=data.get(projectManifestKey),entries=[];
+ if(header&&header.version!==projectManifestVersion)throw Error('Stored project index uses an incompatible format.');
+ for(const [key,meta] of data){
+  if(!key.startsWith(projectRecordPrefix))continue;
+  if(!header||!meta||typeof meta.saved!=='boolean'||!Number.isSafeInteger(meta.order)||
+     !(typeof meta.name==='string'||!meta.saved&&meta.name===null)||
+     typeof meta.file!=='string'||typeof meta.hasDraftProject!=='boolean'||!Array.isArray(meta.names)||
+     !Number.isSafeInteger(meta.patchCount)||!Number.isSafeInteger(meta.sequenceCount))throw Error('Invalid stored project entry.');
+  entries.push(placeholder(key.slice(projectRecordPrefix.length),meta));
  }
- const meta=p=>fresh.get(p)??p._summary??summarizeProject(p);
- const next={version:projectManifestVersion,active:activeProjectName,projects:projects.map(meta),unnamed:unnamedProject?meta(unnamedProject):null};
- storage.write(projectManifestKey,next);
- if(await storage.flush()===false){if(previous)storage.write(projectManifestKey,previous);else storage.remove(projectManifestKey);throw Error('Could not commit project index; previous files retained.');}
- for(const [p,m] of fresh){p._file=m.file;p._summary=m;delete p._libraryDirty;}
- const retained=new Set([...next.projects,...(next.unnamed?[next.unnamed]:[])].map(m=>m.file));
- for(const m of [...(previous?.projects??[]),...(previous?.unnamed?[previous.unnamed]:[])])if(!retained.has(m.file))void archiveIO.remove(m.file).catch(()=>{});
- if(!projectSwitchBusy)for(const p of entries)unloadProject(p);
- return true;
+ if(!header)return null;
+ if(!entries.some(p=>p._id===header.active))throw Error('Active project is missing from index.');
+ entries.sort((a,b)=>a._order-b._order);
+ return {active:header.active,entries};
+}
+function cleanProjectArchive(file){
+ if(file)void archiveIO.remove(file).catch(e=>error('Project archive cleanup failed: '+e.message));
+}
+async function commitProjectCatalog(writes,removed=[]){
+ if(!await storage.commit(writes,removed.map(projectRowKey)))throw Error('Could not commit project catalog.');
+ for(const p of removed)cleanProjectArchive(p._file);
+}
+// Store new archives before committing just the changed catalog keys.
+async function persistProjectCatalog(changed=[],{verify=false}={}){
+ const fresh=new Map(),writes=new Map(),previous=storage.read(projectManifestKey,null);
+ if(previous?.active!==activeProjectId)writes.set(projectManifestKey,{version:projectManifestVersion,active:activeProjectId});
+ try{
+  for(const p of changed){
+   await hydrateProject(p);
+   const {file}=await archiveIO.store(projectExport([p]),verify);
+   const meta={...summarizeProject(p,file),saved:p._saved,order:p._order};
+   fresh.set(p,meta);writes.set(projectRowKey(p),meta);
+  }
+  await commitProjectCatalog(writes);
+ }catch(e){
+  for(const meta of fresh.values())cleanProjectArchive(meta.file);
+  throw e;
+ }
+ for(const [p,meta] of fresh){
+  cleanProjectArchive(p._file);
+  p._file=meta.file;p._summary=meta;delete p._libraryDirty;
+  if(!projectSwitchBusy)unloadProject(p);
+ }
 }
 // Saved library items are replaced, not mutated. Snapshot array membership
 // without serializing entire patch/sequence records.
@@ -3191,7 +3209,7 @@ function sameData(a,b){
 function savedProjectLibraries(p){return {patches:p.patches,sequences:p.sequences,unsupportedPatches:p.unsupportedPatches??[],unsupportedSequences:p.unsupportedSequences??[]};}
 function stageProjectLibraries(p){
  const workingLibraries=projectLibraries();
- if(p.name===null)Object.assign(p,workingLibraries);
+ if(!p._saved){Object.assign(p,workingLibraries);delete p.draftProject;}
  else if(sameData(workingLibraries,savedProjectLibraries(p)))delete p.draftProject;
  else p.draftProject=workingLibraries;
 }
@@ -3202,13 +3220,15 @@ function syncActiveProjectLibraries(){
 }
 function renderProjects(){
  if(!projectsReady||!$('project-list')||!visibleConsole('projects-palette'))return;
- const p=activeProjectWorkspace(),unnamedKey=unnamedProjectKey();
- const choices=projects.map(item=>[item.name,item.name+((item._unloaded?item._summary.hasDraftProject:item.draftProject)?' · unsaved':''),item.name]);
- if(unnamedProject)choices.unshift([unnamedKey,'Unsaved']);
- managedLists.get('project-list').render(choices,activeProjectName??unnamedKey,name=>void loadProject(name===unnamedKey?null:name),projectSwitchBusy||projectSaveBusy);
+ const p=activeProjectWorkspace();
+ const choices=projects.map(item=>{
+  const name=item.name??'Unsaved',dirty=item.name!==null&&(!item._saved||(item._unloaded?item._summary.hasDraftProject:item.draftProject));
+  return [item._id,name+(dirty?' · unsaved':''),name];
+ });
+ managedLists.get('project-list').render(choices,activeProjectId,id=>void loadProject(id),projectSwitchBusy||projectSaveBusy);
  const data=p?.draftProject??p;
- $('project-status').textContent=projectSaveBusy?'Saving project…':projectSwitchBusy?'Switching project…':p?(p.name??'Unsaved')+(p.draftProject?' · unsaved':'')+' · '+data.patches.length+' patches · '+data.sequences.length+' sequences':'No active project';
- const control=consoleSaves.get('project');control?.setEnabled(!projectSwitchBusy&&!projectSaveBusy);control?.setTitle(activeProjectName?'Overwrite '+activeProjectName:'Save and name this project');
+ $('project-status').textContent=projectSaveBusy?'Saving project…':projectSwitchBusy?'Switching project…':p?(p.name??'Unsaved')+(p.name!==null&&(!p._saved||p.draftProject)?' · unsaved':'')+' · '+data.patches.length+' patches · '+data.sequences.length+' sequences':'No active project';
+ const control=consoleSaves.get('project');control?.setEnabled(!projectSwitchBusy&&!projectSaveBusy);control?.setTitle(p?._saved?'Overwrite '+p.name:p?.name?'Save '+p.name:'Save and name this project');
 }
 function captureProjectWorkspace(p,commit=false){
  // Keep the draft project library distinct from the saved library in the archive.
@@ -3225,28 +3245,29 @@ async function saveProject(forceNew=false,requestedName=null){
  if(!projectsReady||projectSwitchBusy||projectSaveBusy)return false;
  projectSaveBusy=true;renderProjects();
  const started=performance.now(),timing={operation:'save'},mark=stage=>{timing[stage]=+(performance.now()-started).toFixed(1);};
- const old=activeProjectWorkspace(),oldName=activeProjectName,oldUnnamed=unnamedProject;
+ const old=activeProjectWorkspace(),oldId=activeProjectId;
  lockProjectUI(true);
- let target=activeProject(),created=false,previous=null;
+ let target=old,created=false,previous=null;
  try{
   await new Promise(resolve=>setTimeout(resolve,0));
   stopEnvelopeGestures();stopSequenceNumberControls();sequenceGesture=null;
-  if(forceNew||!target){
-   const assigned=await saveNames(requestedName);if(!assigned)return false;
-   target=projectRecord(assigned[0]);created=true;
+  if(forceNew||!old._saved){
+   const assigned=await saveNames(requestedName??(forceNew?null:old.name));if(!assigned)return false;
+   if(old._saved){target=projectEntry(projectRecord(assigned[0]));created=true;}
+   else{previous={...target};target.name=assigned[0];target._saved=true;target._order=nextProjectOrder++;}
   }
-  previous={...target};
-  const changed=[];if(created&&oldName!==null&&old&&captureProjectWorkspace(old))changed.push(old);
-  if(captureProjectWorkspace(target,true))changed.push(target);mark('capture');
+  previous??={...target};
+  const changed=[];if(created&&captureProjectWorkspace(old))changed.push(old);
+  if(captureProjectWorkspace(target,true)||!previous._saved)changed.push(target);mark('capture');
   if(created)projects.push(target);
-  if(activeProjectName===null)unnamedProject=null;
-  activeProjectName=target.name;
+  activeProjectId=target._id;
   await persistProjectCatalog(changed);mark('commit');
+  if(!previous._saved){projects=projects.filter(p=>p!==target);projects.push(target);}
   return target.name;
  }catch(e){
   if(created)projects=projects.filter(p=>p!==target);
   else if(previous){for(const key of Object.keys(target))delete target[key];Object.assign(target,previous);}
-  activeProjectName=oldName;unnamedProject=oldUnnamed;
+  activeProjectId=oldId;
   error('Project save failed: '+e.message);return false;
  }
  finally{projectSaveBusy=false;lockProjectUI(false);mark('total');projectTimings.push(timing);if(projectTimings.length>50)projectTimings.shift();console.info('Pin Synth project save',timing);renderProjects();}
@@ -3285,13 +3306,13 @@ function restoreProjectWorkspace(p,staged){
  persistRedo();
  renderPresets(false);renderSavedSequences();renderSequenceHistory();updateBack();renderOutput();renderSequenceTransport();transport();
 }
-async function loadProject(name){
+async function loadProject(id){
  if(projectSwitchBusy||projectSaveBusy)return false;
- if(name===activeProjectName)return true;
- const next=name===null?(unnamedProject??=projectRecord(null)):projects.find(p=>p.name===name);if(!next)return false;
+ if(id===activeProjectId)return true;
+ const next=projects.find(p=>p._id===id);if(!next)return false;
  projectSwitchBusy=true;renderProjects();lockProjectUI(true);
  const old=activeProjectWorkspace();let switching=false;
- const started=performance.now(),timing={project:name},mark=stage=>{timing[stage]=+(performance.now()-started).toFixed(1);};
+ const started=performance.now(),timing={project:next.name},mark=stage=>{timing[stage]=+(performance.now()-started).toFixed(1);};
  try{
   await new Promise(resolve=>setTimeout(resolve,0));
   await hydrateProject(next);const valid=next.draftProject??next;
@@ -3300,14 +3321,14 @@ async function loadProject(name){
   await shutdownForEdit();const outgoingChanged=old&&captureProjectWorkspace(old);mark('captureOutgoing');
   // Save outgoing data and index while the outgoing editor is still active.
   await persistProjectCatalog(outgoingChanged?[old]:[]);mark('writeOutgoing');
-  switching=true;storage.hold();restoreProjectWorkspace(next,staged);activeProjectName=name;mark('restore');
+  switching=true;storage.hold();restoreProjectWorkspace(next,staged);activeProjectId=id;mark('restore');
   persistPresets();persistSavedSequences();persistState();persistSequence(false);
   await persistProjectCatalog();if(old)unloadProject(old);mark('commit');return true;
  }catch(e){
   if(switching&&old){try{
    await hydrateProject(old);const library=old.draftProject??old;
    restoreProjectWorkspace(old,{patches:library.patches.slice(),sequences:library.sequences.slice()});
-   activeProjectName=old.name;persistPresets();persistSavedSequences();persistState();persistSequence(false);await persistProjectCatalog([old]);
+   activeProjectId=old._id;persistPresets();persistSavedSequences();persistState();persistSequence(false);await persistProjectCatalog([old]);
   }catch(rollback){storage.write(projectManifestKey+':recovery',projectPayload(old));error('Project rollback failed; previous project retained in recovery storage: '+rollback.message);}}
   console.error('Pin Synth project switch failed',e);error('Project switch failed: '+e.message);return false;
  }
@@ -3315,55 +3336,62 @@ async function loadProject(name){
 }
 
 async function renameProject(key){
- const p=projects.find(item=>item.name===key);if(!p||projectSwitchBusy||projectSaveBusy)return false;
+ const p=projects.find(item=>item._saved&&item._id===key);if(!p||projectSwitchBusy||projectSaveBusy)return false;
  const requested=await nameDialog.open({title:'Rename project',initial:p.name,action:'Rename',validate:n=>nameValidation(n,p.name)});
  if(requested===null)return false;if(requested===p.name)return true;
  const name=await reserveChosenName(requested,p.name);
  if(!name||!projects.includes(p)||projectSwitchBusy||projectSaveBusy)return false;
- projectSaveBusy=true;renderProjects();lockProjectUI(true);const previous=p.name,wasActive=activeProjectName===previous;
- try{await hydrateProject(p);if(wasActive){captureProjectWorkspace(p);activeProjectName=name;}p.name=name;await persistProjectCatalog([p]);return true;}
- catch(e){p.name=previous;if(wasActive)activeProjectName=previous;error('Rename project failed: '+e.message);return false;}
+ projectSaveBusy=true;renderProjects();lockProjectUI(true);const previous=p.name;
+ try{await hydrateProject(p);if(p._id===activeProjectId)captureProjectWorkspace(p);p.name=name;await persistProjectCatalog([p]);return true;}
+ catch(e){p.name=previous;error('Rename project failed: '+e.message);return false;}
  finally{projectSaveBusy=false;lockProjectUI(false);renderProjects();}
 }
 async function createProject(){
  if(projectSwitchBusy||projectSaveBusy)return;
  const assigned=await generatedNames();if(!assigned)return false;
- const p=projectRecord(assigned[0]);projectSaveBusy=true;renderProjects();lockProjectUI(true);
+ const p=projectEntry(projectRecord(assigned[0]));projectSaveBusy=true;renderProjects();lockProjectUI(true);
  try{projects.push(p);await persistProjectCatalog([p]);}
  catch(e){projects=projects.filter(x=>x!==p);error('New project failed: '+e.message);return false;}
  finally{projectSaveBusy=false;lockProjectUI(false);renderProjects();}
- return loadProject(p.name);
+ return loadProject(p._id);
 }
 async function duplicateProjects(keys){
  if(projectSwitchBusy||projectSaveBusy)return false;
- const entries=projects.filter(p=>keys.includes(p.name));
+ const entries=savedProjects(keys);
  if(!entries.length)return false;
  const assigned=await generatedNames(entries.length);if(!assigned)return false;
  const copies=[];projectSaveBusy=true;renderProjects();lockProjectUI(true);
  try{
-  for(const [i,p] of entries.entries()){await hydrateProject(p);if(p===activeProjectWorkspace())captureProjectWorkspace(p);const copy={...structuredClone(projectPayload(p)),name:assigned[i],createdAt:Date.now()};copies.push(copy);projects.push(copy);}
+  for(const [i,p] of entries.entries()){await hydrateProject(p);if(p===activeProjectWorkspace())captureProjectWorkspace(p);const copy=projectEntry({...structuredClone(projectPayload(p)),name:assigned[i],createdAt:Date.now()});copies.push(copy);projects.push(copy);}
   await persistProjectCatalog(copies);return true;
  }catch(e){projects=projects.filter(p=>!copies.includes(p));error('Copy project failed: '+e.message);return false;}
  finally{projectSaveBusy=false;lockProjectUI(false);for(const p of entries)unloadProject(p);renderProjects();}
 }
-function deleteProjects(keys){
+async function deleteProjects(keys){
  if(projectSwitchBusy||projectSaveBusy)return false;
- const names=new Set(keys.filter(name=>projects.some(p=>p.name===name)));
- if(!names.size||!approve('Delete '+names.size+' project(s), including their saved patches and sequences?\n\n'+[...names].join('\n')))return false;
- const remove=async()=>{const previous=projects;projectSaveBusy=true;renderProjects();lockProjectUI(true);
-  try{projects=projects.filter(p=>!names.has(p.name));await persistProjectCatalog();managedLists.get('project-list')?.clear();return true;}
-  catch(e){projects=previous;error('Delete project: '+e.message);return false;}
-  finally{projectSaveBusy=false;lockProjectUI(false);renderProjects();}};
- if(!names.has(activeProjectName)){void remove();return false;}
- const next=projects.find(p=>!names.has(p.name));
- void loadProject(next?.name??null).then(ok=>{if(ok)remove();});return false;
+ const selected=savedProjects(keys),active=activeProjectWorkspace();
+ const keepsOpen=selected.includes(active);
+ const detail=keepsOpen?'\n\n'+active.name+' will stay open as an unsaved project.':'';
+ if(!selected.length||!approve('Delete '+selected.length+' saved project(s)?\n\n'+selected.map(p=>p.name).join('\n')+detail))return false;
+ const removed=selected.filter(p=>p!==active);
+ projectSaveBusy=true;lockProjectUI(true);
+ try{
+  const draft=keepsOpen?{...active._summary,saved:false}:null;
+  if(draft){persistState();persistSequence(false);}
+  await commitProjectCatalog(draft?[[projectRowKey(active),draft]]:[],removed);
+  if(draft){active._saved=false;active._summary=draft;}
+  const deleted=new Set(removed);
+  projects=projects.filter(p=>!deleted.has(p));
+  return true;
+ }catch(e){error('Delete project: '+e.message);return false;}
+ finally{projectSaveBusy=false;lockProjectUI(false);renderProjects();}
 }
 async function exportProjects(keys=null){
- const entries=keys?projects.filter(p=>keys.includes(p.name)):projects;
+ const entries=savedProjects(keys);
  if(!entries.length||projectSwitchBusy||projectSaveBusy)return;
  projectSaveBusy=true;renderProjects();lockProjectUI(true);
  try{
-  const active=activeProject();if(active&&entries.includes(active)&&captureProjectWorkspace(active))await persistProjectCatalog([active]);
+  const active=activeProjectWorkspace();if(active&&entries.includes(active)&&captureProjectWorkspace(active))await persistProjectCatalog([active]);
   const filename=entries.length===1?entries[0].name.replace(/[^a-z0-9_.-]+/gi,'-')+'.project.msgpack':'Pin-Synth-projects.msgpack';
   if(entries.length===1&&entries[0]._file){downloadBlob(filename,await archiveIO.file(entries[0]._file));return;}
   for(const p of entries)await hydrateProject(p);
@@ -3373,33 +3401,33 @@ async function exportProjects(keys=null){
 }
 
 function initializeProjectCatalog(){
- projects=[factoryDemoProject()];activeProjectName=null;unnamedProject=projectRecord(null);
+ projects=[projectEntry(projectRecord(null),false),projectEntry(factoryDemoProject())];activeProjectId=projects[0]._id;
 }
-async function setupProjects(manifest){
- if(manifest){
-  projects=manifest.projects.map(placeholder);activeProjectName=manifest.active;unnamedProject=manifest.unnamed?placeholder(manifest.unnamed):null;
-  if(activeProjectName===null&&!unnamedProject)throw Error('Active unnamed project is missing from index.');
+async function setupProjects(catalog){
+ if(catalog){
+  projects=catalog.entries;activeProjectId=catalog.active;
+  nextProjectOrder=projects.at(-1)._order+1;
   await hydrateProject(activeProjectWorkspace());
  }else {
   initializeProjectCatalog();
-  captureProjectWorkspace(unnamedProject);
-  await persistProjectCatalog(projectList(),{verify:true});
+  captureProjectWorkspace(activeProjectWorkspace());
+  await persistProjectCatalog(projects,{verify:true});
  }
  projectsReady=true;
  mountPowerList('project-list','project-search',{
-  availableKeys:()=>projects.map(p=>p.name),render:renderProjects,create:createProject,createLabel:'New project',busy:()=>projectSwitchBusy||projectSaveBusy,
-  delete:deleteProjects,duplicate:duplicateProjects,rename:renameProject,exportSelected:exportProjects,exportAll:()=>exportProjects(),exportCurrent:()=>exportProjects([activeProjectName]),canExportCurrent:()=>!!activeProjectName,
-  import:()=>$('project-file').click(),hasItems:()=>projects.length>0
+  availableKeys:()=>savedProjects().map(p=>p._id),render:renderProjects,create:createProject,createLabel:'New project',busy:()=>projectSwitchBusy||projectSaveBusy,
+  delete:deleteProjects,duplicate:duplicateProjects,rename:renameProject,exportSelected:exportProjects,exportAll:()=>exportProjects(),exportCurrent:()=>exportProjects([activeProjectId]),canExportCurrent:()=>activeProjectWorkspace()?._saved===true,
+  import:()=>$('project-file').click(),hasItems:()=>projects.some(p=>p._saved)
  });
  $('project-file').addEventListener('change',async e=>{
   const file=e.target.files?.[0];e.target.value='';if(!file||projectSwitchBusy||projectSaveBusy)return;
   projectSaveBusy=true;renderProjects();lockProjectUI(true);const previous=projects.slice();
   try{
-   const incoming=await archiveIO.decodeProjects(file);
+   const incoming=(await archiveIO.decodeProjects(file)).map(p=>projectEntry(p));
    const workspace=activeProjectWorkspace(),names=incoming.flatMap(p=>[p.name,...p.patches.map(x=>x.name),...p.sequences.map(x=>x.name)]);
    await reserveImportedNames(names);
    if(projectSwitchBusy||activeProjectWorkspace()!==workspace)return;
-   const used=new Set(projects.map(p=>p.name.toLowerCase())),conflicts=[];
+   const used=new Set(savedProjects().map(p=>p.name.toLowerCase())),conflicts=[];
    for(const p of incoming){const key=p.name.toLowerCase();if(used.has(key))conflicts.push(p);else used.add(key);}
    if(conflicts.length){const assigned=await generatedNames(conflicts.length,names);if(!assigned)return;conflicts.forEach((p,i)=>p.name=assigned[i]);}
    projects.push(...incoming);
@@ -4534,8 +4562,9 @@ async function boot(){
   if(typeof IntersectionObserver==='function'){try{outputScope=new ScopeComparison({modeSelect:$('scope-implementation'),refreshSelect:$('scope-refresh-rate'),resolutionSelect:$('scope-resolution'),presentationSelect:$('scope-presentation'),cyclesSelect:$('scope-cycles'),blackDuration:$('scope-black-duration'),blackDurationValue:$('scope-black-duration-value'),blackOverlay:$('scope-black-overlay'),brightness:$('scope-trace-brightness'),brightnessValue:$('scope-trace-brightness-value'),lineWidthSelect:$('scope-line-width'),canvas:$('scope-canvas'),freeze:$('scope-freeze'),windowSelect:$('scope-window'),rangeSelect:$('scope-range'),edgeSelect:$('scope-edge'),independent:$('scope-independent'),rangeLabel:$('scope-range-label'),status:$('scope-status'),diagnosticTiming:$('scope-diag-timing'),diagnosticChannels:$('scope-diag-channels'),onAutoActive:enabled=>send('scope-active',{enabled})});}catch{$('scope-status').textContent='Scope unavailable';}}
   // Load existing browser data before enabling editing or painting the matrix.
   archiveIO=createArchiveClient();
+  let projectCatalog;
   const storageMode=await storage.open([presetKey,stateKey,draftSequenceKey,savedSequencesKey,envelopeProfileKey,projectManifestKey,redoKey],data=>{
-   if(data.has(projectManifestKey))verifyManifest(data.get(projectManifestKey));
+   projectCatalog=readProjectCatalog(data);
    if(Object.hasOwn(data.get(stateKey)??{},'current'))throw Error('Stored draft patch uses an incompatible format.');
    if(data.has(draftSequenceKey)&&!Object.hasOwn(data.get(draftSequenceKey)??{},'draftSequence'))throw Error('Stored draft sequence uses an incompatible format.');
   });
@@ -4547,7 +4576,6 @@ async function boot(){
    return;
   }
   await archiveIO.open();
-  const projectManifest=storage.read(projectManifestKey,null);
   $('update-available').addEventListener('click',async event=>{
    const button=event.currentTarget,version=deployedVersion;
    if(projectSwitchBusy||projectSaveBusy||installingUpdate)return;
@@ -4618,7 +4646,7 @@ async function boot(){
   $('play').addEventListener('click',startStop);$('output-stop-audio').addEventListener('click',stopOutputAudio);$('reset').addEventListener('click',newPatch);$('reset').disabled=false;$('random').addEventListener('click',randomPatch);$('random').disabled=false;$('back').addEventListener('click',()=>backPatch());$('redo').addEventListener('click',redoPatch);updateSaveButton();
   wireFileExchange(null,'patch-file','patches');wirePickerAudio($('saved-patches'));
   document.addEventListener('keydown',e=>{if(projectSwitchBusy||projectSaveBusy||installingUpdate){e.preventDefault();e.stopImmediatePropagation();}},true);
-  lazyRendering=true;readPresets();setupSequence();await setupProjects(projectManifest);setupInstrumentSettings();updateBack();transport();
+  lazyRendering=true;readPresets();setupSequence();await setupProjects(projectCatalog);setupInstrumentSettings();updateBack();transport();
   lockProjectUI(false);
   void nameAllocator.requestPersistence();
   void nameAllocator.reserveExisting(allLibraryNames()).catch(e=>error('Naming history: '+e.message));

@@ -17,7 +17,7 @@ export function factoryDemoProject(){
 }
 export function projectPayload(p){
  // Keep the workspace, draft project library, history and unsupported data in the payload.
- const {_file,_unloaded,_summary,_libraryDirty,...payload}=p;return payload;
+ const {_file,_unloaded,_summary,_libraryDirty,_id,_saved,_order,...payload}=p;return payload;
 }
 export function projectExport(records){
  if(records.length===1)return {...exportHeader('project','current'),...projectPayload(records[0])};

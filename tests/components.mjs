@@ -74,7 +74,8 @@ globalThis.ResizeObserver=class{constructor(callback){this.callback=callback;}ob
  check(list.children.length===1&&list.children[0].textContent==='Alpha · unsaved','PowerList preserves the status suffix when the name matches');
  search.value='';active=null;render();check(!del.hidden&&del.disabled,'Delete is visible with no active selection');
  button('Select').emit('click');button('Select all').emit('click');check(!del.hidden&&!del.disabled&&library.highlighted.join(',')==='a,b','Delete is available for a multi-selection without including protected keys');
- approve=true;del.emit('click');check(removed.at(-1).join(',')==='a,b'&&keys.length===0&&!del.hidden&&del.disabled&&!library.selecting,'confirmed multi-delete clears selection and leaves Delete visible');
+ approve=true;del.emit('click');await Promise.resolve();
+ check(removed.at(-1).join(',')==='a,b'&&keys.length===0&&!del.hidden&&del.disabled&&!library.selecting,'confirmed multi-delete clears selection and leaves Delete visible');
 }
 const host={};
 mountEnvelopeEditors(host);
