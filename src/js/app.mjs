@@ -1239,7 +1239,7 @@ function savedPatchSignature(p){
  return JSON.stringify([topologyStamp(patchTopology(p)),p.frequency,patchCenterScale(p),p.sourceEnvs,p.masterEnv,[...p.pins].sort((a,b)=>a.source-b.source||a.row-b.row)]);
 }
 function activeNamedPatch(){
- return workingPresetName===null?null:presets.find(p=>p.name===workingPresetName)??null;
+ return presets.find(p=>p.name===workingPresetName)??null;
 }
 function patchEditDirty(){
  const active=activeNamedPatch();
@@ -3404,7 +3404,7 @@ function renderSequenceHistory(){
 }
 async function saveSequence(forceNew=false,requestedName=null){
  stopSequenceNumberControls();finishSliderEdit();sequenceGesture=null;
- const picker=$('saved-sequences'),active=picker.value?savedSequences.find(item=>item.name===picker.value):null;
+ const picker=$('saved-sequences'),active=savedSequences.find(item=>item.name===picker.value);
  const snapshot=encodeSequenceRecord(sequenceSnapshot());
  // Save commits to the active name. Save As always creates an independent
  // library entry, even when its content is identical to the original.
