@@ -152,11 +152,12 @@ export function validSequenceItem(item){
   Number.isFinite(p.masterPitch)&&Array.isArray(a.steps)&&a.steps.length<=100000&&a.steps.every(step=>step&&Number.isFinite(step.pitch)&&typeof step.patch==='string'&&(!step.randomGroup||Array.isArray(step.randomGroup)&&step.randomGroup.every(v=>typeof v==='string')));
 }
 export function decodeBundle(data,kind){
+ const draftScope=kind==='patches'?'draft-patch':'draft-sequence';
  if(!data||data.format!==exchangeFormat||data.version!==1||!Number.isInteger(data.applicationVersion)||data.kind!==kind||
-  !['all','current'].includes(data.scope)||!Array.isArray(data.patches)||!data.patches.every(validPreset)||
+  !['all','current',draftScope].includes(data.scope)||!Array.isArray(data.patches)||!data.patches.every(validPreset)||
   new Set(data.patches.map(p=>p.name)).size!==data.patches.length)throw Error('Not a supported '+kind+' export.');
  if(kind==='sequences'&&(!Array.isArray(data.sequences)||!data.sequences.every(validSequenceItem)||new Set(data.sequences.map(x=>x.name)).size!==data.sequences.length))throw Error('Invalid sequence data.');
- if(data.scope==='current'&&(kind==='patches'?data.patches.length:data.sequences.length)!==1)throw Error('A current export must contain one item.');
+ if(data.scope!=='all'&&(kind==='patches'?data.patches.length:data.sequences.length)!==1)throw Error('A single-item export must contain one item.');
  return data;
 }
 /** @param {number} v @param {RangeConfig} c */

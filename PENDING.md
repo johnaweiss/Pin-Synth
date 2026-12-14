@@ -11,12 +11,6 @@ Record new development tasks assigned in chat here and track them through the sa
 - Implement sequence version checks and sequence-owned transport together (entries 23–24). Batch shared step insertion behavior (entries 25–26) with verification of the selection controls and list-panel actions (entries 27–28). Implement Next Step (entry 29) after sequence playback order (entry 24), and group later Output transport work with the shared transport markup.
 - For future oscillator work, define source types and default outputs (entries 31–32) before the Add New controls and the unused-output filtering (entries 33–34).
 
-## Draft naming
-
-- **37.** Load exported drafts without a saved name.
-  - “Ok, but on import/load, they should be unnamed things, meaning clicking save should not save something named "draft patch"”
-  - Open imported draft patches and sequences in their editors as unnamed copies. Use the app's usual naming behavior on Save and Save As.
-
 ## Purge
 
 ### Purge script

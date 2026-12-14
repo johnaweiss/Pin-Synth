@@ -21,6 +21,7 @@ async function run(){
   const page=await browser.newPage({viewport:{width:1280,height:880},serviceWorkers:'block',acceptDownloads:true});
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   page.on('console',async m=>{if(m.text().startsWith('Pin Synth project'))console.log(m.text(),await m.args().at(-1)?.jsonValue().catch(()=>null));});
+  const {decodeArchive}=await import('../src/js/archive-codec.mjs');
   const url='http://127.0.0.1:'+server.address().port;
   await page.goto(url+'/seed');
   await page.evaluate(async()=>{
@@ -32,7 +33,8 @@ async function run(){
    await new Promise((r,j)=>{tx.oncomplete=r;tx.onerror=()=>j(tx.error);});db.close();
   });
   await page.goto(url);
-  await page.waitForFunction(()=>document.querySelector('#random')?.disabled===false&&!document.querySelector('#instrument').inert);
+  const waitForEditor=()=>page.waitForFunction(()=>document.querySelector('#random')?.disabled===false&&!document.querySelector('#instrument').inert);
+  await waitForEditor();
   await page.locator('#global-menu-toggle').click();
   const go=async id=>{
    const menu=page.locator('#global-menu');if(!(await menu.isVisible()))await page.locator('#global-menu-toggle').click();
@@ -64,9 +66,19 @@ async function run(){
    await input.fill(name);await input.press('Enter');
    await input.waitFor({state:'hidden'});
   }
+  async function exportCurrent(toggle,panel,close){
+   await page.locator(toggle).click();
+   const pending=page.waitForEvent('download');
+   await page.locator(panel).getByRole('button',{name:'Export current',exact:true}).click();
+   const bytes=await readFile(await (await pending).path());
+   await page.locator(close).click();
+   return bytes;
+  }
+  const draftPatchFile=servedRoot===root?await exportCurrent('#saved-patches','#saved-patch-pane','#saved-patch-close'):null;
   await saveAs('patch','Test Patch');
   await page.waitForFunction(()=>document.querySelector('#saved-patches').textContent.includes('Test Patch'));
   await go('sequencer-panel');assert.ok(await page.locator('#sequence-steps .seq-step').count());
+  const draftSequenceFile=servedRoot===root?await exportCurrent('#sequence-more-toggle','#sequence-more','#sequence-more .popup-close'):null;
   await saveAs('sequence','Test Sequence');await page.waitForFunction(()=>document.querySelector('#saved-sequences').value==='Test Sequence');
   await go('projects-palette');await saveAs('project','Test Project');await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Test Project'));await waitReady();
   assert.match(await status(),/^Test Project.*1 patch.*1 sequence/);
@@ -98,7 +110,7 @@ async function run(){
   assert.equal(saved.manifest.projects.find(p=>p.name==='Test Project').hasDraftProject,false);
   const exportButton=page.locator('#project-list-actions button').filter({hasText:/^Export current$/i});
   const downloadPromise=page.waitForEvent('download');await exportButton.click();const download=await downloadPromise;
-  const {decodeArchive}=await import('../src/js/archive-codec.mjs');const exported=decodeArchive(await readFile(await download.path()));
+  const exported=decodeArchive(await readFile(await download.path()));
   assert.equal(exported.name,'Test Project');assert.equal(exported.patches[0].name,'Test Patch');assert.equal(exported.sequences[0].name,'Test Sequence');assert.ok(exported.workspace.history.length);
   assert.equal(exported.workspace.state.draftPatch.name,'Draft patch');
   assert.ok(exported.workspace.draftSequence.steps.length);
@@ -168,6 +180,31 @@ async function run(){
   const seqExport=page.waitForEvent('download');await page.locator('#sequence-more').getByRole('button',{name:'Export All',exact:true}).click();
   const seqFile=await seqExport;const seqData=decodeArchive(await readFile(await seqFile.path()));assert.equal(seqData.kind,'sequences');assert.equal(seqData.sequences[0].name,'Test Sequence');
   console.log('PASS unchanged project save retains file, reimport restores workspace and undo, patch/sequence MessagePack exports');
+  assert.equal(decodeArchive(draftPatchFile).scope,'draft-patch');
+  assert.equal(decodeArchive(draftSequenceFile).scope,'draft-sequence');
+  await page.locator('#sequence-more .popup-close').click();
+  await page.locator('#sequence-file').setInputFiles({name:'draft-sequence.msgpack',mimeType:'application/msgpack',buffer:draftSequenceFile});
+  await page.waitForFunction(()=>document.querySelector('#saved-sequences').value==='');
+  await page.reload();await waitForEditor();
+  assert.equal(await page.locator('#saved-sequences').inputValue(),'');
+  assert.deepEqual((await snapshot()).records['patch-matrix-saved-sequences-v1'].map(s=>s.name),['Test Sequence']);
+  await page.locator('#save-sequence').click();
+  await page.waitForFunction(()=>!['','Test Sequence','Draft sequence'].includes(document.querySelector('#saved-sequences').value));
+  await go('matrix-palette');
+  await page.locator('#patch-file').setInputFiles({name:'draft-patch.msgpack',mimeType:'application/msgpack',buffer:draftPatchFile});
+  const waitForUnnamedPatch=()=>page.waitForFunction(()=>document.querySelector('#save')?.title==='Save and name this patch');
+  await waitForUnnamedPatch();
+  await page.reload();await waitForEditor();await waitForUnnamedPatch();
+  const matrixBeforeSave=(await snapshot()).records;
+  assert.equal(matrixBeforeSave['patch-matrix-state-v1'].workingPresetName,null);
+  assert.deepEqual(matrixBeforeSave['patch-matrix-presets-v1'].map(p=>p.name),['Test Patch']);
+  assert.equal(decodeArchive(await exportCurrent('#saved-patches','#saved-patch-pane','#saved-patch-close')).scope,'draft-patch');
+  await page.locator('#save').click();
+  await page.waitForFunction(()=>{
+   const title=document.querySelector('#save').title;
+   return title.startsWith('Overwrite ')&&!title.includes('Test Patch')&&!title.includes('Draft patch');
+  });
+  console.log('PASS unnamed patches and sequences export, import, and reload without inheriting names, then receive new names on Save');
   if(process.env.LARGE_PROJECT_TEST){
    const {fixture}=await import('./project-fixture.mjs'),{encodeArchive}=await import('../src/js/archive-codec.mjs'),{projectExport}=await import('../src/js/projects.mjs');
    const large=fixture('Large Project',2000,60,1000,12000),packed=encodeArchive(projectExport([large]));
