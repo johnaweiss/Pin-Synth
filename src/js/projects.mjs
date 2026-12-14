@@ -45,6 +45,7 @@ export function decodeProjects(data,{allowUnnamed=false}={}){
   if(Object.hasOwn(p,'draftProject'))validateProjectLibrary(p.draftProject);
   if(p.workspace){
    const w=p.workspace;if(typeof w!=='object'||!Array.isArray(w.history??[])||!Array.isArray(w.sequenceHistory??[]))throw Error('Invalid workspace history.');
+   if(Object.hasOwn(w.state??{},'current')||Object.hasOwn(w,'sequence'))throw Error('Project uses an incompatible draft workspace format.');
   }
   // Retain the full portable payload without re-encoding during recall.
   const {format,version,applicationVersion,kind,scope,...payload}=projectPayload(p);

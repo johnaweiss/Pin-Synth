@@ -1,5 +1,7 @@
 # Approved pending work after v138
 
+Record new development tasks assigned in chat here and track them through the same status and completion process as existing entries.
+
 ## Work order
 
 - Complete the purge script (entry 2) before publishing v158 for preview installations with existing data.
@@ -9,12 +11,18 @@
 - Implement sequence version checks and sequence-owned transport together (entries 23–24). Batch shared step insertion behavior (entries 25–26) with verification of the selection controls and list-panel actions (entries 27–28). Implement Next Step (entry 29) after sequence playback order (entry 24), and group later Output transport work with the shared transport markup.
 - For future oscillator work, define source types and default outputs (entries 31–32) before the Add New controls and the unused-output filtering (entries 33–34).
 
+## Draft naming
+
+- **37.** Load exported drafts without a saved name.
+  - “Ok, but on import/load, they should be unnamed things, meaning clicking save should not save something named "draft patch"”
+  - Open imported draft patches and sequences in their editors as unnamed copies. Use the app's usual naming behavior on Save and Save As.
+
 ## Purge
 
 ### Purge script
 
 - **2.** Purge script.
-  - Following the pre-release rule, purge stored projects, sequences and app state that hold a step assigned Current, or a sequence copy of Current (CHANGELOG.md: Current removal), or obsolete edited patch copies in steps or sequences (CHANGELOG.md: Matrix patch editing and playback), or the superseded draft project fields (CHANGELOG.md: v158 — draft project naming). Target: write the purge as a development-only script, external to the app and not part of it; it deletes each whole stored project or sequence, and the app state, that holds any of these. Currently: there is no purge code.
+  - Following the pre-release rule, purge stored projects, sequences and app state that hold a step assigned Current, or a sequence copy of Current (CHANGELOG.md: Current removal), or obsolete edited patch copies in steps or sequences (CHANGELOG.md: Matrix patch editing and playback), or the superseded draft fields and working-state formats (CHANGELOG.md: v158 — draft naming). Target: write the purge as a development-only script, external to the app and not part of it; it deletes each whole stored project or sequence, and the app state, that holds any of these. Currently: there is no purge code.
   - During the pre-release period, every update can be accompanied by this script, which purges non-compliant sequences, if any.
 
 ## Audio engine

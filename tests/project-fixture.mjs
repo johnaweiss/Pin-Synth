@@ -17,6 +17,6 @@ export function fixture(name, patchCount, sequenceCount, stepsPerSequence, undoC
  const sequences=Array.from({length:sequenceCount},(_,i)=>({name:'Sequence '+i,createdAt:i,sequence:arrangement(i)}));
  const history=Array.from({length:undoCount},(_,i)=>({undoOrder:i*2+1,action:'Envelope edit',editor:deep(patches[i%patches.length]),memory:[],reverbUnlocked:false,globalFields:{},sequenceContext:false,workingPresetName:patches[i%patches.length].name,drafts:null,stepDrafts:null,working:null}));
  const sequenceHistory=Array.from({length:undoCount},(_,i)=>({undoOrder:i*2+2,stepEdit:{i:i%stepsPerSequence,field:'pitch',value:i%24-12}}));
- const workspace={state:{topology:patches[0].topology,current:deep(patches[0]),workingPresetName:patches[0].name,memory:[],randomTemplates:{amp:{all:{},pins:{}},freq:{all:{},pins:{}}},reverbUnlocked:false},sequence:arrangement(0),selectedSequence:'Sequence 0',history,sequenceHistory};
+ const workspace={state:{topology:patches[0].topology,draftPatch:deep(patches[0]),workingPresetName:patches[0].name,memory:[],randomTemplates:{amp:{all:{},pins:{}},freq:{all:{},pins:{}}},reverbUnlocked:false},draftSequence:arrangement(0),selectedSequence:'Sequence 0',history,sequenceHistory};
  return {name,createdAt:0,patches,sequences,workspace,unsupportedPatches:[],unsupportedSequences:[]};
 }

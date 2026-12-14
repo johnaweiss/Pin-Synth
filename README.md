@@ -30,7 +30,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 ## Architecture
 
 ### Threads
-- **Editor (main thread):** `app.mjs` owns the interface, the state of the working patch and sequence, undo/redo, the libraries and projects.
+- **Editor (main thread):** `app.mjs` owns the interface, draft patch and draft sequence state, undo/redo, the libraries and projects.
 - **Audio engine (AudioWorklet):** `engine.mjs` renders oscillators, LFOs, envelopes, modulation routes, soft clipping and reverb. Matrix and Sequencer playback run in independent processors in the same audio context, and both can be heard together. The engine does no storage work.
 - **Storage worker:** `archive-worker.mjs`, through `archive-client.mjs`, does all OPFS file access and whole-file MessagePack encoding and decoding off the editor thread.
 - **Shared version:** `version.mjs` holds `APPLICATION_VERSION`. The editor refuses an engine whose version differs and asks for a reload.
@@ -115,7 +115,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 
 ### Libraries and projects
 - **Libraries:** saved patches, sequences and envelope profiles, each with search, select, import, export and delete.
-- **Projects:** a project bundles its patches, sequences, working state and undo history. A Demo project is pre-created.
+- **Projects:** a project bundles its patches, sequences, draft patch, draft sequence, and undo history. A Demo project is pre-created.
 - Projects can be created, loaded, copied, renamed, deleted, imported and exported as a single MessagePack file.
 - Settings can be exported and imported separately.
 

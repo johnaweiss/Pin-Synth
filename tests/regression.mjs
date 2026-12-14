@@ -331,7 +331,9 @@ export async function testProjectSwitch(c,raw){
   presets.pop();syncActiveProjectLibraries();const overwritten=(await saveProject(false))===newName&&copy.patches.length===1&&!copy.draftProject;
   const unnamed=await loadProject(null),legacyRetained=unnamed&&presets.length===1&&presets[0].name===p.name&&activeProjectName===null;
   const savedUnnamed=await saveProject(false),named=!!savedUnnamed&&activeProjectName===savedUnnamed&&unnamedProject===null&&projects.find(x=>x.name===savedUnnamed)?.patches.length===1;
-  return {switched,isolated,back,retained,originalSaved,fresh,draftProjectOnly,independent,overwritten,legacyRetained,named,ownership};
+  presets=[];workingPresetName=null;picker.value='';
+  const draftExportNames=[patchBundle().patches[0].name,sequenceBundle().sequences[0].name];
+  return {switched,isolated,back,retained,originalSaved,fresh,draftProjectOnly,independent,overwritten,legacyRetained,named,ownership,draftExportNames};
  }finally{
   [globalThis.document,updatePins,updateFrequencyUI,renderOutput,renderEnvelopeUI,updateBack,updateSaveButton,renderPresets,renderSavedSequences,renderSequenceHistory,renderSequenceSettings,renderSequenceTransport,renderProjects,transport,stopEnvelopeGestures,stopSequenceNumberControls,shutdownForEdit,closeSavedPatchList,closeSequenceMenu,closeStepPane,updateSequence,renderRowActions,renderNoteStatus,syncEditedLibrary,persistProjectCatalog]=old;
   projectsReady=false;projects=[];activeProjectName=null;unnamedProject=null;projectSwitchBusy=false;sequence=null;presets=[];savedSequences=[];history=[];sequenceHistory=[];editorSelectionPreference=null;
@@ -737,11 +739,15 @@ check(good&&pans.size>10,'400 random patches have contiguous used oscillators, e
  check((()=>{try{decodeProjects(invalid);return false;}catch{return true;}})(),'invalid project rejected before switching libraries');
  const oldFormat={...single,draft:{patches:[],sequences:[]}};
  check((()=>{try{decodeProjects(oldFormat);return false;}catch(error){return error.message.includes('incompatible draft project');}})(),'project import rejects the obsolete draft field');
+ for(const workspace of [{state:{current:demoProject.patches[0]}},{sequence:demoProject.sequences[0].sequence}]){
+  assert.throws(()=>decodeProjects({...single,workspace}),/incompatible draft workspace/);
+ }
  const r=await app.testProjectSwitch(config,demoProject.patches[0]);
  check(r.switched&&r.isolated&&r.back&&r.retained&&r.originalSaved,'project switching isolates libraries and restores unsaved patch, sequence, selection and undo history');
  check(r.ownership,'project switching recalls patch center, project reverb/distributions and retains user output and editor selection');
  check(r.fresh&&r.legacyRetained&&r.named,'fresh catalog has only Demo; unnamed workspace can be saved');
  check(r.draftProjectOnly&&r.independent&&r.overwritten,'Project Save commits named snapshot; Save As creates independent project without overwriting original');
+ check(r.draftExportNames[0]==='Draft patch'&&r.draftExportNames[1]==='Draft sequence','unnamed patch and sequence exports use qualified draft names');
 }
 check(app.testRandomEnabled(config),'actual editor random generation preserves master, source and remembered pin enable flags');
 const root=new URL('../',import.meta.url);

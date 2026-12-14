@@ -90,17 +90,22 @@ async function run(){
    assert.deepEqual(next.files,previous.files);
    assert.equal(await page.evaluate(key=>localStorage.getItem(key),journalKey),checkpoint);
    assert.deepEqual(errors,[]);
-   console.log('PASS older project index is rejected before altering IndexedDB records, project files or the pending storage journal');
+   console.log('PASS incompatible preview data rejected before altering IndexedDB records, project files or the pending storage journal');
    return;
   }
   let saved=await snapshot();assert.ok(saved.binary);assert.equal(saved.manifest.active,'Test Project');assert.equal(saved.manifest.projects[0].file,first.manifest.projects[0].file);
-  assert.equal(saved.manifest.version,3);
+  assert.equal(saved.manifest.version,4);
   assert.equal(saved.manifest.projects.find(p=>p.name==='Test Project').hasDraftProject,false);
   const exportButton=page.locator('#project-list-actions button').filter({hasText:/^Export current$/i});
   const downloadPromise=page.waitForEvent('download');await exportButton.click();const download=await downloadPromise;
   const {decodeArchive}=await import('../src/js/archive-codec.mjs');const exported=decodeArchive(await readFile(await download.path()));
   assert.equal(exported.name,'Test Project');assert.equal(exported.patches[0].name,'Test Patch');assert.equal(exported.sequences[0].name,'Test Sequence');assert.ok(exported.workspace.history.length);
-  assert.ok(exported.workspace.state.current);assert.ok(exported.workspace.sequence.steps.length);
+  assert.equal(exported.workspace.state.draftPatch.name,'Draft patch');
+  assert.ok(exported.workspace.draftSequence.steps.length);
+  assert.equal(Object.hasOwn(exported.workspace.state,'current'),false);
+  assert.equal(Object.hasOwn(exported.workspace,'sequence'),false);
+  assert.deepEqual(saved.records['patch-matrix-state-v1'].draftPatch,exported.workspace.state.draftPatch);
+  assert.deepEqual(saved.records['patch-matrix-sequence-v1'].draftSequence,exported.workspace.draftSequence);
   console.log('PASS shared blank Save As, binary project export with editor state and undo');
   await waitReady();
   // Rename with actual long press. The input is prefilled and fully selected.

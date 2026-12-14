@@ -1,8 +1,9 @@
 # Changelog
 
-## v158 — draft project naming
+## v158 — draft naming
 
 - **Committed:** Project saves and exports use `draftProject` for staged project libraries, and the project index uses `hasDraftProject`.
+- **Committed, entry 36:** Browser storage and project workspaces use `draftPatch` and `draftSequence`. Unnamed standalone export records use “Draft patch” or “Draft sequence.”
 - Verified fresh project saves, draft project switching, reload, and export in Chromium. An incompatible index is rejected before IndexedDB writes, project-file access, or journal replay.
 - Publication to existing preview installations depends on the purge script in PENDING.md entry 2.
 
