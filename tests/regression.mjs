@@ -90,10 +90,10 @@ export async function testAddPanelRetention(){
 export function testPalettePersistence(){
  const elements=new Map();
  const el=id=>{if(!elements.has(id))elements.set(id,{id,hidden:false,query:'search',scrollTop:123,attrs:{},setAttribute(k,v){this.attrs[k]=v;}});return elements.get(id);};
- const old=[globalThis.document,activePalette,paletteScreens,seqMore,seqExplicitEdit,stepPaneIndex,seqSelected,stopEnvelopeGestures,finishSequenceChange,setAddMenu,clearPinDrag,cancelPointerDrag,stopDragScroll,clearStepPreview,syncMatrixControls,renderEnvelopeUI,renderAudioDiagnostics,renderSequenceView,syncSequenceRowSize,scheduleSequenceFollow,renderStepPane,renderSavedPatchList,closeSavedPatchList,closeSequenceMenu,closeStepPane];
+ const old=[globalThis.document,activePalette,paletteScreens,seqMore,stepPaneIndex,seqSelected,stopEnvelopeGestures,finishSequenceChange,setAddMenu,clearPinDrag,cancelPointerDrag,stopDragScroll,clearStepPreview,syncMatrixControls,renderEnvelopeUI,renderAudioDiagnostics,renderSequenceView,syncSequenceRowSize,scheduleSequenceFollow,renderStepPane,renderSavedPatchList,closeSavedPatchList,closeSequenceMenu,closeStepPane];
  globalThis.document={getElementById:el};el('global-menu').hidden=true;
  paletteScreens=['projects-palette','matrix-palette','sequencer-panel','output-palette'].map(id=>({screen:el(id),button:el('menu-'+id)}));
- activePalette='matrix-palette';seqMore=true;seqExplicitEdit=false;stepPaneIndex=2;seqSelected=2;
+ activePalette='matrix-palette';seqMore=true;stepPaneIndex=2;seqSelected=2;
  [stopEnvelopeGestures,finishSequenceChange,setAddMenu,clearPinDrag,cancelPointerDrag,stopDragScroll,clearStepPreview,syncMatrixControls,renderEnvelopeUI,renderAudioDiagnostics,renderSequenceView,syncSequenceRowSize,scheduleSequenceFollow,renderStepPane,renderSavedPatchList]=Array(15).fill(()=>{});
  const closeCalls=[];
  closeSavedPatchList=()=>{closeCalls.push('patch');el('saved-patch-pane').hidden=true;};
@@ -105,7 +105,7 @@ export function testPalettePersistence(){
   const menu=el('menu-matrix-palette').attrs['aria-current']==='page'&&el('menu-output-palette').attrs['aria-current']==='false';
   el('saved-patch-pane').hidden=true;toggleSavedPatchList();
   return {preserved,menu,seqMore,stepPaneIndex,closeCalls};
- }finally{[globalThis.document,activePalette,paletteScreens,seqMore,seqExplicitEdit,stepPaneIndex,seqSelected,stopEnvelopeGestures,finishSequenceChange,setAddMenu,clearPinDrag,cancelPointerDrag,stopDragScroll,clearStepPreview,syncMatrixControls,renderEnvelopeUI,renderAudioDiagnostics,renderSequenceView,syncSequenceRowSize,scheduleSequenceFollow,renderStepPane,renderSavedPatchList,closeSavedPatchList,closeSequenceMenu,closeStepPane]=old;}
+ }finally{[globalThis.document,activePalette,paletteScreens,seqMore,stepPaneIndex,seqSelected,stopEnvelopeGestures,finishSequenceChange,setAddMenu,clearPinDrag,cancelPointerDrag,stopDragScroll,clearStepPreview,syncMatrixControls,renderEnvelopeUI,renderAudioDiagnostics,renderSequenceView,syncSequenceRowSize,scheduleSequenceFollow,renderStepPane,renderSavedPatchList,closeSavedPatchList,closeSequenceMenu,closeStepPane]=old;}
 }
 export function testPinMeterGate(){
  const old=[globalThis.document,activePalette,running,seqRunning,seqStarting,node,pinScopeView,pinMonitorState,soloPinKey],messages=[],attrs={};
@@ -120,11 +120,11 @@ export function testPinMeterGate(){
  }finally{clearPinMeter();pins.delete(key);cells.delete(key);[globalThis.document,activePalette,running,seqRunning,seqStarting,node,pinScopeView,pinMonitorState,soloPinKey]=old;}
 }
 export function testPinContextVisibility(){
- const old=[globalThis.document,globalThis.window,seqRunning,seqSelected,seqPreviewPending,newRandomMode,pinContextKey,pinEnvelopeClipboard,soloPinKey];
+ const old=[globalThis.document,globalThis.window,seqRunning,seqSelected,newRandomMode,pinContextKey,pinEnvelopeClipboard,soloPinKey];
  const elements=new Map(),rect={left:20,bottom:50,width:180,height:145};
  const el=id=>{if(!elements.has(id))elements.set(id,{hidden:true,style:{setProperty(k,v){this[k]=v;}},getBoundingClientRect:()=>rect});return elements.get(id);};
  globalThis.document={getElementById:el};globalThis.window={innerWidth:500,innerHeight:350};
- seqRunning=false;seqSelected=-1;seqPreviewPending=false;newRandomMode=false;pinEnvelopeClipboard=null;soloPinKey=null;
+ seqRunning=false;seqSelected=-1;newRandomMode=false;pinEnvelopeClipboard=null;soloPinKey=null;
  const a=pinKey(0,topology.output),b=pinKey(1,topology.output);pins.set(a,.65);cells.set(a,el('pin'));
  let prevented=0;const event={clientX:499,clientY:349,preventDefault(){prevented++;}};
  try{
@@ -134,28 +134,27 @@ export function testPinContextVisibility(){
   closePinContext();openPinContext(event,b);const empty=menu.hidden&&prevented===1;
   newRandomMode=true;openPinContext(event,a);const template=!menu.hidden&&prevented===2;closePinContext();
   soloPinKey=a;openPinContext(event,a);const endSolo=!el('pin-menu-end-solo').hidden&&el('pin-menu-solo').textContent==='Show solo scope';closePinContext();
-  newRandomMode=false;seqPreviewPending=true;openPinContext(event,a);const pending=menu.hidden&&prevented===3;
-  return {visible,fits,empty,template,pending,endSolo};
- }finally{pins.delete(a);cells.delete(a);[globalThis.document,globalThis.window,seqRunning,seqSelected,seqPreviewPending,newRandomMode,pinContextKey,pinEnvelopeClipboard,soloPinKey]=old;}
+  return {visible,fits,empty,template,endSolo};
+ }finally{pins.delete(a);cells.delete(a);[globalThis.document,globalThis.window,seqRunning,seqSelected,newRandomMode,pinContextKey,pinEnvelopeClipboard,soloPinKey]=old;}
 }
 export function testPinEnvelopeActions(c){
- const before=[config,sourceEnvs,seqSelected,seqRunning,seqPreviewPending,newRandomMode,selectedPin,selectedSource,selectedMaster,matrixAllMode,globalThis.confirm,stopEnvelopeGestures,beginPatchChange,commitPatchChange,updatePins,updateFrequencyUI,sendPatch,pinEnvelopeClipboard];
- config=c;seqSelected=-1;seqRunning=false;seqPreviewPending=false;newRandomMode=false;
+ const before=[config,sourceEnvs,seqSelected,seqRunning,newRandomMode,selectedPin,selectedSource,selectedMaster,matrixAllMode,globalThis.confirm,stopEnvelopeGestures,beginPatchChange,commitPatchChange,updatePins,updateFrequencyUI,sendPatch,pinEnvelopeClipboard];
+ config=c;seqSelected=-1;seqRunning=false;newRandomMode=false;
  const a=pinKey(0,1),b=pinKey(3,topology.output),e={delay:2,attack:1,sustain:2,release:3,startLevel:.1,level:.5,endLevel:.2,enabled:true},f={...e,startLevel:.5,level:1,endLevel:2};
  sourceEnvs=topology.oscillators.map(()=>({...f,level:.75}));sourceEnvs[0]=normalizeEnvelope(f,'freq');
  cells.set(a,{});cells.set(b,{});pins.clear();pinMemory.clear();envelopeSettings.clear();
  setRouteGain(a,.8);setRouteGain(b,.2);setPinPan(b,.7);setPinEnvelope(a,e);setPinEnvelope(b,{...e,delay:0,level:.9});
  setPinSelection([a,b]);const grouped=pinContextTargets(b),originalGain=pins.get(b),originalPan=pinPan(b),originalFrequency=[...frequency];
- const oldEnvelope=clone(pinEnvelope(b));let transformed;
+ const oldEnvelope=clone(pinEnvelope(b));
  globalThis.confirm=()=>false;
  stopEnvelopeGestures=beginPatchChange=commitPatchChange=updatePins=updateFrequencyUI=()=>{};
- sendPatch=(retrigger,transform)=>{const base={pins:pinArray(),sourceEnvs:clone(sourceEnvs),envelopes:[]};transformed=transform(base);};
+ sendPatch=()=>{};
  try{
   const copied=copyPinEnvelopes(a),rejected=pastePinEnvelopes([b]);
   const unchanged=JSON.stringify(oldEnvelope)===JSON.stringify(pinEnvelope(b));
   globalThis.confirm=()=>true;newRandomMode=true;const pasted=pastePinEnvelopes([b]);
-  return {copied,rejected,unchanged,pasted,grouped,amp:pinEnvelope(b),freq:sourceEnvs[1],sourceFreq:sourceEnvs[0],gain:pins.get(b),pan:pinPan(b),originalGain,originalPan,frequency,originalFrequency,transformed};
- }finally{cells.delete(a);cells.delete(b);pins.clear();pinMemory.clear();envelopeSettings.clear();extraSelectedPins.clear();[config,sourceEnvs,seqSelected,seqRunning,seqPreviewPending,newRandomMode,selectedPin,selectedSource,selectedMaster,matrixAllMode,globalThis.confirm,stopEnvelopeGestures,beginPatchChange,commitPatchChange,updatePins,updateFrequencyUI,sendPatch,pinEnvelopeClipboard]=before;}
+  return {copied,rejected,unchanged,pasted,grouped,amp:pinEnvelope(b),freq:sourceEnvs[1],sourceFreq:sourceEnvs[0],gain:pins.get(b),pan:pinPan(b),originalGain,originalPan,frequency,originalFrequency};
+ }finally{cells.delete(a);cells.delete(b);pins.clear();pinMemory.clear();envelopeSettings.clear();extraSelectedPins.clear();[config,sourceEnvs,seqSelected,seqRunning,newRandomMode,selectedPin,selectedSource,selectedMaster,matrixAllMode,globalThis.confirm,stopEnvelopeGestures,beginPatchChange,commitPatchChange,updatePins,updateFrequencyUI,sendPatch,pinEnvelopeClipboard]=before;}
 }
 export function setTestState(c,kind,all,capped){
  config=c;matrixAllMode=all;selectedMaster=!all&&kind==='amp';selectedSource=!all&&kind==='freq'?0:null;selectedPin=null;newRandomMode=false;
@@ -176,40 +175,53 @@ export function testActualModEdit(p,c,v){
  try{editPinGain(v);rememberConnected();return currentPreset(p.name);}
  finally{updatePinReadout=oldRead;sendPatch=oldSend;}
 }
-export async function testSequenceEdits(p,c,{scope='selected',assignment='saved:'+p.name,sourceSelected=false,playing=true,voice='saved:'+p.name,pick=false,namedSession=false,exitMode=null}={}){
- config=c;seqSelected=0;seqEditingVoice=voice;seqExplicitEdit=true;seqPreviewPending=false;seqRunning=playing;seqActive=0;seqId=42;stepScope=scope;seqRange=null;seqMulti=null;reverbUnlocked=false;
+export function testMatrixEdits(p,c,{playing=true,selected=0,preview=false}={}){
+ config=c;seqSelected=selected;seqRunning=playing;seqActive=0;seqId=42;stepScope='selected';seqRange=null;seqMulti=null;reverbUnlocked=false;
  const other={...clone(p),name:'Other',pins:p.pins.map(q=>q.row===topology.output?{...q,source:3}:q)};
- presets=[clone(p),other];seqWorkingPatch=clone(p);sequence={steps:[{patch:assignment,pitch:5,volume:.42,softClip:false,randomPitch:true},{patch:'saved:Other',pitch:1},{patch:assignment,pitch:9}],voiceDrafts:{}};stepPaneIndex=0;stepPaneChoice=assignment;seqPaused=false;seqSentLibrary=null;namedStepEdit=null;workingPresetName=p.name;
- seqRandomVoices.clear();seqLastRandomNames.clear();seqLiveNote={voice,patch:clone(p),frequency:p.frequency};
- matrixAllMode=true;selectedMaster=false;selectedPin=null;selectedSource=sourceSelected?0:null;extraSelectedPins.clear();newRandomMode=false;
+ presets=[clone(p),other];sequence={steps:[{patch:'saved:'+p.name,pitch:5,volume:.42},{patch:'saved:Other',pitch:1},{patch:'saved:'+p.name,pitch:9}],voiceDrafts:{}};stepPaneIndex=-1;seqPaused=false;seqSentLibrary=null;workingPresetName=p.name;
+ matrixAllMode=true;selectedMaster=false;selectedPin=null;selectedSource=null;extraSelectedPins.clear();newRandomMode=false;
  pins.clear();pinMemory.clear();envelopeSettings.clear();
  for(const q of p.pins){const k=pinKey(q.source,q.row);setRouteGain(k,q.gain,q.modulationRatio);setPinEnvelope(k,q.ampEnv);if(q.row===topology.output)setPinPan(k,q.pan);}
  sourceEnvs=clone(p.sourceEnvs);frequency=clone(p.frequency);masterEnv=clone(p.masterEnv);({volume,wet,decay}=p);
- const messages=[],old=[updatePinReadout,renderPinPan,renderPinLabels,renderEnvelopeUI,stopEnvelopeGestures,beginPatchChange,commitPatchChange,deferSequenceSave,renderSequenceHistory,renderSequenceStepAssignment,renderStepPane,updatePins,updateFrequencyUI,renderOutput,updateSaveButton,updateStepSelectionUI,showMatrixContext,renderNoteStatus,updateBack,persistState,persistSequence,persistPresets,persistSavedSequences,renderPresets,showSavedPatchName,node];
- [updatePinReadout,renderPinPan,renderPinLabels,renderEnvelopeUI,stopEnvelopeGestures,deferSequenceSave,renderSequenceHistory,renderSequenceStepAssignment,renderStepPane,updatePins,updateFrequencyUI,renderOutput,updateSaveButton,updateStepSelectionUI,showMatrixContext,renderNoteStatus,updateBack,persistState,persistSequence,persistPresets,persistSavedSequences,renderPresets,showSavedPatchName]=Array(23).fill(()=>{});
- if(!namedSession&&!pick){beginPatchChange=()=>{};commitPatchChange=()=>{};}
+ const messages=[],matrixMessages=[],old=[updatePinReadout,renderPinPan,renderPinLabels,renderEnvelopeUI,stopEnvelopeGestures,beginPatchChange,commitPatchChange,updatePins,updateFrequencyUI,updateStepSelectionUI,renderSelectedStepStatus,renderNoteStatus,node,matrixNode];
+ [updatePinReadout,renderPinPan,renderPinLabels,renderEnvelopeUI,stopEnvelopeGestures,beginPatchChange,commitPatchChange,updatePins,updateFrequencyUI,updateStepSelectionUI,renderSelectedStepStatus,renderNoteStatus]=Array(12).fill(()=>{});
  node={port:{postMessage:m=>messages.push(clone(m))}};
- const oldConfirm=globalThis.confirm,alerts=[];
+ matrixNode={port:{postMessage:m=>matrixMessages.push(clone(m))}};
+ stepPreviewEnabled=preview;
  try{
-  const prior=clone(sequence.steps),working=clone(seqWorkingPatch);let selection;
-  if(namedSession||pick)beginNamedStepEdit(0,voice);
-  if(pick){selectPreset(other);selection={prior,steps:clone(sequence.steps),working,afterWorking:clone(seqWorkingPatch),voice:seqEditingVoice,explicit:seqExplicitEdit,pane:stepPaneIndex,choice:stepPaneChoice};stepScope='selected';}
+  const prior=clone(sequence.steps);
   editPinPan(.8);editPinGain(.13);randomEnvelopes();
-  const editor=currentPreset(p.name),dirty=namedStepDirty(),preExit=clone(sequence.steps),preSaved=clone(presets),undoCount=namedStepEdit?.undo.length;
-  let exit;
-  if(exitMode){
-   if(exitMode==='save')await savePreset();
-   if(exitMode==='saveas')await savePreset(true);
-   if(exitMode==='cancel'){globalThis.confirm=message=>{alerts.push(message);return false;};}
-   else globalThis.confirm=message=>{alerts.push(message);return true;};
-   exit=finishNamedStepEdit();
-  }
-  return {messages,drafts:clone(sequence.steps.map(s=>s.drafts??{})),shared:clone(seqWorkingPatch),steps:clone(sequence.steps),editor,selection,dirty,preExit,preSaved,undoCount,exit,alerts,presets:clone(presets),sessionActive:!!namedStepEdit,editorAfter:currentPreset(p.name),paneChoice:stepPaneChoice};
+  const edited=currentPreset(p.name);
+  selectSequenceStep(1,false);
+  stepPreviewEnabled=false;syncStepPreview();
+  return {messages,matrixMessages,prior,steps:clone(sequence.steps),edited,afterSelect:currentPreset(p.name),selectedAfter:seqSelected};
  }finally{
-  globalThis.confirm=oldConfirm;
-  [updatePinReadout,renderPinPan,renderPinLabels,renderEnvelopeUI,stopEnvelopeGestures,beginPatchChange,commitPatchChange,deferSequenceSave,renderSequenceHistory,renderSequenceStepAssignment,renderStepPane,updatePins,updateFrequencyUI,renderOutput,updateSaveButton,updateStepSelectionUI,showMatrixContext,renderNoteStatus,updateBack,persistState,persistSequence,persistPresets,persistSavedSequences,renderPresets,showSavedPatchName,node]=old;
-  seqSelected=-1;seqRunning=false;seqExplicitEdit=false;seqEditingVoice=undefined;seqLiveNote=null;seqActive=-1;sequence=null;presets=[];stepPaneIndex=-1;stepPaneChoice=null;stepScope='selected';selectedSource=null;sequenceHistory=[];namedStepEdit=null;workingPresetName=null;
+  [updatePinReadout,renderPinPan,renderPinLabels,renderEnvelopeUI,stopEnvelopeGestures,beginPatchChange,commitPatchChange,updatePins,updateFrequencyUI,updateStepSelectionUI,renderSelectedStepStatus,renderNoteStatus,node,matrixNode]=old;
+  seqSelected=-1;seqRunning=false;seqActive=-1;sequence=null;presets=[];stepPaneIndex=-1;stepScope='selected';selectedSource=null;workingPresetName=null;
  }
+}
+export async function testEditPatchLoad(p){
+ const old=[switchPalette,selectPreset,globalThis.document];let palette=null,loaded=null;
+ globalThis.document={getElementById:()=>null};
+ presets=[clone(p)];sequence={steps:[{patch:'saved:'+p.name},{patch:'random',fixedPatch:'saved:'+p.name}]};seqSelected=1;
+ switchPalette=id=>{palette=id;return true;};selectPreset=(x,play)=>{loaded=x.name+(play===false?':silent':':play');};
+ try{
+  stepPaneIndex=0;await editStepPanePatch();const fixed={palette,loaded,selected:seqSelected,preview:stepPreviewEnabled};
+  palette=loaded=null;stepPaneIndex=1;await editStepPanePatch();
+  return {fixed,random:{palette,loaded}};
+ }finally{[switchPalette,selectPreset,globalThis.document]=old;stepPreviewEnabled=false;presets=[];sequence=null;seqSelected=-1;stepPaneIndex=-1;}
+}
+export function testPreparedSteps(p,c){
+ config=c;
+ const voice='saved:'+p.name,other={...p,name:'Other'},otherVoice='saved:Other',unassigned={...p,name:'Unused'};
+ presets=[p,other,unassigned];sequence={steps:[{patch:voice},{patch:'random',randomGroup:[voice,otherVoice]},{patch:'random',randomGroup:[otherVoice,voice]}]};seqRunning=true;seqId=42;
+ const messages=[],old=node;node={port:{postMessage:m=>messages.push(clone(m))}};
+ try{
+  const start=wireSteps();
+  prepareNextRandomNote({requested:'random',index:1,assignmentRevision:seqAssignmentRevision,voice:start[1].preparedVoice});
+  const saved=encodeSequenceRecord({steps:[{patch:voice,drafts:{[voice]:p}}],voiceDrafts:{[voice]:p}});
+  const loaded=wireSteps();return {start,messages,loaded,saved,voices:sequenceLibrary().map(p=>p.name)};
+ }finally{node=old;seqRunning=false;sequence=null;presets=[];preparedSteps=new WeakMap();randomPatchGroups.clear();}
 }
 export function testStepEditEligibility(p){
  const v='saved:'+p.name;presets=[p];sequence={steps:[{patch:'random',fixedPatch:v,playMode:'solo'},{patch:v},{patch:'none'},{patch:'mute',resumePatch:'random',fixedPatch:v}]};
@@ -217,18 +229,18 @@ export function testStepEditEligibility(p){
  sequence=null;presets=[];stepPaneIndex=-1;stepPaneChoice=null;return result;
 }
 export async function testSaveOverwrite(p,c){
- config=c;const before=clone(p),voice='saved:'+p.name,step={pitch:5,volume:.42,patch:voice,drafts:{[voice]:clone(p)}};
- const old=[stopEnvelopeGestures,matrixSaveSnapshot,renderPresets,persistPresets,persistState,showSavedPatchName,persistSavedSequences,persistSequence,error];
+ config=c;const before=clone(p),voice='saved:'+p.name,step={pitch:5,volume:.42,patch:voice};
+ const old=[stopEnvelopeGestures,currentPreset,renderPresets,persistPresets,persistState,showSavedPatchName,persistSavedSequences,persistSequence,error];
  let notice='',message='';
- stopEnvelopeGestures=()=>{};matrixSaveSnapshot=name=>({...normalizeNative(p),name,centerScalePercent:22});renderPresets=persistPresets=persistState=persistSavedSequences=persistSequence=()=>{};showSavedPatchName=name=>notice=name;error=m=>message=m;
- seqSelected=-1;seqRunning=false;seqPreviewPending=false;reverbUnlocked=false;presets=[before];workingPresetName=p.name;
- sequence={steps:[clone(step)],voiceDrafts:{[voice]:clone(p)}};savedSequences=[{name:'Test sequence',sequence:clone(sequence)}];
+ stopEnvelopeGestures=()=>{};currentPreset=name=>({...normalizeNative(p),name,centerScalePercent:22});renderPresets=persistPresets=persistState=persistSavedSequences=persistSequence=()=>{};showSavedPatchName=name=>notice=name;error=m=>message=m;
+ seqSelected=-1;seqRunning=false;reverbUnlocked=false;presets=[before];workingPresetName=p.name;
+ sequence={steps:[clone(step)]};savedSequences=[{name:'Test sequence',sequence:clone(sequence)}];
  try{
   const success=await savePreset();const edited=clone(presets);const seq=clone(sequence);const saved=clone(savedSequences);
   workingPresetName=null;const noName=await savePreset();const afterNoName=presets.length,newName=workingPresetName;const saveAs=await savePreset(true);
   return {success,edited,seq,saved,notice,message,noName,afterNoName,newName,saveAs,afterNew:presets.length};
  }finally{
-  [stopEnvelopeGestures,matrixSaveSnapshot,renderPresets,persistPresets,persistState,showSavedPatchName,persistSavedSequences,persistSequence,error]=old;
+  [stopEnvelopeGestures,currentPreset,renderPresets,persistPresets,persistState,showSavedPatchName,persistSavedSequences,persistSequence,error]=old;
   sequence=null;presets=[];savedSequences=[];workingPresetName=null;
  }
 }
@@ -243,7 +255,7 @@ export function testRandomEnabled(c){
 }
 
 export function testExactPatchRedo(c){
- setTestState(c,'amp',true,false);seqSelected=-1;seqRunning=false;sequence=null;namedStepEdit=null;seqExplicitEdit=false;seqPreviewPending=false;reverbUnlocked=false;
+ setTestState(c,'amp',true,false);seqSelected=-1;seqRunning=false;sequence=null;reverbUnlocked=false;
  volume=c.outputVolume.default;wet=c.reverbMix.default;decay=c.reverbTail.default;frequency=frequencyKeys.map(k=>c[k].default);
  sourceEnvs=sourceEnvs.map(e=>normalizeEnvelope(e,'freq'));masterEnv=normalizeEnvelope(masterEnv,'master');for(const [k,e] of envelopeSettings)setPinEnvelope(k,e);
  pinMemory.clear();rememberConnected();history=[];patchRedo.length=0;sequenceRedo.length=0;
@@ -285,8 +297,8 @@ export function testSequenceRedo(c){
 export async function testProjectSwitch(c,raw){
  config=c;const p={...normalizePreset(raw,topology),centerScalePercent:40},q={...clone(p),name:'Second',centerScalePercent:80,frequency:[...p.frequency]};q.frequency[0]=c.osc1.max;
  sequence={tempo:113,masterPitch:5,mode:'forward',playMode:'loop',steps:[{patch:'saved:'+p.name,pitch:2}],voiceDrafts:{}};
- seqWorkingPatch=clone(p);presets=[p];savedSequences=[{name:'First Sequence',sequence:sequenceSnapshot()}];workingPresetName=p.name;unsupportedPresets=[];unsupportedSequences=[];
- seqSelected=-1;seqRunning=false;seqStarting=false;namedStepEdit=null;reverbUnlocked=false;history=[];sequenceHistory=[];
+ presets=[p];savedSequences=[{name:'First Sequence',sequence:sequenceSnapshot()}];workingPresetName=p.name;unsupportedPresets=[];unsupportedSequences=[];
+ seqSelected=-1;seqRunning=false;seqStarting=false;reverbUnlocked=false;history=[];sequenceHistory=[];
  const picker={value:'First Sequence'},elements=new Map();const el=id=>id==='saved-sequences'?picker:elements.get(id)??elements.set(id,{textContent:'',hidden:false,setAttribute(){},classList:{toggle(){}}}).get(id);
  const old=[globalThis.document,updatePins,updateFrequencyUI,renderOutput,renderEnvelopeUI,updateBack,updateSaveButton,renderPresets,renderSavedSequences,renderSequenceHistory,renderSequenceSettings,renderSequenceTransport,renderProjects,transport,stopEnvelopeGestures,stopSequenceNumberControls,shutdownForEdit,closeSavedPatchList,closeSequenceMenu,closeStepPane,updateSequence,renderRowActions,renderNoteStatus,syncEditedLibrary,persistProjectCatalog];
  persistProjectCatalog=async()=>true;
@@ -353,11 +365,11 @@ const app=await import('data:text/javascript;base64,'+Buffer.from(appAdapter).to
  const visibility=app.testPinContextVisibility();
  check(visibility.visible&&visibility.fits,'connected pin right-click opens actions fully within viewport');
  check(visibility.endSolo,'soloed pin context menu offers End solo and Show solo scope');
- check(visibility.empty&&visibility.template&&visibility.pending,'right-click works in New Random, but not empty sockets or pending previews');
+ check(visibility.empty&&visibility.template,'right-click works in New Random, but not empty sockets');
  const result=app.testPinEnvelopeActions(config);
  check(result.copied&&result.rejected===false&&result.unchanged&&result.grouped.length===2,'right-click pin actions preserve multiselection and rejected paste changes nothing');
  check(result.pasted&&result.amp.delay===0&&result.amp.level===.5&&result.freq.level===.75,'amplitude-only pin paste respects OUT delay and preserves the source frequency envelope');
- check(result.gain===result.originalGain&&result.pan===result.originalPan&&JSON.stringify(result.frequency)===JSON.stringify(result.originalFrequency)&&result.transformed.pins.find(p=>p.source===3).gain===result.originalGain,'envelope paste preserves gain, pan, center frequency and transformed sequence patch');
+ check(result.gain===result.originalGain&&result.pan===result.originalPan&&JSON.stringify(result.frequency)===JSON.stringify(result.originalFrequency),'envelope paste preserves gain, pan and center frequency');
 }
 // Deterministic pointer events and animation clock; the browser integration is
 // exercised separately using real mouse drags.
@@ -474,35 +486,24 @@ for(const field of ['delay','sustain','startLevel','endLevel']){
  const p={name:'Relative test',topology:topologyStamp(t),frequency:[440,800,1,2],pins:routes,sourceEnvs:t.oscillators.map(()=>({...env})),masterEnv:env,volume:.6,wet:.2,decay:2};
  const edited=app.testActualModEdit(p,config,.13);
  check(edited.pins[0].gain===.13&&Math.abs(edited.pins[1].gain-.04875)<1e-12&&edited.pins[3].gain===.7&&!Object.hasOwn(edited,'volume')&&!Object.hasOwn(edited,'wet')&&!Object.hasOwn(edited,'decay'),'actual matrix global gain edit preserves OUT and excludes output preferences from patch');
- for(const options of [{},{assignment:'random',scope:'same'},{sourceSelected:true},{scope:'all'}]){
-  const result=await app.testSequenceEdits(p,config,options),voice='saved:'+p.name;
-  const draft=result.drafts[0][voice];
-  check(draft&&draft.pins[3].pan===.8&&draft.pins[0].gain===.13&&Math.abs(draft.pins[1].gain-.04875)<1e-12&&draft.pins[3].gain===.7&&JSON.stringify(draft.masterEnv)!==JSON.stringify(p.masterEnv),'sequence editor applies pan, proportional modulation amplitude and random envelopes: '+JSON.stringify(options));
-  if(options.scope==='all'){
-   const other=result.drafts[1]['saved:Other'];
-   check(other.pins[3].pan===.8&&JSON.stringify(other.pins[3].ampEnv)!==JSON.stringify(p.pins[3].ampEnv),'global pan and random envelopes include other selected steps with different routes');
-  }
-  if(options.playing!==false)check(result.messages.filter(m=>m.type==='sequence-step-patch'&&m.index===0).length===3,'each edit reaches the worklet for its explicit step');
-
+ for(const options of [{},{selected:-1},{playing:false}]){
+  const result=app.testMatrixEdits(p,config,options),out=result.edited.pins.find(q=>q.row===t.output);
+  check(out.pan===.8&&result.edited.pins[0].gain===.13&&JSON.stringify(result.edited.masterEnv)!==JSON.stringify(p.masterEnv),'Matrix edits change the Matrix patch: '+JSON.stringify(options));
+  check(JSON.stringify(result.steps)===JSON.stringify(result.prior)&&result.messages.length===0&&result.matrixMessages.filter(m=>m.type==='patch').length===3,'Matrix edits reach only the Matrix processor with Step Preview off: '+JSON.stringify(options));
+  check(result.selectedAfter===1&&JSON.stringify(result.afterSelect)===JSON.stringify(result.edited),'selecting a step leaves the Matrix unchanged: '+JSON.stringify(options));
  }
  const eligible=app.testStepEditEligibility(p);
+ const preview=app.testMatrixEdits(p,config,{preview:true});
+ check(preview.matrixMessages.filter(m=>m.type==='patch').length===3&&preview.messages.length===4&&preview.messages.every(m=>m.type==='sequence-edit-preview'&&m.voice==='saved:'+p.name)&&preview.messages.at(-1).patch===null,'simultaneous playback uses separate editor and sequencer messages; disabling preview clears the unsaved sound');
+ const prepared=app.testPreparedSteps(p,config);
+ check(prepared.start[0].preparedPatch.name===p.name&&prepared.voices.length===1&&prepared.messages.length===1&&prepared.start[1].preparedVoice===prepared.start[2].preparedVoice&&prepared.messages[0].voice!==prepared.start[1].preparedVoice&&prepared.loaded[1].preparedVoice===prepared.messages[0].voice,'shared groups advance only when a Random Patch actually plays');
+ check(!Object.hasOwn(prepared.saved,'voiceDrafts')&&!Object.hasOwn(prepared.saved.steps[0],'drafts'),'sequence storage excludes old patch copies');
  check(eligible[0]===undefined&&eligible[1]==='saved:'+p.name&&eligible[2]===undefined&&eligible[3]===undefined,'Random Patch disables Edit patch, including solo and muted Random steps; a saved patch is editable; a step with no patch has nothing to edit');
- const picked=await app.testSequenceEdits(p,config,{scope:'same',pick:true});
- const sel=picked.selection,voice='saved:'+p.name;
- check(sel.explicit&&sel.voice===voice&&sel.pane===0&&sel.choice===voice,'recall in named edit preserves original name and step pane');
- check(JSON.stringify(sel.steps)===JSON.stringify(sel.prior)&&JSON.stringify(sel.working)===JSON.stringify(sel.afterWorking),'recall leaves all assignments and shared Current unchanged before Save');
- check(picked.editor.pins[3].source===3&&picked.editor.pins[3].pan===.8&&picked.editor.pins[0].gain===.13&&picked.drafts.every(d=>Object.keys(d).length===0)&&picked.dirty&&picked.undoCount>=2&&picked.messages.filter(m=>m.type==='sequence-edit-preview').length===4,'pan, modulation amplitude and envelope changes remain in transient named edit; local Undo records edits');
- const cancelled=await app.testSequenceEdits(p,config,{namedSession:true,exitMode:'cancel'});
- check(cancelled.exit===false&&cancelled.sessionActive&&cancelled.alerts[0].includes('Your changes will be lost unless you save or save as')&&cancelled.editorAfter.pins[3].pan===.8,'canceling leave confirmation retains editor and temporary sound');
- const discarded=await app.testSequenceEdits(p,config,{namedSession:true,exitMode:'discard'});
- check(discarded.exit===true&&!discarded.sessionActive&&discarded.alerts.length===1&&discarded.editorAfter.pins[3].pan===-1&&JSON.stringify(discarded.steps)===JSON.stringify(discarded.preExit)&&JSON.stringify(discarded.presets)===JSON.stringify(discarded.preSaved)&&JSON.stringify(discarded.shared)===JSON.stringify(p)&&discarded.messages.at(-1).patch===null,'confirmed discard leaves sequence, saved library and buffered Current unchanged and clears audio preview');
- const committed=await app.testSequenceEdits(p,config,{namedSession:true,exitMode:'save'});
- check(committed.exit&&committed.alerts.length===0&&committed.presets.find(x=>x.name===p.name).pins[3].pan===.8&&committed.steps[0].patch===voice&&committed.steps[2].patch===voice&&committed.drafts.every(d=>Object.keys(d).length===0)&&JSON.stringify(committed.shared)===JSON.stringify(p),'Save overwrites the original named patch for all references without modifying buffered Current, even when names match');
- const saveAs=await app.testSequenceEdits(p,config,{namedSession:true,scope:'all',exitMode:'saveas'});
- check(saveAs.exit&&saveAs.alerts.length===0&&saveAs.steps[0].patch!==voice&&saveAs.steps[0].patch.startsWith('saved:')&&saveAs.steps[0].pitch===5&&saveAs.steps[0].volume===.42&&JSON.stringify(saveAs.steps.slice(1))===JSON.stringify(saveAs.preExit.slice(1))&&saveAs.presets.find(x=>'saved:'+x.name===saveAs.steps[0].patch).pins[3].pan===.8&&saveAs.presets.find(x=>x.name===p.name).pins[3].pan===-1&&JSON.stringify(saveAs.shared)===JSON.stringify(p),'Save As assigns new named patch to only the edited step, keeps other assignments and Current unchanged');
+ const load=await app.testEditPatchLoad(p);
+ check(load.fixed.palette==='matrix-palette'&&load.fixed.loaded===p.name+':silent'&&load.fixed.selected===1&&load.fixed.preview&&load.random.palette===null&&load.random.loaded===null,'Edit patch loads silently, enables Step Preview and preserves selection');
  const disabled=structuredClone(p);
  disabled.masterEnv.enabled=false;disabled.sourceEnvs[0].enabled=false;disabled.pins[3].ampEnv.enabled=false;
- const disabledEdit=(await app.testSequenceEdits(disabled,config)).drafts[0]['saved:'+p.name];
+ const disabledEdit=app.testMatrixEdits(disabled,config).edited;
  check(disabledEdit.masterEnv.enabled===false&&disabledEdit.sourceEnvs[0].enabled===false&&disabledEdit.pins[3].ampEnv.enabled===false&&JSON.stringify(disabledEdit.masterEnv)!==JSON.stringify(disabled.masterEnv),'random envelopes change stored shapes without enabling bypassed envelopes');
  const roundTrip=app.testNormalize(edited,config);
  check(roundTrip.pins[1].gain===edited.pins[1].gain,'patch reload preserves unsnapped proportional modulation gain');
@@ -511,7 +512,7 @@ for(const field of ['delay','sustain','startLevel','endLevel']){
  check(Math.abs(raised.pins[1].gain-.3)<1e-12&&raised.pins[2].gain===0&&raised.pins[3].gain===.7,'actual editor restores exact original balance after zero, persistence and recall');
  const result=await app.testSaveOverwrite(p,config);
  check(result.success&&result.edited.length===1&&result.edited[0].name===p.name&&result.edited[0].centerScalePercent===22,'Save overwrites the active named patch without prompting or creating a new name');
- check(result.seq.steps[0].patch==='saved:'+p.name&&result.seq.steps[0].pitch===5&&result.seq.steps[0].volume===.42&&!result.seq.steps[0].drafts&&Object.keys(result.saved[0].sequence.voiceDrafts).length===0,'Save updates current and saved sequence references and preserves performance data');
+ check(result.seq.steps[0].patch==='saved:'+p.name&&result.seq.steps[0].pitch===5&&result.seq.steps[0].volume===.42&&!result.seq.steps[0].drafts&&!result.saved[0].sequence.voiceDrafts,'Save preserves sequence assignments and performance data without storing patch copies');
  check(result.noName&&result.afterNoName===2&&result.newName!==null&&result.newName!==p.name&&result.saveAs&&result.afterNew===3,'Save names unnamed patch; Save As creates another independent patch');
 }
 const missingTopology=structuredClone(demo.patches[0]);delete missingTopology.topology;check(!validPreset(missingTopology),'reject missing topology');
@@ -575,26 +576,41 @@ function render(e,n,frame=0,probe=null){let energy=[0,0];for(let i=0;i<n;i++){gl
 }
 {
  const p={name:'Live step',topology:topologyStamp(t),frequency:[440,800,1,2],pins:[{source:0,row:1,gain:.8,ampEnv:held},{source:3,row:2,gain:.3,ampEnv:held},{source:6,row:4,gain:0,ampEnv:held},{source:0,row:t.output,gain:.7,pan:-1,ampEnv:held}],sourceEnvs:t.oscillators.map(()=>({...freq})),masterEnv:held,volume:.6,wet:0,decay:2};
- const edited=await app.testSequenceEdits(p,config),e=make(1,0),voice='saved:'+p.name;
+ const e=make(1,0),voice='saved:'+p.name;
  const send=m=>e.port.onmessage({data:m});
  send({type:'sequence-config',tempo:120,masterPitch:0,mode:'forward',playMode:'loop',pitchMin:-24,pitchMax:24,pitchStep:1,steps:[{patch:voice,pitch:0},{patch:voice,pitch:0}],patches:[p]});
  send({type:'sequence-start',id:42,startIndex:0});render(e,10);
  check(e.sequenceRunning&&e.sequenceSoundingIndex===0&&e.sequenceVoice===voice,'actual worklet playing the targeted fixed step');
- const deadline=e.nextBeatFrame;
- for(const m of edited.messages)send(m);
- const out=e.routePool[t.output][0],draft=edited.drafts[0][voice];
- check(e.sequenceHeldPatch.pins[3].pan===.8&&Math.abs(out.leftTarget-Math.sqrt(.1))<1e-12&&Math.abs(out.rightTarget-Math.sqrt(.9))<1e-12&&out.target===.7&&e.routePool[1][0].target===.13&&Math.abs(e.routePool[2][3].target-.04875)<1e-12,'worklet applies the step pan and proportional modulation edits to the playing DSP routes');
- check(e.sequenceHeldPatch.masterEnv.level===draft.masterEnv.level&&JSON.stringify(e.sequenceHeldPatch.masterEnv)===JSON.stringify(draft.masterEnv)&&e.masterAge===0&&e.sourceAges.every(x=>x===0)&&e.nextBeatFrame===deadline&&e.sequenceRunning&&!e.sequence.steps[1].drafts,'worklet receives randomized envelope shapes and retriggers only the sounding step without resetting the transport deadline');
+ const deadline=e.nextBeatFrame,heldBefore=JSON.stringify(e.sequenceHeldPatch),out=e.routePool[t.output][0],before=[out.target,out.leftTarget,out.rightTarget,e.routePool[1][0].target,e.frequencyTarget[0]];
+ const matrix={...structuredClone(p),pins:p.pins.map(q=>q.row===t.output?{...q,pan:.8,gain:.2}:{...q,gain:.13})};
+ send({type:'patch',frequency:[220,400,1,2],centerScalePercent:50,pins:matrix.pins,sourceEnvs:matrix.sourceEnvs,masterEnv:matrix.masterEnv,retrigger:true});
+ send({type:'frequency',index:0,value:330});send({type:'apply-preset',patch:matrix});
+ check(JSON.stringify(e.sequenceHeldPatch)===heldBefore&&JSON.stringify([out.target,out.leftTarget,out.rightTarget,e.routePool[1][0].target,e.frequencyTarget[0]])===JSON.stringify(before)&&e.nextBeatFrame===deadline,'Matrix patch, frequency and preset messages never change the sounding sequence step');
 
- const transient=await app.testSequenceEdits(p,config,{namedSession:true,exitMode:'discard'}),previewEngine=make(1,0),preview=m=>previewEngine.port.onmessage({data:m});
+ const previewEngine=make(1,0),preview=m=>previewEngine.port.onmessage({data:m});
  preview({type:'sequence-config',tempo:120,masterPitch:0,mode:'forward',playMode:'loop',pitchMin:-24,pitchMax:24,pitchStep:1,steps:[{patch:voice,pitch:0},{patch:'none',pitch:0},{patch:voice,pitch:0}],patches:[p]});
  preview({type:'sequence-start',id:42,startIndex:0});render(previewEngine,10);
- const previewDeadline=previewEngine.nextBeatFrame,previewMessages=transient.messages.filter(m=>m.type==='sequence-edit-preview');
- for(const m of previewMessages.filter(m=>m.patch))preview(m);
- check(previewEngine.sequenceHeldPatch.pins[3].pan===.8&&previewEngine.stepPatchFor(2,voice)===previewEngine.sequenceEditPreview.patch&&!previewEngine.sequence.steps[0].drafts&&previewEngine.nextBeatFrame===previewDeadline,'named worklet preview affects matching voices transiently without mutating steps or beat deadline');
- for(const m of previewMessages.filter(m=>!m.patch))preview(m);
- check(previewEngine.sequenceEditPreview===null&&previewEngine.stepPatchFor(0,voice)===p&&previewEngine.sequenceHeldPatch.pins[3].pan===-1&&previewEngine.nextBeatFrame===previewDeadline,'discard clears runtime preview and restores the saved voice without seeking');
+ const previewDeadline=previewEngine.nextBeatFrame,edited={...structuredClone(p),pins:p.pins.map(q=>q.row===t.output?{...q,pan:.8}:q)};
+ preview({type:'sequence-edit-preview',id:42,voice,patch:edited,retrigger:true});
+ check(previewEngine.sequenceHeldPatch.pins[3].pan===.8&&previewEngine.stepPatchFor(2,voice)===previewEngine.sequenceEditPreview.patch&&!previewEngine.sequence.steps[0].drafts&&previewEngine.nextBeatFrame===previewDeadline,'worklet preview affects matching voices transiently without mutating steps or beat deadline');
+ preview({type:'sequence-edit-preview',id:42,voice,patch:null});
+ check(previewEngine.sequenceEditPreview===null&&previewEngine.stepPatchFor(0,voice)===p&&previewEngine.sequenceHeldPatch.pins[3].pan===-1&&previewEngine.nextBeatFrame===previewDeadline,'clearing the preview restores the saved voice without seeking');
 
+ const random=make(1,0),matrixEngine=make(1,0),toRandom=m=>random.port.onmessage({data:m});
+ const other={...p,name:'Other',pins:p.pins.map(q=>q.row===t.output?{...q,pan:1}:q)},otherVoice='saved:'+other.name;
+ const prepared={patch:'random',pitch:0,prepared:true,preparedGroup:'all',preparedVoice:voice,preparedPatch:p};
+ toRandom({type:'sequence-config',assignmentRevision:1,tempo:120,masterPitch:0,mode:'forward',pitchMin:-24,pitchMax:24,pitchStep:1,steps:[{...prepared},{...prepared}]});
+ toRandom({type:'sequence-start',id:43,startIndex:0});
+ matrixEngine.port.onmessage({data:{type:'matrix-start',id:1,patch:other}});
+ const [seqL,seqR]=render(random,12),[matrixL,matrixR]=render(matrixEngine,12);
+ check(seqL>seqR&&matrixR>matrixL,'Sequencer and Matrix processors each render audible PCM on their independent branch');
+ toRandom({type:'sequence-random-next',id:43,index:0,assignmentRevision:1,voice:otherVoice,patch:other});
+ toRandom({type:'sequence-edit-preview',id:43,voice,patch:edited,retrigger:false});
+ toRandom({type:'sequence-pause',id:43});
+ toRandom({type:'sequence-paused-audition',id:43,index:1,voice:otherVoice,patch:other});
+ toRandom({type:'sequence-edit-preview',id:43,voice,patch:null});
+ toRandom({type:'sequence-resume',id:43});
+ check(random.sequenceHeldPatch===p&&random.sequenceVoice===voice&&random.preparedRandom.get('all').patch===other,'resuming after a paused audition restores the saved Random patch and preserves the next group draw');
 }
 for(const factor of [1,2,4,8])for(const pan of [-1,0,1]){
  const [l,r]=render(make(factor,pan),50);

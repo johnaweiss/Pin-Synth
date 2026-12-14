@@ -8,8 +8,5 @@ export function readPerformanceData(a){
  return out;
 }
 export function encodeSequenceRecord(a){
- const result={performanceData:readPerformanceData(a),steps:a.steps};
- // These are patch definitions, not global playback preferences.
- if(a.voiceDrafts!==undefined)result.voiceDrafts=a.voiceDrafts;
- return result;
+ return {performanceData:readPerformanceData(a),steps:a.steps.map(({drafts,draftId,...step})=>step)};
 }

@@ -167,8 +167,7 @@ dialog.popup-panel.modeless{position:fixed;inset:8px 8px auto auto;margin:0;z-in
 
 .scope-controls .scope-independent{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}.scope-independent input{accent-color:var(--accent);margin:0}
 
-.console-context{font-size:.8rem;font-weight:750;color:var(--accent);white-space:nowrap}
-.console-actions .console-button[hidden],.console-context[hidden]{display:none!important}
+.console-actions .console-button[hidden]{display:none!important}
 
 /* Shared inline numeric entry. Keep the readout's footprint while typing. */
 .spinner-entry-slot{position:relative;display:inline-grid;min-width:0;max-width:100%;align-items:stretch;justify-items:stretch}

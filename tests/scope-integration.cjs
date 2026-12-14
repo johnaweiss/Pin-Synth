@@ -28,10 +28,13 @@ const server=createServer(async(req,res)=>{
    proto.lineTo=function(...args){if(this.canvas.id==='scope-canvas')this._scopeVertices++;return line.apply(this,args);};
    proto.stroke=function(...args){if(this.canvas.id==='scope-canvas'&&['#36e88b','#76a8ff'].includes(this.strokeStyle)){window.scopeTraceVertices.push(this._scopeVertices);const overlay=document.querySelector('#scope-black-overlay'),select=document.querySelector('#scope-presentation'),duration=document.querySelector('#scope-black-duration');if(select?.value==='overlay'&&Number(duration?.value)<100){window.scopeOverlayAtDraw.push(overlay.hidden);if(window.scopeOverlayAtDraw.length>100)window.scopeOverlayAtDraw.shift();}if(window.scopeTraceVertices.length>12)window.scopeTraceVertices.shift();}return stroke.apply(this,args);};
 
-   const Native=AudioWorkletNode;
+   const Native=AudioWorkletNode,dryMixes=new WeakSet();
+   const gainConnect=GainNode.prototype.connect,gainDisconnect=GainNode.prototype.disconnect;
+   GainNode.prototype.connect=function(dest,...args){if(dryMixes.has(this))window.scopeTestGraph.push(['connect','dry mix',dest.constructor.name,0]);return gainConnect.call(this,dest,...args);};
+   GainNode.prototype.disconnect=function(...args){if(dryMixes.has(this))window.scopeTestGraph.push(['disconnect','dry mix',args[0]?.constructor.name,0]);return gainDisconnect.apply(this,args);};
    window.AudioWorkletNode=class extends Native{
     constructor(ctx,name,options){super(ctx,name,options);this.testName=name;if(name==='patch-matrix')window.scopeTestNode=this;}
-    connect(dest,output=0,...args){window.scopeTestGraph.push(['connect',this.testName,dest.constructor.name,output]);return super.connect(dest,output,...args);}
+    connect(dest,output=0,...args){if(this.testName==='patch-matrix'&&output===1&&dest instanceof GainNode)dryMixes.add(dest);window.scopeTestGraph.push(['connect',this.testName,dest.constructor.name,output]);return super.connect(dest,output,...args);}
     disconnect(...args){window.scopeTestGraph.push(['disconnect',this.testName,args[0]?.constructor.name,args[1]]);return super.disconnect(...args);}
    };
   });
@@ -168,10 +171,10 @@ const server=createServer(async(req,res)=>{
   assert.equal(await page.locator('#scope-black-duration').isDisabled(),true);
   assert.deepEqual(await dims(),native);
   const graph=await page.evaluate(()=>({connections:scopeTestGraph,outputs:scopeTestNode.numberOfOutputs}));
-  assert.equal(graph.outputs,2);assert.ok(graph.connections.some(r=>r[0]==='connect'&&r[2]==='GainNode'&&r[3]===0));assert.ok(graph.connections.some(r=>r[0]==='connect'&&r[2]==='ChannelSplitterNode'&&r[3]===1));
+  assert.equal(graph.outputs,2);assert.ok(graph.connections.some(r=>r[0]==='connect'&&r[2]==='GainNode'&&r[3]===0));assert.equal(graph.connections.filter(r=>r[0]==='connect'&&r[1]==='patch-matrix'&&r[2]==='GainNode'&&r[3]===1).length,2);assert.ok(graph.connections.some(r=>r[0]==='connect'&&r[1]==='dry mix'&&r[2]==='ChannelSplitterNode'));
   await go('matrix-palette');
   await page.waitForFunction(()=>document.querySelector('#scope-canvas').width===1&&document.querySelector('#scope-canvas').height===1);
-  assert.ok(await page.evaluate(()=>scopeTestGraph.some(r=>r[0]==='disconnect'&&r[2]==='ChannelSplitterNode'&&r[3]===1)));
+  assert.ok(await page.evaluate(()=>scopeTestGraph.some(r=>r[0]==='disconnect'&&r[1]==='dry mix'&&r[2]==='ChannelSplitterNode')));
   assert.deepEqual(errors,[]);
   console.log('PASS actual app: distinct waveform paths and all options in every mode, isolated pre-effects branch, fixed and native backing resolution, finite overlay pulses with waveform priority, full-black recovery, zero and sub-millisecond black duration, hidden release');
  }finally{await browser?.close();server.close();}

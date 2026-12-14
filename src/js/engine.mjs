@@ -1,5 +1,5 @@
 import { APPLICATION_VERSION } from './version.mjs';
-import { frameAtBeat, stepAtBeat, positionAtFrame } from './transport.mjs';
+import { frameAtBeat, stepAtBeat, positionAtFrame, ShuffleBag } from './transport.mjs';
 import { topology, createTopology } from './topology-v103.mjs';
 import { clampEnvelopeTimes } from './envelope-time.mjs';
 import { effectiveAudioCenter } from './frequency-envelope.mjs';
@@ -124,40 +124,6 @@ class Reverb {
 }
 
 return { Reverb };
-})();
-const __synth_module_random=(()=>{
-// Balanced random draws: sample without replacement, then reshuffle.
-// A single in-place swap per draw keeps the worklet's cost constant.
-class ShuffleBag {
- constructor(random=Math.random){
-  this.random=random;this.items=[];this.members=new Set();this.remaining=0;
- }
- setOptions(options){
-  const members=new Set(options);
-  if(members.size===this.members.size&&[...members].every(x=>this.members.has(x)))return;
-  if(this.remaining){
-   // A live library edit must not revive already-played patches. Drop
-   // deleted options and put newly added options into the unfinished round.
-   const pending=this.items.slice(0,this.remaining).filter(x=>members.has(x));
-   for(const x of members)if(!this.members.has(x))pending.push(x);
-   const done=this.items.slice(this.remaining).filter(x=>members.has(x));
-   this.items=[...pending,...done];this.remaining=pending.length;
-  }else this.items=[...members];
-  this.members=members;
- }
- reset(){this.remaining=0;}
- next(){
-  if(!this.items.length)return undefined;
-  if(!this.remaining)this.remaining=this.items.length;
-  // Lazy Fisher–Yates: the next draw is uniform among remaining items.
-  // Rounds are independent, so even a two-option pool can change order.
-  const i=Math.floor(this.random()*this.remaining),value=this.items[i],end=--this.remaining;
-  this.items[i]=this.items[end];this.items[end]=value;
-  return value;
- }
-}
-
-return { ShuffleBag };
 })();
 const __synth_module_waveforms=(()=>{
 /** Audio-rate pulse-width/waveshape primitives. Phase is in cycles [0,1). */
@@ -436,7 +402,6 @@ return { Decimator };
 const { captureDSPState }=__synth_module_diagnostic_state;
 const { DiagnosticStream }=__synth_module_diagnostic_stream;
 const { Reverb }=__synth_module_reverb;
-const { ShuffleBag }=__synth_module_random;
 const { wrap, triangle, pulseDuty, renderWaveforms }=__synth_module_waveforms;
 const { feedbackDuty, feedbackEdge, integrateFeedback }=__synth_module_feedback;
 const { Decimator }=__synth_module_decimator;
@@ -551,10 +516,9 @@ class PatchEngine extends AudioWorkletProcessor {
   this.decay=config.decay;
   this.tailProgress=0;this.tailSeconds=0;this.tailEnded=true;this.sourceId=0;
   this.smooth=1-Math.exp(-1/(sampleRate*.005));
-  this.sequence=null;this.sequenceByName=new Map();this.randomPatches=new ShuffleBag();this.groupBags=new Map();this.stepGroupBags=[];this.sequencePreviewVoice=undefined;/* this.sequencePaneAudition=null; */this.sequenceLoop=null;this.pausedVoiceState=null;this.randomPitches=new ShuffleBag();this.randomOrderStartBeat=0;this.randomOrderFirstIndex=null;this.sequenceSeekIndex=null;this.sequenceSeekToken=null;
-  // this.sequenceEnvelopeEdits={amp:new Map(),freq:new Map()};this.sequenceVoiceEnvelopeEdits=new Map();
-  /* this.sequenceFrequencyEdits=new Map(); */this.sequencePatchEdits=new Map();this.sequenceEditPreview=null;this.sentNotePatches=new WeakSet();this.sequenceVoice=null;this.sequenceSoundingIndex=-1;
-  this.sequenceMuted=false;this.sequenceHeldPatch=null;this.sequenceRunning=false;this.sequencePaused=false;this.sequenceResumePending=false;this.pauseRemaining=0;this.sequenceId=0;this.sequenceIndex=-1;this.sequenceRatio=1;this.sequenceNotePitch=0;this.sequenceRandomOffset=0;
+  this.sequence=null;this.sequenceByName=new Map();this.randomPatches=new ShuffleBag();this.groupBags=new Map();this.stepGroupBags=[];this.sequencePreviewVoice=undefined;this.sequenceLoop=null;this.pausedVoiceState=null;this.randomPitches=new ShuffleBag();this.randomOrderStartBeat=0;this.randomOrderFirstIndex=null;this.sequenceSeekIndex=null;this.sequenceSeekToken=null;
+  this.sequenceEditPreview=null;this.sentNotePatches=new WeakSet();this.sequenceVoice=null;this.sequenceSoundingIndex=-1;
+  this.sequenceMuted=false;this.sequenceHeldPatch=null;this.sequenceSoundingSavedPatch=null;this.sequenceRunning=false;this.sequencePaused=false;this.sequenceResumePending=false;this.pauseRemaining=0;this.sequenceId=0;this.sequenceIndex=-1;this.sequenceRatio=1;this.sequenceNotePitch=0;this.sequenceRandomOffset=0;
   this.renderGaps=0;this.renderGapFrames=0;this.renderedFrames=0;this.nextBeatFrame=0;this.nextBeatSample=0;this.beatNumber=0;this.sequencePeriod=0;this.transportDirty=false;this.transportSegment=null;this.lastContextEnd=null;this.sequenceStartPending=false;
   // Light records only
   // command/gap/checkpoint events plus the independent destination probe.
@@ -609,10 +573,9 @@ class PatchEngine extends AudioWorkletProcessor {
     case 'step-preview-volume':
      if((!this.sequenceRunning||this.sequencePaused)&&Number.isFinite(m.value))this.stepVolumeTarget=clamp(m.value,0,2);
      break;
-    case 'frequency': this.frequencyTarget[m.index]=m.value;break;
+    // The Matrix never changes a sounding sequence step.
+    case 'frequency': if(!this.sequenceRunning)this.frequencyTarget[m.index]=m.value;break;
     case 'center-scale': if(Number.isFinite(m.value)&&m.value>0)this.centerScaleTarget=m.value;break;
-    // case 'sequence-frequency-edit':this.editSequenceFrequency(m);break;
-    case 'sequence-voice-patch':this.editSequenceVoicePatch(m);break;
     case 'sequence-edit-preview':{
      if(!this.sequenceRunning||m.id!==this.sequenceId||typeof m.voice!=='string')break;
      const previous=this.sequenceEditPreview?.voice;
@@ -620,17 +583,9 @@ class PatchEngine extends AudioWorkletProcessor {
      if(!this.sequenceMuted&&(this.sequenceVoice===previous||this.sequenceVoice===m.voice))this.refreshSoundingStep(!!m.retrigger);
      break;
     }
-    case 'sequence-step-patch':{
-     if(!this.sequenceRunning||m.id!==this.sequenceId||!this.sequence.steps[m.index]||!m.patch)break;
-     const step=this.sequence.steps[m.index];step.drafts={...step.drafts,[m.voice]:m.patch};
-     if(this.sequenceSoundingIndex===m.index&&this.sequenceVoice===m.voice&&!this.sequenceMuted)this.refreshSoundingStep(!!m.retrigger);
-     break;
-    }
-    case 'sequence-refresh-step':if(this.sequenceRunning&&m.id===this.sequenceId)this.refreshSoundingStep(false);break;
     case 'sequence-library-edit':
      if(this.sequenceRunning&&m.id===this.sequenceId){
       this.replaceSequenceLibrary(m.patches);
-      this.sequencePatchEdits.clear();/* this.sequenceFrequencyEdits.clear();this.clearSequenceEnvelopeEdits(); */
       this.refreshSoundingStep(false);
      }
      break;
@@ -639,6 +594,7 @@ class PatchEngine extends AudioWorkletProcessor {
     case 'volume':this.volumeTarget=m.value;break;
     case 'decay':this.decay=m.value;this.setReverbDecay(m.value);break;
     case 'patch': {
+     if(this.sequenceRunning)break;
      const frequencies=Array.isArray(m.frequency)&&m.frequency.length===this.frequency.length&&m.frequency.every(Number.isFinite)?m.frequency:null;
      if(frequencies)this.frequencyTarget.set(frequencies);
      if(Number.isFinite(m.centerScalePercent))this.setPatchCenterScale(m);
@@ -646,32 +602,39 @@ class PatchEngine extends AudioWorkletProcessor {
      break;
     }
     case 'apply-preset':
-     this.applyPreset(m.patch);
-     if(this.sequenceRunning)this.postFrequencyState();
+     if(!this.sequenceRunning)this.applyPreset(m.patch);
      break;
     case 'trigger-envelopes':this.retriggerAll();break;
-    // case 'sequence-envelope-edit':this.editSequenceEnvelope(m.kind,m.edits,m.voice);break;
-    case 'sequence-envelope-clear':/* this.clearSequenceEnvelopeEdits(); */break;
     case 'sequence-config':
      if(Array.isArray(m.patches))this.replaceSequenceLibrary(m.patches);
      this.setSequence(m);break;
     case 'sequence-arrangement':
      // Arrangement data cannot enter the transport scheduler.
      if(Array.isArray(m.patches))this.replaceSequenceLibrary(m.patches);
-     if(this.sequence){const changed=m.assignmentRevision===undefined||m.assignmentRevision!==this.sequence.assignmentRevision;this.sequence.steps=m.steps;this.sequence.assignmentRevision=m.assignmentRevision;if(changed)this.prepareRandomGroups();}
+     if(this.sequence){this.sequence.steps=m.steps;this.sequence.assignmentRevision=m.assignmentRevision;this.prepareRandomGroups();}
      // A named save invalidates only this voice's older runtime overrides,
      // in the same message as its updated step snapshots and library.
      if(typeof m.updatedVoice==='string'){
-      this.sequencePatchEdits.delete(m.updatedVoice);/* this.sequenceFrequencyEdits.delete(m.updatedVoice);this.sequenceVoiceEnvelopeEdits.delete(m.updatedVoice); */
+       if(this.pausedVoiceState?.voice===m.updatedVoice&&m.updatedPatch)this.pausedVoiceState.savedPatch=m.updatedPatch;
+      if(this.sequenceVoice===m.updatedVoice&&m.updatedPatch){
+       this.sequenceSoundingSavedPatch=m.updatedPatch;
+       this.refreshSoundingStep(false);
+      }
      }
      break;
+    case 'sequence-random-next': {
+     const step=this.sequence?.steps[m.index];
+     if(!this.sequenceRunning||m.id!==this.sequenceId||m.assignmentRevision!==this.sequence.assignmentRevision||step?.patch!=='random'||!step.prepared)break;
+     this.preparedRandom.set(step.preparedGroup,{voice:m.voice,patch:m.patch});
+     break;
+    }
     case 'sequence-master-pitch':
      if(this.sequence){this.sequence.masterPitch=m.value;if(this.sequenceRunning)this.updateSequenceRatio();}
      break;
     case 'sequence-patches':
      this.replaceSequenceLibrary(m.patches);break;
     case 'sequence-start':
-     if(this.sequence?.steps.length){this.pinMeterActive=false;this.pinMeterFrames=0;if(!this.running)this.setSource(true,m.sourceId??this.sourceId);else if(m.sourceId!==undefined)this.sourceId=m.sourceId;/* this.clearSequenceEnvelopeEdits();this.sequenceFrequencyEdits.clear(); */this.sequencePatchEdits.clear();this.sequenceEditPreview=null;this.sentNotePatches=new WeakSet();this.sequenceVoice=null;this.sequenceMuted=true;if(this.level===0)this.muteGateFrames=0;this.sequenceHeldPatch=null;this.sequenceRunning=true;this.sequencePaused=false;this.sequenceResumePending=false;this.oncePlanDirty=true;this.onceEndBeat=null;this.sequenceId=m.id;this.transportDirty=true;this.transportSegment=null;this.transportSeed=(Math.random()*0x100000000)>>>0;this.randomOrderStartBeat=0;this.randomOrderFirstIndex=null;this.sequenceSeekToken=null;this.sequenceSeekIndex=Number.isInteger(m.startIndex)&&m.startIndex>=0&&m.startIndex<this.sequence.steps.length&&(!this.sequenceLoop||this.sequenceLoop.includes(m.startIndex))?m.startIndex:null;this.sequencePreviewVoice=undefined;/* this.sequencePaneAudition=null; */this.pausedVoiceState=null;this.stepVolume=this.stepVolumeTarget=1;this.stepSoftClip=true;this.randomPatches.reset();for(const bag of this.groupBags.values())bag.reset();this.randomPitches.reset();this.sequenceIndex=-1;this.sequenceStartPending=true;this.beatNumber=0;this.sequenceRatio=1;this.sequenceNotePitch=0;this.sequenceRandomOffset=0;}break;
+     if(this.sequence?.steps.length){this.pinMeterActive=false;this.pinMeterFrames=0;if(!this.running)this.setSource(true,m.sourceId??this.sourceId);else if(m.sourceId!==undefined)this.sourceId=m.sourceId;this.sequenceEditPreview=null;this.sentNotePatches=new WeakSet();this.sequenceVoice=null;this.sequenceMuted=true;if(this.level===0)this.muteGateFrames=0;this.sequenceHeldPatch=null;this.sequenceSoundingSavedPatch=null;this.sequenceRunning=true;this.sequencePaused=false;this.sequenceResumePending=false;this.oncePlanDirty=true;this.onceEndBeat=null;this.sequenceId=m.id;this.transportDirty=true;this.transportSegment=null;this.transportSeed=(Math.random()*0x100000000)>>>0;this.randomOrderStartBeat=0;this.randomOrderFirstIndex=null;this.sequenceSeekToken=null;this.sequenceSeekIndex=Number.isInteger(m.startIndex)&&m.startIndex>=0&&m.startIndex<this.sequence.steps.length&&(!this.sequenceLoop||this.sequenceLoop.includes(m.startIndex))?m.startIndex:null;this.sequencePreviewVoice=undefined;this.pausedVoiceState=null;this.stepVolume=this.stepVolumeTarget=1;this.stepSoftClip=true;this.randomPatches.reset();for(const bag of this.groupBags.values())bag.reset();this.randomPitches.reset();this.sequenceIndex=-1;this.sequenceStartPending=true;this.beatNumber=0;this.sequenceRatio=1;this.sequenceNotePitch=0;this.sequenceRandomOffset=0;}break;
     case 'sequence-seek':
      this.seekSequence(m);break;
     // case 'sequence-pane-audition':
@@ -843,7 +806,6 @@ class PatchEngine extends AudioWorkletProcessor {
  replaceSequenceLibrary(patches){
   this.sequenceByName=new Map(patches.map(p=>['saved:'+p.name,p]));
   // A deleted patch keeps no runtime edit, so its steps stay silent.
-  for(const voice of this.sequencePatchEdits.keys())if(typeof voice==='string'&&!this.sequenceByName.has(voice))this.sequencePatchEdits.delete(voice);
   // Preserve the unused names on ordinary patch edits and reordering.
   // The latest snapshot for the chosen name is looked up at the beat.
   this.randomPatches.setOptions(this.sequenceByName.keys());
@@ -853,7 +815,12 @@ class PatchEngine extends AudioWorkletProcessor {
   // Precompile bags only when arrangement/library changes, never at note
   // time. Identical pools share one balanced shuffle; empty uses full bag.
   const old=this.groupBags,next=new Map();
+  this.preparedRandom=new Map();
   this.stepGroupBags=(this.sequence?.steps??[]).map(step=>{
+   if(step.prepared){
+    if(step.patch==='random'&&!this.preparedRandom.has(step.preparedGroup))this.preparedRandom.set(step.preparedGroup,{voice:step.preparedVoice,patch:step.preparedPatch});
+    return null;
+   }
    if(step.patch!=='random'||!Array.isArray(step.randomGroup)||!step.randomGroup.length)return null;
    const members=[...new Set(step.randomGroup.filter(k=>this.sequenceByName.has(k)))].sort();
    if(!members.length)return null;
@@ -889,10 +856,11 @@ class PatchEngine extends AudioWorkletProcessor {
   }
  }
  auditionPausedStep({index,voice,patch}){
-  const step=this.sequence.steps[index],candidate=patch??this.stepPatchFor(index,voice);
+  const step=this.sequence.steps[index],saved=patch??(step?.preparedVoice===voice?step.preparedPatch:this.sequencePatchFor(voice));
+  const candidate=this.sequenceEditPreview?.voice===voice?this.sequenceEditPreview.patch:saved;
   if(!step||!candidate||step.patch==='mute'||step.patch==='open'||step.patch==='none')return;
   if(!this.pausedVoiceState)this.pausedVoiceState={
-   voice:this.sequenceVoice,patch:this.sequenceHeldPatch,muted:this.sequenceMuted,soundingIndex:this.sequenceSoundingIndex,
+   voice:this.sequenceVoice,patch:this.sequenceHeldPatch,savedPatch:this.sequenceSoundingSavedPatch,muted:this.sequenceMuted,soundingIndex:this.sequenceSoundingIndex,
    notePitch:this.sequenceNotePitch,randomOffset:this.sequenceRandomOffset,ratio:this.sequenceRatio,
    stepVolume:this.stepVolumeTarget,stepSoftClip:this.stepSoftClip,masterAge:this.masterAge,sourceAges:[...this.sourceAges],phase:[...this.phase],
    syncWrapMask:this.syncWrapMask,nextSyncWrapMask:this.nextSyncWrapMask,wave:[...this.wave],lastSync:[...this.lastSync],oscStep:[...this.step],pwmDuty:[...this.pwmDuty],feedbackPositive:[...this.feedbackPositive],feedbackTrailing:[...this.feedbackTrailing],feedbackReconstructionValid:[...this.feedbackReconstructionValid],muteGateFrames:this.muteGateFrames,
@@ -900,14 +868,17 @@ class PatchEngine extends AudioWorkletProcessor {
   };
   this.sequenceMuted=false;this.sequenceNotePitch=0;this.sequenceRandomOffset=0;this.sequenceRatio=1;
   this.stepVolume=this.stepVolumeTarget=Number.isFinite(step.volume)?clamp(step.volume,0,2):1;this.stepSoftClip=step.softClip!==false;
-  this.sequenceSoundingIndex=index;this.sequenceHeldPatch=candidate;this.applyPreset(candidate,voice);this.setSource(true,this.sourceId);this.tailEnded=true;
+  this.sequenceSoundingIndex=index;this.sequenceSoundingSavedPatch=saved;this.sequenceHeldPatch=candidate;this.applyPreset(candidate,voice);this.setSource(true,this.sourceId);this.tailEnded=true;
  }
  restorePausedVoice(){
   const state=this.pausedVoiceState;if(!state)return;
-  this.pausedVoiceState=null;this.sequenceSoundingIndex=state.soundingIndex;this.sequenceVoice=state.voice;this.sequenceHeldPatch=state.patch;this.sequenceMuted=state.muted;
+  this.pausedVoiceState=null;this.sequenceSoundingIndex=state.soundingIndex;this.sequenceVoice=state.voice;this.sequenceHeldPatch=state.patch;this.sequenceSoundingSavedPatch=state.savedPatch;this.sequenceMuted=state.muted;
   this.sequenceNotePitch=state.notePitch;this.sequenceRandomOffset=state.randomOffset;this.sequenceRatio=state.ratio;if(this.sequenceIndex>=0)this.updateSequenceRatio();
   this.stepVolume=this.stepVolumeTarget=state.stepVolume;this.stepSoftClip=state.stepSoftClip!==false;
-  if(state.patch){const patch=this.stepPatchFor(this.sequenceSoundingIndex,state.voice)??state.patch;this.sequenceHeldPatch=patch;this.applyPreset(patch,state.voice,true);}
+  if(state.patch){
+   const patch=this.sequenceEditPreview?.voice===state.voice?this.sequenceEditPreview.patch:state.savedPatch??this.stepPatchFor(this.sequenceSoundingIndex,state.voice)??state.patch;
+   this.sequenceHeldPatch=patch;this.applyPreset(patch,state.voice,true);
+  }
   this.masterAge=state.masterAge;this.sourceAges.set(state.sourceAges);this.phase.set(state.phase);this.wave.set(state.wave);
   this.syncWrapMask=state.syncWrapMask;this.nextSyncWrapMask=state.nextSyncWrapMask;this.lastSync.set(state.lastSync);this.step.set(state.oscStep);this.pwmDuty.set(state.pwmDuty);this.feedbackPositive.set(state.feedbackPositive);this.feedbackTrailing.set(state.feedbackTrailing);this.feedbackReconstructionValid.set(state.feedbackReconstructionValid);this.muteGateFrames=state.muteGateFrames;
   state.ages.forEach((row,r)=>{for(const [source,age,slew1,slew2] of row){const route=this.routePool[r][source];if(route?.connected){route.ampAge=age;route.pwmSlew1=slew1;route.pwmSlew2=slew2;}}});
@@ -976,7 +947,7 @@ class PatchEngine extends AudioWorkletProcessor {
   // Master transposition is deliberately live, independent of note pitch.
   if(this.sequenceRunning&&this.sequenceIndex>=0)this.updateSequenceRatio();
  }
- stopSequence(){this.onceEndBeat=null;this.oncePlanDirty=true;this.sequencePreviewVoice=undefined;/* this.sequencePaneAudition=null; */this.pausedVoiceState=null;this.stepVolumeTarget=1;this.stepSoftClip=true;this.sequenceSeekIndex=null;this.sequenceSeekToken=null;this.randomOrderFirstIndex=null;this.sequencePaused=false;this.sequenceResumePending=false;this.sequenceStartPending=false;this.transportDirty=false;this.transportSegment=null;this.sequenceMuted=false;this.sequenceHeldPatch=null;this.sequenceRunning=false;/* this.clearSequenceEnvelopeEdits();this.sequenceFrequencyEdits.clear(); */this.sequencePatchEdits.clear();this.sequenceEditPreview=null;this.sentNotePatches=new WeakSet();this.sequenceVoice=null;this.sequenceSoundingIndex=-1;this.sequenceRatio=1;this.sequenceNotePitch=0;this.sequenceRandomOffset=0;this.sequenceIndex=-1;this.nextBeatFrame=this.nextBeatSample=0;}
+ stopSequence(){this.onceEndBeat=null;this.oncePlanDirty=true;this.sequencePreviewVoice=undefined;this.pausedVoiceState=null;this.stepVolumeTarget=1;this.stepSoftClip=true;this.sequenceSeekIndex=null;this.sequenceSeekToken=null;this.randomOrderFirstIndex=null;this.sequencePaused=false;this.sequenceResumePending=false;this.sequenceStartPending=false;this.transportDirty=false;this.transportSegment=null;this.sequenceMuted=false;this.sequenceHeldPatch=null;this.sequenceSoundingSavedPatch=null;this.sequenceRunning=false;this.sequenceEditPreview=null;this.sentNotePatches=new WeakSet();this.sequenceVoice=null;this.sequenceSoundingIndex=-1;this.sequenceRatio=1;this.sequenceNotePitch=0;this.sequenceRandomOffset=0;this.sequenceIndex=-1;this.nextBeatFrame=this.nextBeatSample=0;}
  updateSequenceRatio(){this.sequenceRatio=2**((this.sequenceNotePitch+this.sequence.masterPitch)/12);}
  retriggerAll(){
   this.armEnvelopeControls();
@@ -986,12 +957,19 @@ class PatchEngine extends AudioWorkletProcessor {
  // Frequency edits belong to the sounding voice, not a note number.
  // The worklet knows the actual current voice even if the UI is one beat behind.
  sequencePatchFor(voice){
-  return this.sequencePatchEdits.get(voice)??this.sequenceByName.get(voice);
+  return this.sequenceByName.get(voice);
  }
- stepPatchFor(index,voice){return this.sequenceEditPreview&&this.sequenceEditPreview.voice===voice?this.sequenceEditPreview.patch:this.sequence?.steps[index]?.drafts?.[voice]??this.sequencePatchFor(voice);}
+ stepPatchFor(index,voice){
+  if(this.sequenceEditPreview&&this.sequenceEditPreview.voice===voice)return this.sequenceEditPreview.patch;
+  const step=this.sequence?.steps[index];
+  if(step?.prepared&&step.preparedVoice===voice)return step.preparedPatch;
+  return this.sequencePatchFor(voice);
+ }
  refreshSoundingStep(retrigger){
   if(this.sequenceMuted)return;
-  const patch=this.stepPatchFor(this.sequenceSoundingIndex,this.sequenceVoice);if(!patch)return;
+  const patch=this.sequenceEditPreview?.voice===this.sequenceVoice?this.sequenceEditPreview.patch:
+   this.sequenceSoundingSavedPatch??this.stepPatchFor(this.sequenceSoundingIndex,this.sequenceVoice);
+  if(!patch)return;
   this.sequenceHeldPatch=patch;this.frequencyTarget.set(patch.frequency);
   this.setPatch(patch.pins,retrigger,patch.masterEnv,patch.sourceEnvs);
   this.setPatchCenterScale(patch);
@@ -1008,21 +986,6 @@ class PatchEngine extends AudioWorkletProcessor {
    // this.postFrequencyState(target,frequency);
   // }
  // }
- postFrequencyState(voice=this.sequenceVoice,frequency=Array.from(this.frequencyTarget)){
-  this.port.postMessage({type:'sequence-frequency-state',id:this.sequenceId,assignmentRevision:this.sequence.assignmentRevision,voice,frequency});
- }
- editSequenceVoicePatch({id,voice,patch,retrigger}){
-  if(!this.sequenceRunning||id!==this.sequenceId||!this.sequencePatchFor(voice)||!patch)return;
-  this.sequencePatchEdits.set(voice,patch);
-  if(voice===this.sequenceVoice&&!this.sequenceMuted){
-   this.sequenceHeldPatch=patch;
-   this.frequencyTarget.set(patch.frequency);
-   // const edits=this.sequenceFrequencyEdits.get(voice);if(edits)for(const [index,value] of edits)this.frequencyTarget[index]=value;
-   // Edits to the selected voice, not whichever note happens to be next.
-   this.setPatch(patch.pins,!!retrigger,patch.masterEnv,patch.sourceEnvs);
-   this.setPatchCenterScale(patch);
-  }
- }
  setPatchCenterScale(p,boundary=false){
   this.centerScaleTarget=Number.isFinite(p.centerScalePercent)&&p.centerScalePercent>0?p.centerScalePercent/100:1;
   if(boundary)this.centerScale=this.centerScaleTarget;
@@ -1046,6 +1009,16 @@ class PatchEngine extends AudioWorkletProcessor {
   this.setPatch(selected.pins,true,selected.masterEnv,selected.sourceEnvs,boundary);
  }
  playStepPatch(requested,index=this.sequenceIndex,previewVoice=undefined){
+  const step=this.sequence.steps[index];
+  if(step?.prepared&&previewVoice===undefined){
+   const pool=requested==='random'?this.preparedRandom.get(step.preparedGroup):null;
+   const voice=requested==='random'?pool?.voice:step.preparedVoice,saved=requested==='random'?pool?.patch:step.preparedPatch;
+   if(!saved)return null;
+   const selected=this.sequenceEditPreview?.voice===voice?this.sequenceEditPreview.patch:saved;
+   this.sequenceSoundingSavedPatch=saved;
+   if(requested==='random')this.preparedRandom.delete(step.preparedGroup);
+   this.applyPreset(selected,voice,true);return selected;
+  }
   // const audition=this.sequencePaneAudition;
   // const override=requested==='random'&&audition?.indices.includes(index)?this.sequencePatchFor(audition.voice)??audition.patch:null;
   // if(override){this.applyPreset(override,audition.voice,true);return override;}
@@ -1060,7 +1033,7 @@ class PatchEngine extends AudioWorkletProcessor {
   // the playhead, voice, tuning and timing, not an entire matrix/envelopes.
   let snapshot=null;
   if(patch&&!patch.sequenceSnapshotId&&!this.sentNotePatches.has(patch)){this.sentNotePatches.add(patch);snapshot=patch;}
-  this.port.postMessage({type:'sequence-note',id:this.sequenceId,assignmentRevision:this.sequence.assignmentRevision,seekToken,index:this.sequenceIndex,pitch:this.sequenceNotePitch,randomOffset:this.sequenceRandomOffset,requested,/* audition:requested==='random'&&this.sequencePaneAudition?.indices.includes(this.sequenceIndex), */muted:this.sequenceMuted,voice:this.sequenceVoice,frequency:Array.from(this.frequencyTarget),patch:snapshot,patchId:patch?.sequenceSnapshotId,frame,contextFrame,expectedFrame:frameAtBeat(this.transportSegment,this.beatNumber),clockErrorFrames:contextFrame-frameAtBeat(this.transportSegment,this.beatNumber),nextContextFrame:this.nextBeatSample,contextTime:contextFrame/sampleRate,masterPitch:this.sequence.masterPitch,beat:this.beatNumber++});
+  this.port.postMessage({type:'sequence-note',id:this.sequenceId,assignmentRevision:this.sequence.assignmentRevision,seekToken,index:this.sequenceIndex,pitch:this.sequenceNotePitch,randomOffset:this.sequenceRandomOffset,requested,muted:this.sequenceMuted,voice:this.sequenceVoice,frequency:Array.from(this.frequencyTarget),patch:snapshot,patchId:patch?.sequenceSnapshotId,frame,contextFrame,expectedFrame:frameAtBeat(this.transportSegment,this.beatNumber),clockErrorFrames:contextFrame-frameAtBeat(this.transportSegment,this.beatNumber),nextContextFrame:this.nextBeatSample,contextTime:contextFrame/sampleRate,masterPitch:this.sequence.masterPitch,beat:this.beatNumber++});
  }
  publishTransport(){
   const seq=this.sequence,indices=this.sequenceLoop,seek=this.sequenceSeekIndex;
@@ -1473,7 +1446,8 @@ class PatchEngine extends AudioWorkletProcessor {
   const steps=this.sequence.steps;
   if(this.soloSteps!==steps){this.soloSteps=steps;this.soloActive=steps.some(s=>s.playMode==='solo');}
   return this.soloActive&&step.playMode!=='solo'||step.patch==='mute'||step.patch==='none'||step.playMode==='mute'||
-   step.patch.startsWith('saved:')&&!this.sequencePatchFor(step.patch)||step.patch==='random'&&!this.sequenceByName.size;
+   (step.prepared?step.patch==='random'?!this.preparedRandom.get(step.preparedGroup)?.patch:step.patch.startsWith('saved:')&&!step.preparedPatch:
+    step.patch.startsWith('saved:')&&!this.sequencePatchFor(step.patch)||step.patch==='random'&&!this.sequenceByName.size);
  }
  process(_,outputs){
   const [out,right]=outputs[0];

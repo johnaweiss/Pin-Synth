@@ -102,3 +102,34 @@ export function outputFrameAt({renderTime,deviceTime,baseLatency=0,outputLatency
  const frame=Math.max(rawFrame,previousFrame);
  return {frame,rawFrame,held:frame>rawFrame,time,latency,kind:trusted?'device':measured?'playback-stats':'pipeline',deviceTrusted:trusted};
 }
+
+// Balanced random draws: sample without replacement, then reshuffle.
+// A single in-place swap per draw keeps the worklet's cost constant.
+export class ShuffleBag {
+ constructor(random=Math.random){
+  this.random=random;this.items=[];this.members=new Set();this.remaining=0;
+ }
+ setOptions(options){
+  const members=new Set(options);
+  if(members.size===this.members.size&&[...members].every(x=>this.members.has(x)))return;
+  if(this.remaining){
+   // A live library edit must not revive already-played patches. Drop
+   // deleted options and put newly added options into the unfinished round.
+   const pending=this.items.slice(0,this.remaining).filter(x=>members.has(x));
+   for(const x of members)if(!this.members.has(x))pending.push(x);
+   const done=this.items.slice(this.remaining).filter(x=>members.has(x));
+   this.items=[...pending,...done];this.remaining=pending.length;
+  }else this.items=[...members];
+  this.members=members;
+ }
+ reset(){this.remaining=0;}
+ next(){
+  if(!this.items.length)return undefined;
+  if(!this.remaining)this.remaining=this.items.length;
+  // Lazy Fisher–Yates: the next draw is uniform among remaining items.
+  // Rounds are independent, so even a two-option pool can change order.
+  const i=Math.floor(this.random()*this.remaining),value=this.items[i],end=--this.remaining;
+  this.items[i]=this.items[end];this.items[end]=value;
+  return value;
+ }
+}

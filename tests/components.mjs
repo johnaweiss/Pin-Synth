@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createUpdateChecker,claimStartupUpdate} from '../src/js/update-checker.mjs';
+import {createUpdateChecker} from '../src/js/update-checker.mjs';
 import {readFileSync} from 'node:fs';
 import {mountEnvelopeEditors,octaveSemitoneText,bindConsoleDropdown,mountSaveControl,jogSpinnerRate,renderRepeatButton,followScrollTarget,setTransportIcon} from '../src/js/ui-components.mjs';
 import {mountPopupChrome,bindPopupPanel,popupOffset} from '../src/js/popup-panel.mjs';
@@ -324,13 +324,13 @@ check(followScrollTarget(0,1000,400,-100)===0&&followScrollTarget(500,1000,400,3
 check(followScrollTarget(200,1000,400,140)===340,'Follow centers an interior row');
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const rateMarkup=html.match(/<select id="scope-refresh-rate"[^>]*>(.*?)<\/select>/s)?.[1]??'';check([...rateMarkup.matchAll(/<option value="(\d+)"/g)].map(x=>Number(x[1])).join(',')===scopeRefreshRates.join(',')&&rateMarkup.includes('value="20" selected')&&scopeRefreshRates.at(-1)===240,'scope refresh selector includes 3–24 FPS and higher supported targets through 240');
-check((html.match(/class="popup-panel /g)||[]).length===11&&!html.includes('class="popup-grip"'),'all eleven popups use shared generated chrome');
+check((html.match(/class="popup-panel /g)||[]).length===12&&!html.includes('class="popup-grip"'),'all twelve popups use shared generated chrome');
 check(html.indexOf('id="matrix-tuners"')<html.indexOf('id="matrix-envelope-drawer"')&&html.indexOf('id="pin-pan-control"')<html.indexOf('id="pin-editor"')&&html.indexOf('id="pin-editor"')<html.indexOf('id="frequency-editor"'),'shared matrix tuner section above envelopes in pan/amplitude/frequency order');
 check((html.match(/src="src\/images\/logo.svg"/g)||[]).length===4&&html.indexOf('id="output-stop-audio"')>html.indexOf('id="output-screen-header"'),'shared logo on all four screens and stop-audio in Output');
 check(html.includes('class="scope-trigger-controls"><label>Trigger')&&html.includes('checked> Independent</label></div><label>Window'),'trigger and Independent checkbox share layout group');
 check((html.match(/<header class="palette-screen-header"/g)||[]).length===4&&html.includes('<h2>Output</h2>'),'uniform headers and Output title');
 check(/id="sequence-stop"[^>]*><\/button><button id="sequence-play-mode"[^>]*><\/button><button[^>]*id="sequence-play"/.test(html),'loop/once immediately precedes play/pause, with stop to its left');
-check(html.includes('id="matrix-step-indicator"')&&html.includes('id="matrix-return-step"')&&(html.match(/>Random Pitches<\/button>/g)||[]).length===2,'explicit step-edit indicator, return button and both Random Pitches labels');
+check(!html.includes('id="matrix-step-indicator"')&&!html.includes('id="matrix-return-step"')&&(html.match(/>Random Pitches<\/button>/g)||[]).length===2,'no step-edit indicator or return button; both Random Pitches labels');
 check(html.includes('id="scope-independent"')&&html.includes('<h2>Frequency Offset</h2>'),'independent trigger control and new frequency heading');
 const sharedCSS=readFileSync(new URL('../src/css/components.css',import.meta.url),'utf8');
 const screenCSS=readFileSync(new URL('../src/css/screens.css',import.meta.url),'utf8');
@@ -357,14 +357,14 @@ check(html.indexOf('id="projects-palette"')<html.indexOf('id="matrix-palette"')&
 check(html.includes('<synth-plist class="step-listbox" id="project-list"')&&!html.includes('import-modulation-demo-sequence'),'Projects shares the Power List and demo import is removed');
 check((html.match(/data-save-kind=/g)||[]).length===3&&['patch','sequence','project'].every(kind=>html.includes('data-save-kind="'+kind+'"'))&&!html.includes('id="save-new"'),'all three saving screens mount the same split component; no separate Matrix Save As');
 {
- let checksMade=0,reloads=0,online=true,version=138,available=null;
- const data=new Map(),session={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)};
- const checker=createUpdateChecker({currentVersion:137,fetchVersion:async()=>{checksMade++;return version;},online:()=>online,onAvailable:v=>available=v,claimStartup:v=>claimStartupUpdate(v,session),install:async()=>{reloads++;}});
- check(await checker.check(true)&&reloads===1&&available===true,'startup automatically installs newer available release');
- check(!await checker.check(true)&&reloads===1,'startup reload loop is prevented for same target version');
- version=139;await checker.check();check(reloads===1&&available===true,'opening menu can announce update but never auto reload active app');
- online=false;const before=checksMade;await checker.check(true);check(checksMade===before&&reloads===1,'offline startup skips network checks and keeps current version');
- online=true;version=137;await checker.check();check(available===false&&reloads===1,'current release clears update availability');
+ let checksMade=0,online=true,version=138,available=null;
+ const checker=createUpdateChecker({currentVersion:137,fetchVersion:async()=>{checksMade++;return version;},online:()=>online,onAvailable:v=>available=v});
+ await checker.check();check(checksMade===1&&available===true,'startup announces newer release');
+ version=139;await checker.check();check(checksMade===2&&available===true,'opening menu can announce an update');
+ online=false;const before=checksMade;await checker.check();check(checksMade===before,'offline startup skips network checks and keeps current version');
+ online=true;version=137;await checker.check();check(available===false,'current release clears update availability');
+ const app=readFileSync(new URL('../src/js/app.mjs',import.meta.url),'utf8');
+ check(app.indexOf("approve('Install update?")<app.indexOf('await reloadForUpdate()')&&(app.match(/await reloadForUpdate\(\)/g)||[]).length===1,'only the approved update action reloads the app');
  const pwa=readFileSync(new URL('../src/js/pwa.js',import.meta.url),'utf8');
  check(!pwa.includes('checkUpdate')&&!pwa.includes("'focus'"),'no focus listener or second background update checker');
 }

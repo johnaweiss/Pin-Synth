@@ -31,7 +31,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 
 ### Threads
 - **Editor (main thread):** `app.mjs` owns the interface, the state of the working patch and sequence, undo/redo, the libraries and projects.
-- **Audio engine (AudioWorklet):** `engine.mjs` renders every oscillator, LFO, envelope, modulation route, the sequencer transport, the mix, soft clipping and reverb. The engine does no storage work.
+- **Audio engine (AudioWorklet):** `engine.mjs` renders oscillators, LFOs, envelopes, modulation routes, soft clipping and reverb. Matrix and Sequencer playback run in independent processors in the same audio context, and both can be heard together. The engine does no storage work.
 - **Storage worker:** `archive-worker.mjs`, through `archive-client.mjs`, does all OPFS file access and whole-file MessagePack encoding and decoding off the editor thread.
 - **Shared version:** `version.mjs` holds `APPLICATION_VERSION`. The editor refuses an engine whose version differs and asks for a reload.
 
@@ -61,7 +61,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 - `popup-panel.mjs` / `ui-components.mjs`: shared popup chrome (move grip, close X, bottom resize grip) and the shared number spinner.
 - `envelope-graph.mjs`: the envelope editor (amplitude, or logarithmic frequency).
 - `transport.mjs`: pure transport math shared by audio rendering and visual playback.
-- `update-checker.mjs`: checks for a newer deployed version at startup (it may reload once, before editing begins) and when the main menu opens. It never polls.
+- `update-checker.mjs`: checks for a newer deployed version at startup and when the main menu opens. It never polls. Update approval is always required.
 
 ## Operations
 
@@ -103,7 +103,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 - Steps are arranged in rows of four. Each step has a pitch offset, a volume and a patch: a named patch, Random, Mute, Open or no patch. Current can't be assigned to a step. A new step has no patch assigned, and a Mute or Open step with no earlier patch returns to no patch when Mute or Open is turned off. A step with no patch plays nothing for its duration. A step whose saved patch is missing shows "Missing Patch" and plays nothing. A Random step plays nothing while no saved patch exists.
 - Sequence-owned settings: tempo (BPM), master pitch, Order (Forward / Random order), and Loop or Once.
 - Steps can be selected, duplicated, deleted, moved and copied (drag), and rows can be selected for row operations.
-- A step's patch can be opened in the Synthesizer and edited in an isolated session, then returned to the step.
+- **Edit patch** opens a step's saved patch in the Matrix. Selecting a step alone leaves the Matrix as it is.
 
 ### Output
 - Output level, reverb wet/tail, and a post-reverb stop.
@@ -128,7 +128,7 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
 
 ### Layout
 - The app shows one console at a time: Projects, Synthesizer, Sequencer or Output. Open a console from the main menu (☰, top right), or with Alt + arrow.
-- Each console has a header with the logo, the console name and the console's own toolbar. The Synthesizer shows no console name; during Edit patch it shows "Editing step N" there.
+- Each console has a header with the logo and its own toolbar. The Projects, Sequencer and Output headers also show the console name.
 - Panels are popups with a move grip at the top, a close button (×) and a resize grip at the bottom. Some stay open while you work in the console (main menu, saved patches, saved sequences, step pane). Dialogs (Settings, Duplicate, Import, Keyboard shortcuts, Envelope profiles) take focus until closed.
 - Every library (projects, patches, sequences, envelope profiles) uses the same list: a search field that accepts `*` wildcards, the list, and the actions Select (multi-select mode), Export All, Export current, Import and Delete. Choosing an item in the list acts on it immediately (load, play or assign).
 
@@ -218,7 +218,7 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
 #### Step pane
 ![Step pane](docs/gui/step-pane.png)
 - It opens from a step's patch button. Its title is "Step N · patch name"; clicking the title closes it.
-- Edit patch: open this step's patch in the Synthesizer for an isolated edit (see "Editing a step's patch" below). It is enabled only when the step's patch is a saved patch; for a Random step its tooltip says "Turn off Random Patch to edit this step".
+- Edit patch: open this step's saved patch in the Matrix and enable Step Preview. For a Random step its tooltip says "Turn off Random Patch to edit this step".
 - Duplicate: opens the Duplicate dialog (number of copies, inserted after the selection).
 - Mute: the step is silent. Open: the step continues the previous note. Solo: while any step is soloed, every non soloed step plays nothing; more than one step can be soloed. Solo is only available on steps that have an assigned and available patch or available random patches (not on Open, No patch or Missing Patch steps, or on Random steps when no saved patches exist). Auditioning is still available on non-soloed steps during pause/stop mode. Solo and Mute are mutually exclusive: Solo on a Mute step replaces Mute. A soloed Random step plays a random patch, the same as a non-soloed one.
 - All steps / Same patch: when one is on, changes made in the pane apply to every step, or to every step with the same patch, instead of only to the selected steps. Same patch is disabled when the step has no single patch. Changing the step selection turns both off.
@@ -252,17 +252,15 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
   - Set Tempo, Order and Pitch Offset, and Loop or Once.
   - Save names the sequence.
 - **Editing a step's patch (Edit patch):**
-  - In the step pane, click Edit patch. The Synthesizer opens with the step's patch and shows "Editing step N" ("Live editing step N" while the sequence is running, playing or paused) and Return to step.
-  - Edits are a temporary preview until you click Save or Save As.
-  - Return to step goes back to the Sequencer, with the step pane as it was. If there are unsaved changes, it first asks before discarding them.
-
-  ![Edit patch session](docs/gui/edit-patch-session.png)
-- **Playing:** Play in the Sequencer or Output header plays the sequence. During playback with no step selected, the Synthesizer shows "Matrix paused · Select a step to inspect or edit its patch".
+  - In the step pane, click Edit patch to load the saved patch into the Matrix.
+  - With Step Preview on, the Sequencer uses unsaved Matrix edits for steps playing that patch. Turn Step Preview off to hear the saved patch.
+  - Use Save to update the library and every step assigned to that patch. Save As to an existing name asks before overwriting it.
+  - Loading another patch or clicking New offers Save, Discard or Cancel when the Matrix has unsaved changes. Closing the browser tab uses the browser's confirmation.
+- **Playing:** Play in the Sequencer or Output header plays the sequence. Play in the Synthesizer plays the Matrix independently, including while the Sequencer is playing.
 
   ![Sequencer while playing](docs/gui/sequencer-playing.png)
   ![Synthesizer while the sequence plays](docs/gui/synthesizer-during-sequence.png)
 
-### Current behaviour that PENDING.md entries 2, 22 and 40 change
-- Selecting a step (its number, or its patch button) also loads that step's patch into the Synthesizer. While the step stays selected, opening the Synthesizer shows "Editing step N · patch" without Edit patch, and Matrix edits are stored in that step as its own copy of the patch. With the step pane's All steps or Same patch on, the copy goes into every step, or every step with the same patch.
-- During playback with no step selected, Synthesizer edits are stored in the sounding step's copy.
-- The Import dialog's "local sound edits" are those per-step copies.
+### Step patch editing behavior
+
+Selecting a step doesn't store edits, or make any direct edits to patches. Nor does "Edit patch" button -- it's supposed to load the patch in the matrix and switch to matrix, at which point any edits are applied to the hidden patch copy in all steps that use it, but not persisted to disk until user does save or save-as. If edits aren't persisted, then all steps that use the patch should revert to the persisted (pre-edits) copy.

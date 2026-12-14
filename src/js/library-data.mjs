@@ -38,10 +38,9 @@ export function planAppendNames(incoming,existing){
 }
 /** @param {any} a @param {Set<string>} deleted */
 export function sequenceUsesDeleted(a,deleted){
- return a.steps.some(s=>deleted.has(s.patch)||deleted.has(s.fixedPatch)||deleted.has(s.resumePatch)||Object.keys(s.drafts??{}).some(v=>deleted.has(v))||s.randomGroup?.some(v=>deleted.has(v)))
-  ||Object.keys(a.voiceDrafts??{}).some(v=>deleted.has(v));
+ return a.steps.some(s=>deleted.has(s.patch)||deleted.has(s.fixedPatch)||deleted.has(s.resumePatch)||s.randomGroup?.some(v=>deleted.has(v)));
 }
-/** Drop deleted patches from Random Groups, fixed patches and drafts. A step's own patch and
+/** Drop deleted patches from Random Groups and fixed patches. A step's own patch and
  * resume patch stay (shown as Missing Patch), and a Random step stays Random. Solo is dropped
  * where it is no longer available: its patch is deleted, or it is Random with no patch left.
  * @param {any} a @param {Set<string>} deleted @param {number} remaining saved patches left */
@@ -50,7 +49,6 @@ export function dropDeletedReferences(a,deleted,remaining){
  const steps=a.steps.map(s=>{
   const next={...s};
   if(deleted.has(next.fixedPatch))delete next.fixedPatch;
-  if(next.drafts){next.drafts=Object.fromEntries(Object.entries(next.drafts).filter(([voice])=>!deleted.has(voice)));if(!Object.keys(next.drafts).length)delete next.drafts;}
   if(next.randomGroup?.some(v=>deleted.has(v))){
    next.randomGroup=next.randomGroup.filter(v=>!deleted.has(v));
    // An emptied group means all saved patches.
@@ -60,9 +58,7 @@ export function dropDeletedReferences(a,deleted,remaining){
   if(JSON.stringify(next)===JSON.stringify(s))return s;
   changed=true;return next;
  });
- const drafts=a.voiceDrafts??{},voiceDrafts=Object.fromEntries(Object.entries(drafts).filter(([v])=>!deleted.has(v)));
- if(Object.keys(drafts).length!==Object.keys(voiceDrafts).length)changed=true;
- return changed?{...a,steps,voiceDrafts}:a;
+ return changed?{...a,steps}:a;
 }
 /** Restore reset settings, but preserve edits made since deletion.
  * @param {any} current @param {any} before @param {any} after */
@@ -81,45 +77,20 @@ export function undoUnassignedSteps(current,before,after){
   }
   return result;
  }):current.steps;
- const voiceDrafts={...current.voiceDrafts};
- for(const [v,p] of Object.entries(before.voiceDrafts??{}))if(!Object.hasOwn(after.voiceDrafts??{},v)&&!Object.hasOwn(voiceDrafts,v))voiceDrafts[v]=p;
- return {...current,steps,voiceDrafts};
-}
-
-
-/** An explicit named-patch overwrite supersedes older sound snapshots of that
- * voice. Keep every step setting, assignment, and other voice's draft intact.
- * @param {any} arrangement @param {string} voice */
-export function clearNamedPatchDrafts(arrangement,voice){
- let changed=false;
- const steps=arrangement.steps.map(step=>{
-  if(!Object.hasOwn(step.drafts??{},voice))return step;
-  const drafts={...step.drafts};delete drafts[voice];const next={...step};
-  if(Object.keys(drafts).length)next.drafts=drafts;else delete next.drafts;
-  changed=true;return next;
- });
- let voiceDrafts=arrangement.voiceDrafts;
- if(Object.hasOwn(voiceDrafts??{},voice)){voiceDrafts={...voiceDrafts};delete voiceDrafts[voice];changed=true;}
- return changed?{...arrangement,steps,voiceDrafts:voiceDrafts??{}}:arrangement;
+ return {...current,steps};
 }
 
 /** Rename the reference, not its sound or other step settings. */
 export function renamePatchReferences(a,oldName,newName){
  const before='saved:'+oldName,after='saved:'+newName;
  const voice=v=>v===before?after:v;
- const draftMap=drafts=>{
-  if(!drafts||!Object.hasOwn(drafts,before))return drafts;
-  return Object.fromEntries(Object.entries(drafts).map(([key,p])=>[voice(key),p?.name===oldName?{...p,name:newName}:p]));
- };
  let changed=false;
  const steps=a.steps.map(step=>{
   const next={...step};
   for(const k of ['patch','fixedPatch','resumePatch'])if(step[k]===before)next[k]=after;
   if(step.randomGroup?.includes(before))next.randomGroup=step.randomGroup.map(voice);
-  if(step.drafts)next.drafts=draftMap(step.drafts);
   if(Object.keys(next).every(k=>next[k]===step[k]))return step;
   changed=true;return next;
  });
- const drafts=draftMap(a.voiceDrafts);
- return changed||drafts!==a.voiceDrafts?{...a,steps,...(a.voiceDrafts?{voiceDrafts:drafts}:{})}:a;
+ return changed?{...a,steps}:a;
 }

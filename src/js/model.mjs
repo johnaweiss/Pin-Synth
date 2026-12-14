@@ -11,7 +11,7 @@ import { clampEnvelopeTimes } from './envelope-time.mjs';
 /** @typedef {{source:number,row:number,gain:number,ampEnv?:Envelope}} Pin */
 /** @typedef {{name:string,frequency:number[],pins:Pin[],envelopes?:{key:string,ampEnv:Envelope}[],sourceEnvs?:Envelope[],masterEnv?:Envelope,centerScalePercent?:number}} Patch */
 /** @typedef {{pitch:number,patch:string,fixedPatch?:string,randomGroup?:string[],randomPitch?:boolean,volume?:number,softClip?:boolean}} SequenceStep */
-/** @typedef {{tempo:number,masterPitch:number,mode:string,steps:SequenceStep[],voiceDrafts?:Record<string,Patch>}} Sequence */
+/** @typedef {{tempo:number,masterPitch:number,mode:string,steps:SequenceStep[]}} Sequence */
 /** @typedef {{name:string,sequence:Sequence}} SavedSequence */
 
 export const topology=createTopology();
@@ -149,8 +149,7 @@ export function exportHeader(kind,scope='all'){return {format:exchangeFormat,ver
 export function validSequenceItem(item){
  const a=item?.sequence,p=readPerformanceData(a);
  return typeof item?.name==='string'&&item.name.length>0&&item.name.length<=80&&a&&Number.isFinite(p.tempo)&&
-  Number.isFinite(p.masterPitch)&&Array.isArray(a.steps)&&a.steps.length<=100000&&a.steps.every(step=>step&&Number.isFinite(step.pitch)&&typeof step.patch==='string'&&(!step.randomGroup||Array.isArray(step.randomGroup)&&step.randomGroup.every(v=>typeof v==='string'))&&(!step.drafts||typeof step.drafts==='object'&&Object.values(step.drafts).every(validPreset)))&&
-  (!a.voiceDrafts||typeof a.voiceDrafts==='object'&&Object.values(a.voiceDrafts).every(validPreset));
+  Number.isFinite(p.masterPitch)&&Array.isArray(a.steps)&&a.steps.length<=100000&&a.steps.every(step=>step&&Number.isFinite(step.pitch)&&typeof step.patch==='string'&&(!step.randomGroup||Array.isArray(step.randomGroup)&&step.randomGroup.every(v=>typeof v==='string')));
 }
 export function decodeBundle(data,kind){
  if(!data||data.format!==exchangeFormat||data.version!==1||!Number.isInteger(data.applicationVersion)||data.kind!==kind||

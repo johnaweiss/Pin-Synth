@@ -259,3 +259,12 @@ Note: these audio losses are caused by the user's other Bluetooth devices interr
 - Mute/Open off (committed): a Mute or Open step with no earlier patch returns to nothing when Mute or Open is turned off (v156 used Current); Random Patch off with no earlier patch also returns to nothing.
 - Current removal (committed): sequences no longer hold a copy of Current (sequence.currentPatch), and the shared-Current editing code (one copy of Matrix edits shared by every Current step: sharedCurrentEdit, rememberSharedCurrentPatch, step.drafts.current) is removed, so the app creates no new data holding Current. The engine no longer holds or plays Current: a step whose chosen patch is unavailable plays nothing. Loading a sequence no longer changes the Matrix. While a sequence runs, Matrix edits made with no step patch sounding are neither stored in a step nor sent to the engine.
 - Matrix sends restored (committed): while a sequence plays with no step selected, the Matrix again sends its 'patch' message to the engine, as before the Current removal. This supersedes "nor sent to the engine" in the "Current removal" entry for those edits.
+
+## Matrix patch editing and playback (committed)
+
+- Completed entries 2, 22, and 40 together. Selecting a step leaves the Matrix unchanged. Edit patch loads the assigned saved patch into the Matrix and enables Step Preview. The isolated edit session and sounding-step readouts were removed.
+- Matrix and Sequencer playback use independent audio processors and can sound together. Stopping either source leaves the other playing. The oscilloscope receives their combined signal before reverb.
+- Named and Random Patch copies are prepared in memory. Random groups advance when a patch plays, and the app supplies the next choice. Saved sequences and exports no longer carry edited patch copies.
+- Step Preview applies unsaved Matrix settings to steps playing the same saved patch. Turning preview off or leaving the edit without saving restores the saved sound. Save and confirmed Save As overwrites refresh the corresponding step copies.
+- Loading another patch or clearing the Matrix offers Save, Discard, or Cancel. Closing the tab uses the browser's confirmation. Installing an update through the app requires approval.
+- Isolated Chromium checks covered concurrent audio, independent stops, Step Preview, Save As overwrite, Cancel, and the dry oscilloscope connection. Node regression and component checks passed.

@@ -7,6 +7,7 @@ export function exercise(){
  const els=new Map();const get=id=>{if(!els.has(id))els.set(id,{disabled:false,hidden:false,textContent:'',title:'',dataset:{},classList:{add(){},toggle(){}},setAttribute(k,v){this[k]=v},getAttribute(k){return this[k]},removeAttribute(k){delete this[k]}});return els.get(id)};
  globalThis.document={getElementById:get};
  lazyRendering=true;activePalette='output-palette';sequence={steps:[{patch:'random'},{patch:'saved:Other'},{patch:'mute'}],masterPitch:0};
+ presets=[{name:'Resolved random'},{name:'Other'},{name:'Before edit'}];
  seqStarting=false;seqRunning=false;seqPaused=false;busy=false;running=false;tailing=false;seqLastNote=null;seqId=77;seqLayoutRevision=1;seqSelected=1;seqActive=-1;
  const state=()=>({text:get('output-playback').textContent,icon:get('output-sequence-play')['data-icon'],label:get('output-sequence-play')['aria-label'],playDisabled:get('output-sequence-play').disabled,stopDisabled:get('output-sequence-stop').disabled});
  renderSequenceTransport();const stopped=state();

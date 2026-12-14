@@ -268,9 +268,8 @@ body:has(#sequencer-panel:not([hidden])){min-width:385px}
 /* Stable two-line status area: no row-height changes from long DSP messages. */
 .matrix-stats{height:2.6em;min-height:2.6em;align-items:center;overflow:hidden;font-size:.78rem}
 .matrix-stat-lines{display:grid;grid-template-rows:1.3em;min-width:0}
-.matrix-stat-lines #matrix-context,.matrix-stat-lines #matrix-signal{grid-row:1}
-.matrix-stat-lines #matrix-context:not([hidden])~#matrix-signal{visibility:hidden}
-.matrix-stat-lines #matrix-context,.matrix-stat-lines #matrix-signal{font-size:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3;max-height:none;margin:0}
+.matrix-stat-lines #matrix-signal{grid-row:1}
+.matrix-stat-lines #matrix-signal{font-size:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3;max-height:none;margin:0}
 .matrix-stats .matrix-note{flex-wrap:nowrap;white-space:nowrap}
 .matrix-palette .matrix-scroll table{min-width:max(410px,calc(100px + var(--matrix-inputs,9)*58px))}
 .matrix-scroll thead .outhead{position:sticky;right:0;z-index:8;background:var(--c-28372e,#28372e)}
