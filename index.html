@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en" data-version="161">
+<html lang="en" data-version="162">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#15191c">
-<title>Pin Synth v161</title>
+<title>Pin Synth v162</title>
 <link rel="manifest" href="/Pin-Synth/manifest.webmanifest?v=4">
 <link rel="apple-touch-icon" href="./src/images/icon-192.png">
 <link rel="icon" href="./src/images/icon-192.png" type="image/png">
@@ -160,7 +160,7 @@
  <section class="panel palette output-panel" id="output-palette" aria-label="Output" hidden>
   <header class="palette-screen-header" id="output-screen-header"><div class="console-heading"><h1 class="console-brand" data-app-brand><img src="src/images/logo.svg" alt="Pin Synth" width="832" height="251"></h1><h2>Output</h2></div><div class="console-actions"><div class="labeled-transport" role="group" aria-label="Sequencer transport"><div class="labeled-transport-buttons"><button class="play seq-play icon-button" data-icon="play" id="output-sequence-play" type="button" disabled aria-label="Play sequence"></button><button class="save-button icon-button" data-icon="stop" id="output-sequence-stop" type="button" disabled aria-label="Stop sequence"></button></div><span>Sequencer</span></div><div class="labeled-transport" role="group" aria-label="Output audio"><button id="output-stop-audio" type="button" class="save-button icon-button" data-icon="stop" aria-label="Stop audio after reverb" title="Stop audio after reverb" disabled></button><span>Output</span></div><button type="button" class="reverb-unlock" id="reverb-unlock" aria-pressed="false" aria-label="Unlock reverb" disabled>Unlock</button></div></header>
   <div class="output-scroll" id="output-scroll"><div class="output-controls">
-   <div class="control control-wide"><label for="output-volume">Output volume <output id="output-value"></output></label><input class="horizontal-slider" type="range" id="output-volume" disabled><div class="output-clipping"><button class="seq-tool" id="output-soft-clip" type="button" aria-label="Output soft clipping" aria-pressed="true" disabled>Soft clip: ON</button><span id="output-clip-light" role="img" aria-label="Soft clipping inactive">CLIP</span></div></div>
+   <div class="control control-wide"><label for="output-volume">Output volume <output id="output-value"></output></label><input class="horizontal-slider" type="range" id="output-volume" disabled><div class="output-clipping"><button class="seq-tool" id="output-soft-clip" type="button" aria-label="Output soft clipping" aria-pressed="true" disabled>Soft clip: ON</button><span id="output-clip-light" role="img" aria-label="Output within full scale">CLIP</span></div></div>
    <div class="control"><label for="wet">Reverb wet <output id="wet-value"></output></label><input class="horizontal-slider" type="range" id="wet" disabled></div>
    <div class="control"><label for="tail">Reverb tail <output id="tail-value"></output></label><input class="horizontal-slider" type="range" id="tail" disabled></div>
   </div>

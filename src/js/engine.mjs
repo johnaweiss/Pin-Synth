@@ -1,5 +1,5 @@
 import { APPLICATION_VERSION } from './version.mjs';
-import { OutputStageOutput, SynthOutput } from './engine-outputs.mjs';
+import { OutputStageOutput, SynthOutput, OUTPUT_CLIP_LOOKAHEAD_FRAMES } from './engine-outputs.mjs';
 import { frameAtBeat, stepAtBeat, positionAtFrame, ShuffleBag } from './transport.mjs';
 import { topology, createTopology } from './topology-v103.mjs';
 import { clampEnvelopeTimes } from './envelope-time.mjs';
@@ -1662,43 +1662,70 @@ class PatchEngine extends AudioWorkletProcessor {
   this.port.postMessage({type:'diagnostic-render-timing',fields:['contextFrame','capturedFrames','renderMilliseconds','sourceRunning'],rows:this.diagnosticTiming});this.diagnosticTiming=[];
  }
 }
+const clipLookahead=OUTPUT_CLIP_LOOKAHEAD_FRAMES,clipWindowLength=2*clipLookahead+1,clipMaxKneeWidth=.01;
+const clipShoulder=Array.from({length:clipLookahead+1},(_,distance)=>{
+ const t=distance/clipLookahead;return 1-t*t*(3-2*t);
+});
 // The only clip stage, fed by the combined post-reverb stereo mix.
 class OutputStage extends AudioWorkletProcessor {
  constructor({processorOptions}={}){
   super();
   this.enabled=processorOptions?.softClip!==false;
-  this.clipped=false;this.active=false;this.activeUntil=0;
+  this.windows=[new Float32Array(clipWindowLength),new Float32Array(clipWindowLength)];
+  this.lastOverload=[-Infinity,-Infinity];this.cursor=0;
+  this.active=false;this.activeUntil=0;
   this.port.onmessage=({data})=>{
    if(data.type!=='output-soft-clip')return;
    this.enabled=data.enabled;
-   if(!this.enabled){this.activeUntil=0;this.report(false);}
    this.port.postMessage({type:'diagnostic-output-soft-clip',enabled:this.enabled,frame:currentFrame});
   };
  }
- // Peak-only quadratic knee, with unit slope at .99 FS and zero slope at 1.01 FS.
- sample(value){
+ // Round only the shoulders next to actual overloads on this channel.
+ roundedPeak(value,window,center){
   const amplitude=Math.abs(value);
-  if(!this.enabled)return clamp(value,-1,1);
-  if(amplitude<=.99)return value;
-  this.clipped=true;
-  const excess=amplitude-.99;
-  return Math.sign(value)*(amplitude>=1.01?1:amplitude-25*excess*excess);
+  if(amplitude<=1-clipMaxKneeWidth||amplitude>=1+clipMaxKneeWidth)return clamp(value,-1,1);
+  const polarity=Math.sign(value);
+  let width=clamp(2*(amplitude-1),0,clipMaxKneeWidth);
+  for(let direction=-1;direction<=1;direction+=2){
+   for(let distance=1;distance<clipLookahead;distance++){
+    const nearby=polarity*window[(center+direction*distance+clipWindowLength)%clipWindowLength];
+    if(nearby<=1-clipMaxKneeWidth)break;
+    const peakWidth=clamp(2*(nearby-1),0,clipMaxKneeWidth);
+    width=Math.max(width,peakWidth*clipShoulder[distance]);
+   }
+  }
+  const excess=amplitude-(1-width);
+  if(excess<=0||excess>=2*width)return clamp(value,-1,1);
+  return polarity*Math.min(1,amplitude-excess*excess/(4*width));
  }
  report(active){
   if(active===this.active)return;
-  this.active=active;this.port.postMessage({type:'soft-clip-activity',active});
+  this.active=active;this.port.postMessage({type:'output-clip-activity',active});
  }
  process(inputs,outputs){
-  this.clipped=false;
   const output=outputs[0],input=inputs[0];
+  const frames=output[0]?.length??0,start=currentFrame;
+  let overloaded=false;
   for(let channel=0;channel<output.length;channel++){
-   const source=input?.[channel],destination=output[channel];
-   if(!source){destination.fill(0);continue;}
-   for(let i=0;i<destination.length;i++)destination[i]=this.sample(source[i]);
+   const source=input?.[channel],destination=output[channel],window=this.windows[channel];
+   let cursor=this.cursor,lastOverload=this.lastOverload[channel];
+   for(let i=0;i<frames;i++){
+    const incoming=source?.[i]??0;
+    const frame=start+i;
+    if(Math.abs(incoming)>1){overloaded=true;lastOverload=frame;}
+    window[cursor]=incoming;
+    const center=(cursor+clipWindowLength-clipLookahead)%clipWindowLength;
+    const sample=window[center];
+    destination[i]=this.enabled&&frame-lastOverload<2*clipLookahead
+      ?this.roundedPeak(sample,window,center):clamp(sample,-1,1);
+    cursor=(cursor+1)%clipWindowLength;
+   }
+   this.lastOverload[channel]=lastOverload;
   }
+  this.cursor=(this.cursor+frames)%clipWindowLength;
   // Hold a brief peak long enough to see the lamp, reporting changes only.
-  if(this.clipped)this.activeUntil=currentFrame+(output[0]?.length??0)+Math.round(sampleRate*.1);
-  this.report(currentFrame<this.activeUntil);
+  if(overloaded)this.activeUntil=start+frames+Math.round(sampleRate*.1);
+  this.report(start<this.activeUntil);
   return true;
  }
 }

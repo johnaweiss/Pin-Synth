@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createTopology,topologyStamp} from '../src/js/topology-v103.mjs';
 import {parseIni} from '../src/js/model.mjs';
+import {OUTPUT_CLIP_LOOKAHEAD_FRAMES} from '../src/js/engine-outputs.mjs';
 
 const config=parseIni(readFileSync(new URL('../src/config.ini',import.meta.url),'utf8'));
 globalThis.sampleRate=48000;
@@ -20,41 +21,60 @@ const pins=[{source:0,pan:-1},{source:4,pan:1}].map(pin=>({...pin,row:topology.o
 const patch={name:'Output check',topology:topologyStamp(topology),frequency:[250,250],pins,masterEnv:hold,sourceEnvs:[hold,hold]};
 const pair=(length=128)=>[new Float32Array(length),new Float32Array(length)];
 const send=(worklet,data)=>worklet.port.onmessage({data});
-const activity=worklet=>worklet.messages.filter(m=>m.type==='soft-clip-activity').map(m=>m.active);
-const expected=value=>{
- const amplitude=Math.abs(value);
- return amplitude<=.99?value:Math.sign(value)*(amplitude>=1.01?1:amplitude-25*(amplitude-.99)**2);
-};
+const activity=worklet=>worklet.messages.filter(m=>m.type==='output-clip-activity').map(m=>m.active);
+const hardBound=value=>Math.max(-1,Math.min(1,value));
+const lookahead=OUTPUT_CLIP_LOOKAHEAD_FRAMES;
 function engine(factor=1,volume=1){
  return new Engine({processorOptions:{...patch,frequencies:patch.frequency,volume,wet:0,decay:1.2,
   oversampling:factor,modulation:config.modulation}});
 }
 
-{
- const stage=new OutputStage();
- const values=Float32Array.from({length:40001},(_,i)=>(i-20000)/10000);
- const output=pair(values.length);
- stage.process([[values,values]], [output]);
- let maxError=0;
- for(let i=0;i<values.length;i++)maxError=Math.max(maxError,Math.abs(output[0][i]-expected(values[i])));
- assert.ok(maxError<3.1e-8);
- assert.deepEqual(output[0],output[1]);
- assert.deepEqual(activity(stage),[true]);
- send(stage,{type:'output-soft-clip',enabled:false});
- stage.process([[values,values]], [output]);
- assert.ok(output[0].every((value,i)=>value===Math.max(-1,Math.min(1,values[i]))));
- assert.deepEqual(activity(stage),[true,false]);
- console.log('PASS shared knee transfer curve and hard safety bound during bypass');
+function renderStage(stage,input){
+ const rendered=pair(input[0].length+lookahead);
+ for(let blockStart=0;blockStart<rendered[0].length;blockStart+=128){
+  globalThis.currentFrame=blockStart;
+  const block=rendered.map(channel=>channel.subarray(blockStart,blockStart+128));
+  stage.process([input.map(channel=>channel.subarray(blockStart,blockStart+128))],[block]);
+ }
+ return rendered.map(channel=>channel.subarray(lookahead));
+}
 
- const brief=new OutputStage();
- brief.process([[Float32Array.of(.997),Float32Array.of(0)]],[pair(1)]);
- globalThis.currentFrame=4480;
- brief.process([], [pair()]);
- assert.deepEqual(activity(brief),[true]);
- globalThis.currentFrame=4864;
- brief.process([], [pair()]);
- assert.deepEqual(activity(brief),[true,false]);
- console.log('PASS clip light holds a brief peak and clears when the hold expires');
+{
+ const fullScale=Float32Array.from({length:400},(_,i)=>Math.sin(i*Math.PI/48));
+ const input=[fullScale,fullScale.map(sample=>-sample)];
+ const stage=new OutputStage();
+ const output=renderStage(stage,input);
+ assert.ok(output.every((channel,k)=>channel.every((sample,i)=>sample===input[k][i])));
+ assert.deepEqual(activity(stage),[]);
+ console.log('PASS exact stereo waveform preservation and no CLIP light at a full-scale peak');
+}
+{
+ const input=pair(384);
+ input[0].set([1,.5,.998,1.06,.998,-1],125);
+ input[0].set([-1,-.5,-.998,-1.06,-.998,1],248);
+ input[1].fill(.999);
+ const clean=()=>new OutputStage({processorOptions:{softClip:false}});
+ const stage=new OutputStage(),bypassed=clean();
+ const rounded=renderStage(stage,input),bounded=renderStage(bypassed,input);
+ assert.ok(bounded.every((channel,k)=>channel.every((sample,i)=>sample===hardBound(input[k][i]))));
+ const shoulders=new Set([127,129,250,252]);
+ for(let i=0;i<input[0].length;i++){
+  const value=rounded[0][i],bound=bounded[0][i];
+  if(shoulders.has(i))assert.ok(Math.sign(value)===Math.sign(bound)&&Math.abs(value)<Math.abs(bound));
+  else assert.equal(value,bound);
+  assert.equal(rounded[1][i],input[1][i]);
+ }
+ assert.deepEqual(activity(stage),[true]);
+ assert.deepEqual(activity(bypassed),[true]);
+ send(stage,{type:'output-soft-clip',enabled:false});
+ assert.deepEqual(activity(stage),[true]);
+ globalThis.currentFrame=4500;
+ stage.process([], [pair()]);
+ assert.deepEqual(activity(stage),[true]);
+ globalThis.currentFrame=5300;
+ stage.process([], [pair()]);
+ assert.deepEqual(activity(stage),[true,false]);
+ console.log('PASS bounded output, rounded shoulders across block boundaries, isolated stereo channels, and CLIP in either switch position');
 }
 
 {
@@ -72,13 +92,13 @@ function engine(factor=1,volume=1){
 
 for(const factor of [1,2,4,8]){
  globalThis.currentFrame=0;
- const matrix=engine(factor,.4),sequence=engine(factor,.3),stage=new OutputStage();
+ const matrix=engine(factor,.4),sequence=engine(factor,.31),stage=new OutputStage();
  send(matrix,{type:'matrix-start',patch,id:1});
  send(sequence,{type:'sequence-config',tempo:60,masterPitch:0,mode:'forward',playMode:'loop',
   steps:[{patch:'saved:'+patch.name,pitch:0,volume:2}],patches:[patch]});
  send(sequence,{type:'sequence-start',id:2,startIndex:0});
  const peaks={matrix:0,sequence:0,mix:0,enabled:0,bypass:0};
- let correct=true,scopeMatches=true;
+ let correct=true,scopeMatches=true,roundedPeak=false,previousMix=pair();
  for(let block=0;block<180;block++){
   globalThis.currentFrame=block*128;
   if(block===120)send(stage,{type:'output-soft-clip',enabled:false});
@@ -86,19 +106,21 @@ for(const factor of [1,2,4,8]){
   matrix.process([], [matrixOut,matrixScope]);sequence.process([], [seqOut,seqScope]);
   const mix=matrixOut.map((channel,k)=>channel.map((sample,i)=>sample+seqOut[k][i]));
   const output=pair();stage.process([mix], [output]);
-  if(block<60)continue;
-  for(let k=0;k<output.length;k++)for(let i=0;i<output[k].length;i++){
-   const dry=mix[k][i],played=output[k][i],enabled=block<120;
-   correct&&=Math.abs(played-(enabled?expected(dry):Math.max(-1,Math.min(1,dry))))<3.1e-8;
+  if(block>=60)for(let k=0;k<output.length;k++)for(let i=0;i<output[k].length;i++){
+   const dry=i>=lookahead?mix[k][i-lookahead]:previousMix[k][128+i-lookahead];
+   const played=output[k][i],enabled=block<120,bound=hardBound(dry);
+   correct&&=Math.abs(played)<=1&&((enabled&&Math.abs(dry)>.99)||played===bound);
+   if(enabled&&played!==bound)roundedPeak=true;
    scopeMatches&&=matrixScope[k][i]===matrixOut[k][i]&&seqScope[k][i]===seqOut[k][i];
    peaks.matrix=Math.max(peaks.matrix,Math.abs(matrixOut[k][i]));
    peaks.sequence=Math.max(peaks.sequence,Math.abs(seqOut[k][i]));
    peaks.mix=Math.max(peaks.mix,Math.abs(dry));
    const mode=enabled?'enabled':'bypass';peaks[mode]=Math.max(peaks[mode],Math.abs(played));
   }
+  previousMix=mix;
  }
- assert.ok(correct&&scopeMatches);
- assert.ok(peaks.matrix<.99&&peaks.sequence<.99&&peaks.mix>.99);
- assert.deepEqual(activity(stage),[true,false]);
+ assert.ok(correct&&scopeMatches&&roundedPeak);
+ assert.ok(peaks.matrix<1&&peaks.sequence<1&&peaks.mix>1);
+ assert.deepEqual(activity(stage),[true]);
  console.log('PASS '+factor+'× DSP: combined signal engages the output knee; one bypass applies to both sources',peaks);
 }

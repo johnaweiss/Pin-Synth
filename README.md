@@ -46,7 +46,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 - The DSP rate is 1×, 2×, 4× or 8× the device rate. Downsampling comes before the device-rate reverb.
 - **20 Hz floor:** an audio oscillator's effective center frequency (center × global Frequency Offset × sequencer pitch) never goes below 20 Hz. Frequency envelopes and FM, feedback FM included, apply after the floor, so they can go below it. LFOs are not floored.
 - Oscillators and LFOs output exactly zero at zero instantaneous frequency.
-- The shared Output stage applies a peak-only soft-clipping knee at 0.99 FS to the combined Matrix and Sequencer signal. **Soft clip: OFF** bypasses the knee for the whole mix. The final full-scale safety clamp remains active.
+- Waveforms that peak at or below full scale pass unchanged. The shared Output stage rounds only overloaded peaks and their nearby shoulders. **Soft clip: OFF** bypasses the rounding for the whole mix. The final full-scale safety clamp remains active.
 - The reverb's wet and dry sends are independent.
 
 ### Storage
@@ -237,7 +237,7 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
 ### Output console
 ![Output](docs/gui/output.png)
 - Header: Sequencer Play/Pause and Stop, and Output stop (stop audio after the reverb). Unlock/Unlocked makes the reverb settings and wet send independent of the amplitude envelopes.
-- Output volume, Reverb wet, Reverb tail, and audio device and playback measurements. **Soft clip** switches the shared output knee, and the red **CLIP** light shows when it engages.
+- Output volume, Reverb wet, Reverb tail, and audio device and playback measurements. **Soft clip** switches the shared output knee. The red **CLIP** light shows when the mixed signal exceeds full scale before limiting, in either switch position.
 - Oscilloscope with these settings: Version, Refresh rate, Resolution, Frame method, Trace width, Trace brightness, Black duration, Trigger, Independent, Window, Cycles and Range. Freeze holds the image. While the sequence plays, it shows the playing step and patch.
 
 ![Output while the sequence plays](docs/gui/output-playing.png)

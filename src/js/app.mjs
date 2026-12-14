@@ -15,7 +15,7 @@ import { clampEnvelopeTimes } from './envelope-time.mjs';
 import { registerEnvelopeGraph, shiftEnvelopeLevels, shiftFrequencyEnvelope } from './envelope-graph.mjs';
 import {builtinProfiles,builtinNames,isBuiltinProfile,profileBundle,decodeProfileBundle} from './envelope-profiles.mjs';
 import { ScopeComparison } from './scope-comparison.mjs';
-import { OutputStageOutput, SynthOutput } from './engine-outputs.mjs';
+import { OutputStageOutput, SynthOutput, OUTPUT_CLIP_LOOKAHEAD_FRAMES } from './engine-outputs.mjs';
 import {PinScope} from './pin-scope.mjs';
 import { bindNumberSpinner, octaveSemitoneText, mountEnvelopeEditors, mountConsoleToolbar, mountSaveControl, mountLibraryNameDialog, bindConsoleDropdown, renderRepeatButton, setTransportIcon, followScrollTarget } from './ui-components.mjs';
 import { createPersistentStore } from './storage.mjs';
@@ -1135,9 +1135,9 @@ function toggleReverb(){
  send('reverb-unlock',{value:reverbUnlocked});renderReverbMode();commitProjectOutput(before);
 }
 function renderClipLight(){
- const lamp=$('output-clip-light'),active=outputSoftClip&&outputClipActive;
- lamp.setAttribute('data-active',String(active));
- lamp.setAttribute('aria-label',active?'Soft clipping active':'Soft clipping inactive');
+ const lamp=$('output-clip-light');
+ lamp.setAttribute('data-active',String(outputClipActive));
+ lamp.setAttribute('aria-label',outputClipActive?'Output over full scale':'Output within full scale');
 }
 function renderOutputSoftClip(){
  const button=$('output-soft-clip');
@@ -3971,7 +3971,8 @@ function presentSequenceNotes(){
  if(seqPaused||seqAwaitingResume)return;
  if(ctx&&seqTransportSegments.length){
   const now=performance.now(),diagnostics=deviceClockDiagnostics(ctx,now);
-  const clock=outputFrameAt({...diagnostics,sampleRate:ctx.sampleRate,previousFrame:seqDisplayFrame,processingDelayFrames:activeDSPFactor>1?24:0});
+  const processingDelayFrames=(activeDSPFactor>1?24:0)+OUTPUT_CLIP_LOOKAHEAD_FRAMES;
+  const clock=outputFrameAt({...diagnostics,sampleRate:ctx.sampleRate,previousFrame:seqDisplayFrame,processingDelayFrames});
   const frame=clock.frame;
   const renderFrame=renderFrameAt(ctx.currentTime,ctx.sampleRate);
   // Transport segments are re-anchored on resume and tempo changes; an
@@ -4452,7 +4453,7 @@ async function startPlayback(mode='matrix',audition=null){
    const stage=outputStage=new AudioWorkletNode(audio,'patch-output-stage',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:'explicit',channelInterpretation:'discrete',processorOptions:{softClip:outputSoftClip}});
    stage.port.onmessage=({data:m})=>{
     if(outputStage!==stage||acceptDiagnostic(capture,m))return;
-    if(m.type==='soft-clip-activity'){outputClipActive=m.active;renderClipLight();}
+    if(m.type==='output-clip-activity'){outputClipActive=m.active;renderClipLight();}
    };
    stage.onprocessorerror=e=>{if(outputStage===stage)failSequenceAudio(e?.message??'Output stage processor error','processor-error');};
    safety.connect(stage);

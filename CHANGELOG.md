@@ -1,5 +1,10 @@
 # Changelog
 
+## v162 — full-scale output clipping
+
+- **Committed, entry 39:** The CLIP light measures the combined signal before limiting and lights above full scale in either switch position. Signals peaking at or below full scale pass unchanged. An eight-sample lookahead rounds the immediate shoulders of overloaded peaks while bounding output at full scale.
+- Verified exact unity-peak playback and localized rounding in the DSP tests. Chromium verified the CLIP light in both switch positions and offline playback following an approved v161 update.
+
 ## v161 — shared output soft clipping
 
 - **Committed, entry 4:** Matrix and Sequencer mix before the Output stage's single soft knee. Output has one bypass and a red CLIP light. Removed the Sequencer's per-step clipping control and code.
