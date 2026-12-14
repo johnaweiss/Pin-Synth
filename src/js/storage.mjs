@@ -79,6 +79,12 @@ export function createPersistentStore(options={}){
    mode='indexeddb';return mode;
   }catch(e){db?.close();db=null;values.clear();restored.patch=[];restored.sequence=[];known.patch=[];known.sequence=[];report(e);return mode;}
  }
+ async function purge(onBlocked){
+  const req=factory.deleteDatabase(dbName);
+  req.onblocked=onBlocked;
+  await request(req);
+  journal?.removeItem(recoveryKey);
+ }
  /** Return the boot snapshot or latest value, with no synchronous DB read. */
  function read(key,fallback){return values.get(key)??fallback;}
  /** @param {UndoKind} kind */
@@ -157,5 +163,5 @@ export function createPersistentStore(options={}){
    else journal.removeItem(recoveryKey);
   }catch(e){report(Error('Unable to checkpoint pending edits: '+(e?.message??e)));}
  }
- return {open,read,write,remove,readUndo,syncUndo,resetUndo,hold,release,flush,checkpoint};
+ return {open,purge,read,write,remove,readUndo,syncUndo,resetUndo,hold,release,flush,checkpoint};
 }

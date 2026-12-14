@@ -17,5 +17,5 @@ export function createArchiveClient({WorkerClass=globalThis.Worker}={}){
    try{worker.postMessage({op,id,...args});}catch(e){pending.delete(id);reject(e);}
   });
  }
- return {open:()=>call('open'),store:(value,verify=false)=>call('store',{value,verify}),read:file=>call('read',{file}),file:file=>call('file',{file}),remove:file=>call('remove',{file}),encode:value=>call('encode',{value}),encodeRecords:value=>call('encodeRecords',{value}),decodeRecords:value=>call('decodeRecords',{value}),decode:value=>call('decode',{value}),decodeProjects:value=>call('decodeProjects',{value}),close:()=>fail(Error('Storage worker closed.'))};
+ return {open:()=>call('open'),purge:()=>call('purge'),store:(value,verify=false)=>call('store',{value,verify}),read:file=>call('read',{file}),file:file=>call('file',{file}),remove:file=>call('remove',{file}),encode:value=>call('encode',{value}),encodeRecords:value=>call('encodeRecords',{value}),decodeRecords:value=>call('decodeRecords',{value}),decode:value=>call('decode',{value}),decodeProjects:value=>call('decodeProjects',{value}),close:()=>fail(Error('Storage worker closed.'))};
 }

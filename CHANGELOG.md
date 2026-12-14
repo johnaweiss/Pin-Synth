@@ -1,5 +1,9 @@
 # Changelog
 
+## v159 — pre-release purge screen
+
+- **Committed, entry 38:** Upgrades from releases before v158 show Purge before opening object storage. The button purges the pre-release data and restarts Pin Synth, including offline. A v158 upgrade retains its data and opens normally.
+
 ## v158 — draft naming
 
 - **Committed:** Project saves and exports use `draftProject` for staged project libraries, and the project index uses `hasDraftProject`.

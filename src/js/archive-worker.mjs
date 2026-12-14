@@ -1,13 +1,21 @@
 import {encodeArchive,decodeArchive,equalArchive} from './archive-codec.mjs';
 import {decodeProjects} from './projects.mjs';
 // OPFS access and all full-file codec work happen outside the editor thread.
+const projectDirectory='pin-synth-projects-v2';
 let directory;
-async function root(){return directory??=await (await navigator.storage.getDirectory()).getDirectoryHandle('pin-synth-projects-v2',{create:true});}
+async function root(){return directory??=await (await navigator.storage.getDirectory()).getDirectoryHandle(projectDirectory,{create:true});}
 function validFile(name){if(typeof name!=='string'||!/^[a-f0-9-]{36}\.msgpack$/.test(name))throw Error('Invalid project storage key.');return name;}
 async function readFile(file){return (await (await root()).getFileHandle(validFile(file))).getFile();}
 async function run({op,value,file,verify=false}){
  switch(op){
   case 'open': await root();return true;
+  case 'purge': {
+   const origin=await navigator.storage.getDirectory();
+   try{await origin.removeEntry(projectDirectory,{recursive:true});}
+   catch(e){if(e.name!=='NotFoundError')throw e;}
+   directory=undefined;
+   return true;
+  }
   case 'encode': return encodeArchive(value);
   case 'encodeRecords': return value.map(([key,record])=>[key,encodeArchive(record)]);
   case 'decodeRecords': return value.map(([key,bytes])=>[key,decodeArchive(bytes)]);

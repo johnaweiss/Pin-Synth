@@ -1,5 +1,6 @@
-const CACHE = 'pin-synth-v158';
+const CACHE = 'pin-synth-v159';
 const version = CACHE.slice('pin-synth-v'.length);
+const compatibleStorageSince = 158;
 const ASSETS = [
   "./index.html",
   "./manifest.webmanifest",
@@ -52,6 +53,7 @@ const ASSETS = [
 const base = new URL(self.registration.scope);
 const paths = new Set(ASSETS.map(p => new URL(p, base).pathname));
 const index = new URL('./index.html',base);
+const purgeRequired = new URL('./purge-required',base);
 self.addEventListener('install', event => {
  event.waitUntil((async () => {
   // Automatic update checks use the active worker's URL. A different release
@@ -62,6 +64,10 @@ self.addEventListener('install', event => {
   const html=await (await cache.match(index)).text();
   const editorVersion=await (await cache.match(new URL('./src/js/version.mjs',base))).text();
   if(!html.includes('data-version="'+version+'"')||!editorVersion.includes('APPLICATION_VERSION='+version+';'))throw Error('Pin Synth release files do not match.');
+  const previous=self.registration.active;
+  if(previous&&(Number(new URL(previous.scriptURL).searchParams.get('v'))<compatibleStorageSince||await caches.match(purgeRequired))){
+   await cache.put(purgeRequired,new Response());
+  }
  })());
 });
 self.addEventListener('message', event => {

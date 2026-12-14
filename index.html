@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en" data-version="158">
+<html lang="en" data-version="159">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#15191c">
-<title>Pin Synth v158</title>
+<title>Pin Synth v159</title>
 <link rel="manifest" href="/Pin-Synth/manifest.webmanifest?v=4">
 <link rel="apple-touch-icon" href="./src/images/icon-192.png">
 <link rel="icon" href="./src/images/icon-192.png" type="image/png">
@@ -15,6 +15,12 @@
 <link rel="stylesheet" href="src/css/components.css">
 </head>
 <body>
+<section id="storage-recovery" aria-labelledby="storage-recovery-title" hidden>
+ <h1 id="storage-recovery-title">Pin Synth</h1>
+ <p id="storage-recovery-status" role="status">This pre-release update requires a storage purge.</p>
+ <p>Close other Pin Synth tabs and windows. Purge deletes saved objects and unsaved work, then restarts Pin Synth.</p>
+ <button id="purge-storage" class="save-button" type="button">Purge</button>
+</section>
 <div class="global-menu-anchor">
  <button id="global-menu-toggle" class="global-menu-toggle" type="button" aria-label="Global drawer" aria-expanded="false" aria-controls="global-menu"><span aria-hidden="true">☰</span></button>
  <nav id="global-menu" class="popup-panel global-menu" aria-label="Global drawer" hidden>

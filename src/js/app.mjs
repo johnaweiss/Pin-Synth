@@ -4470,15 +4470,33 @@ async function startPlayback(mode='matrix',audition=null){
  }catch(e){error('Cannot start audio: '+e.message);if(!wasRunning){closeAudioOutput();running=false;}}
  finally{busy=false;transport()}
 }
+function showStorageRecovery(cacheName,purgeRequired){
+ const screen=$('storage-recovery'),status=$('storage-recovery-status'),button=$('purge-storage');
+ screen.hidden=false;
+ button.addEventListener('click',async()=>{
+  button.disabled=true;
+  status.textContent='Purging storage…';
+  try{
+   await storage.purge(()=>{status.textContent='Close other Pin Synth tabs and windows to finish.';});
+   await archiveIO.purge();
+   await (await caches.open(cacheName)).delete(purgeRequired);
+   location.reload();
+  }catch(e){status.textContent='Purge failed: '+e.message;button.disabled=false;}
+ });
+}
 async function boot(){
  try{
+  lockProjectUI(true);
+  const cacheName='pin-synth-v'+APPLICATION_VERSION,purgeRequired=new URL('./purge-required',location.href);
+  if(await globalThis.caches?.match(purgeRequired,{cacheName})){
+   archiveIO=createArchiveClient();showStorageRecovery(cacheName,purgeRequired);return;
+  }
  let deployedVersion,installingUpdate=false;
  updateChecker=createUpdateChecker({currentVersion:APPLICATION_VERSION,fetchVersion:fetchDeployedVersion,online:()=>navigator.onLine!==false,onAvailable:(available,version)=>{
   deployedVersion=version;
   $('update-available').hidden=!available;
  }});
   void updateChecker.check();
-  lockProjectUI(true);
   for(const panel of document.querySelectorAll('.popup-panel:not(#pwa-update)'))mountPopupClose(panel,{doc:document});
   nameDialog=mountLibraryNameDialog({doc:document});
   const actions={patch:(as,name)=>savePreset(as,name),sequence:saveSequence,project:saveProject};
@@ -4505,9 +4523,9 @@ async function boot(){
   });
   if(storageMode!=='indexeddb'){
    const notice=$('error');
+   clearTimeout(noticeTimer);
    notice.classList.add('startup-error');
    document.body.append(notice);
-   clearTimeout(noticeTimer);
    return;
   }
   await archiveIO.open();
