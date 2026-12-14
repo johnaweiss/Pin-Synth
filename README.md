@@ -14,14 +14,14 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 
 ## Repository layout
 
-- `index.html`: the single page. It loads `src/js/app.mjs` and the five live stylesheets in `src/css/`, and `src/js/pwa.js` registers `sw.js`.
+- `index.html`: the single page. It loads the five stylesheets in `src/css/` and uses `src/js/pwa-startup.mjs` to start the editor or offer an update if an older service worker controls the page.
 - `src/`: the current app.
   - `css/`: stylesheets. `deprecated.css` holds unused rules moved out of the live sheets; it is not loaded.
   - `js/`: modules, with third-party code in `js/vendor/`.
   - `images/`: the logo and the app icons.
   - `config.ini`: ranges, defaults and DSP constants.
 - Folders `v144`–`v155` are earlier versions kept in the tree; older ones are in git history.
-- `sw.js`: service worker. It caches every file of the current version under a cache named for that version (`pin-synth-v156`), for offline use.
+- `sw.js`: service worker. It serves the editor page and its files together from the installed version's cache, including offline. Updates use a versioned registration URL.
 - `version.json`: the deployed version number, read by the update checker.
 - `name-dictionaries/`: word lists for generated patch, sequence and project names.
 - `tests/`: Node and Playwright tests; raw benchmark records are in `tests/benchmarks/`.
@@ -120,7 +120,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 
 ### App
 - Installable PWA that works offline.
-- **Update notice:** "Update avail" appears when a newer version is deployed. Updating flushes storage first and asks for approval.
+- **Update notice:** "Update Available" appears when a newer version is deployed. Updating flushes storage and asks for approval. If reopening an older install shows "Update Pin Synth", choose "Install update" there.
 
 ## User interface and workflows
 

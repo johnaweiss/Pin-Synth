@@ -1,4 +1,5 @@
 import {createUpdateChecker,fetchDeployedVersion} from './update-checker.mjs';
+import {installPwaVersion} from './pwa-update.mjs';
 import {limitFrequencyEnvelope,frequencyEnvelopeLimits,effectiveAudioCenter} from './frequency-envelope.mjs';
 import { bindPopupPanel,mountPopupClose } from './popup-panel.mjs';
 import { readPerformanceData, encodeSequenceRecord } from './sequence-performance.mjs';
@@ -406,7 +407,7 @@ function renderFeedbackTrace(){
 function clickFeedbackTrace(){
  if(feedbackTraceState==='ready'){
   const url=URL.createObjectURL(new Blob([JSON.stringify(feedbackTraceReport)+'\n'],{type:'text/plain'}));
-  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v156.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+  const link=document.createElement('a');link.href=url;link.download='synth-feedback-trace-v'+APPLICATION_VERSION+'.txt';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
   feedbackTraceState='idle';feedbackTraceReport=null;
  }else if(feedbackTraceState==='recording'&&matrixNode){feedbackTraceState='waiting';send('feedback-trace-stop');}
  else if(feedbackTraceState==='idle'&&matrixPlaying&&!busy){feedbackTraceState='recording';feedbackTraceReport={version:APPLICATION_VERSION,engineRevision:APPLICATION_VERSION,patch:currentPreset('Current'),sampleRate:ctx?.sampleRate,dspFactor:activeDSPFactor};send('feedback-trace-start');}
@@ -682,7 +683,7 @@ function deleteProfiles(kind,keys){
  persistProfiles();refreshEnvelopeProfiles(kind);return true;
 }
 function exportProfiles(keys=null){
- downloadData(keys?'pin-synth-v156-selected-profiles.json':'pin-synth-v156-envelope-profiles.json',profileBundle(envelopeProfiles,keys?profileKind:null,keys));
+ downloadData('pin-synth-v'+APPLICATION_VERSION+(keys?'-selected-profiles.json':'-envelope-profiles.json'),profileBundle(envelopeProfiles,keys?profileKind:null,keys));
 }
 async function importProfiles(raw){
  const incoming=decodeProfileBundle(raw),staged=clone(envelopeProfiles),conflicts=[];
@@ -1739,7 +1740,7 @@ async function importSettings(raw){
 }
 function setupInstrumentSettings(){
  const dialog=$('instrument-settings');
- $('export-settings').addEventListener('click',async()=>{try{downloadData('pin-synth-v156-user-prefs.json',await settingsBundle());}catch(e){error('Preferences export failed: '+e.message);}});
+ $('export-settings').addEventListener('click',async()=>{try{downloadData('pin-synth-v'+APPLICATION_VERSION+'-user-prefs.json',await settingsBundle());}catch(e){error('Preferences export failed: '+e.message);}});
  $('import-settings').addEventListener('click',()=>$('settings-file').click());
  $('settings-file').addEventListener('change',async e=>{
   const file=e.target.files?.[0];e.target.value='';if(!file)return;
@@ -4451,16 +4452,16 @@ async function startPlayback(mode='matrix',audition=null){
  }catch(e){error('Cannot start audio: '+e.message);if(!wasRunning){closeAudioOutput();running=false;}}
  finally{busy=false;transport()}
 }
-async function reloadForUpdate(){
- try{await navigator.serviceWorker?.getRegistration().then(reg=>reg?.update());}catch{}
- location.reload();
-}
 async function boot(){
  try{
- updateChecker=createUpdateChecker({currentVersion:APPLICATION_VERSION,fetchVersion:fetchDeployedVersion,online:()=>navigator.onLine!==false,onAvailable:value=>$('update-available').hidden=!value});
+ let deployedVersion,installingUpdate=false;
+ updateChecker=createUpdateChecker({currentVersion:APPLICATION_VERSION,fetchVersion:fetchDeployedVersion,online:()=>navigator.onLine!==false,onAvailable:(available,version)=>{
+  deployedVersion=version;
+  $('update-available').hidden=!available;
+ }});
   void updateChecker.check();
   lockProjectUI(true);
-  for(const panel of document.querySelectorAll('.popup-panel'))mountPopupClose(panel,{doc:document});
+  for(const panel of document.querySelectorAll('.popup-panel:not(#pwa-update)'))mountPopupClose(panel,{doc:document});
   nameDialog=mountLibraryNameDialog({doc:document});
   const actions={patch:(as,name)=>savePreset(as,name),sequence:saveSequence,project:saveProject};
   for(const host of document.querySelectorAll('[data-save-kind]')){const kind=host.dataset.saveKind;consoleSaves.set(kind,mountSaveControl(host,kind,actions[kind],{chooseName:kind=>nameDialog.open({title:'Save '+kind+' as',initial:'',action:'Save',validate:name=>kind==='patch'&&presets.some(p=>p.name.toLowerCase()===name.toLowerCase())?null:nameValidation(name)})}));}
@@ -4481,12 +4482,17 @@ async function boot(){
   archiveIO=createArchiveClient();await archiveIO.open();
   const storageMode=await storage.open([presetKey,stateKey,sequenceKey,savedSequencesKey,envelopeProfileKey,projectManifestKey,redoKey]);
   if(storageMode!=='indexeddb')throw Error('Persistent storage unavailable. Reload to retry.');
-  $('update-available').addEventListener('click',async()=>{
-   if(storageMode!=='indexeddb'){error('Cannot confirm that current edits will survive the update. Export a backup before reloading.');return;}
+  $('update-available').addEventListener('click',async event=>{
+   const button=event.currentTarget,version=deployedVersion;
+   if(projectSwitchBusy||projectSaveBusy||installingUpdate)return;
    if(!approve('Install update? Your current unsaved settings will be retained. Playback will stop.'))return;
-   stopEnvelopeGestures();finishSliderEdit();finishSequenceChange();persistState();if(sequence)persistSequence();storage.checkpoint();
-   if(await storage.flush()===false){error('Update cancelled: unable to save current settings.');return;}
-   approvedReload=true;await reloadForUpdate();
+   installingUpdate=true;button.disabled=true;lockProjectUI(true);
+   try{
+    stopEnvelopeGestures();finishSliderEdit();finishSequenceChange();persistState();if(sequence)persistSequence();storage.checkpoint();
+    if(await storage.flush()===false)throw Error('Update cancelled: unable to save current settings.');
+    await installPwaVersion(version);
+    approvedReload=true;location.reload();
+   }catch(e){error(e.message);installingUpdate=false;button.disabled=false;lockProjectUI(false);}
   });
    envelopeProfiles=storage.read(envelopeProfileKey,{amp:{},freq:{}});setupEnvelopeProfiles();
   history=storage.readUndo('patch');sequenceHistory=storage.readUndo('sequence');
@@ -4544,7 +4550,7 @@ async function boot(){
   wireSlider('tail',v=>editOutputField('decay',v));
   $('play').addEventListener('click',startStop);$('output-stop-audio').addEventListener('click',stopOutputAudio);$('reset').addEventListener('click',newPatch);$('reset').disabled=false;$('random').addEventListener('click',randomPatch);$('random').disabled=false;$('back').addEventListener('click',()=>backPatch());$('redo').addEventListener('click',redoPatch);updateSaveButton();
   wireFileExchange(null,'patch-file','patches');wirePickerAudio($('saved-patches'));
-  document.addEventListener('keydown',e=>{if(projectSwitchBusy||projectSaveBusy){e.preventDefault();e.stopImmediatePropagation();}},true);
+  document.addEventListener('keydown',e=>{if(projectSwitchBusy||projectSaveBusy||installingUpdate){e.preventDefault();e.stopImmediatePropagation();}},true);
   lazyRendering=true;readPresets();setupSequence();await setupProjects(storageMode);setupInstrumentSettings();updateBack();transport();
   lockProjectUI(false);
   void nameAllocator.requestPersistence();

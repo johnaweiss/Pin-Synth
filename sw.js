@@ -1,6 +1,6 @@
-const CACHE = 'pin-synth-v156';
+const CACHE = 'pin-synth-v157';
+const version = CACHE.slice('pin-synth-v'.length);
 const ASSETS = [
-  "./",
   "./index.html",
   "./manifest.webmanifest",
   "./name-dictionaries/manifest.json",
@@ -34,7 +34,8 @@ const ASSETS = [
   "./src/js/plist.mjs",
   "./src/js/popup-panel.mjs",
   "./src/js/projects.mjs",
-  "./src/js/pwa.js",
+  "./src/js/pwa-startup.mjs",
+  "./src/js/pwa-update.mjs",
   "./src/js/scope-canvas.mjs",
   "./src/js/scope-comparison.mjs",
   "./src/js/sequence-performance.mjs",
@@ -50,8 +51,30 @@ const ASSETS = [
 ];
 const base = new URL(self.registration.scope);
 const paths = new Set(ASSETS.map(p => new URL(p, base).pathname));
+const index = new URL('./index.html',base);
 self.addEventListener('install', event => {
- event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS.map(p => new Request(new URL(p, base), {cache:'reload'})))).then(() => self.skipWaiting()));
+ event.waitUntil((async () => {
+  // Automatic update checks use the active worker's URL. A different release
+  // can install only after the page registers its new URL.
+  if(new URL(self.location.href).searchParams.get('v')!==version)throw Error('Pin Synth update requires approval.');
+  const cache=await caches.open(CACHE);
+  await cache.addAll(ASSETS.map(p=>new Request(new URL(p,base),{cache:'reload'})));
+  const html=await (await cache.match(index)).text();
+  const editorVersion=await (await cache.match(new URL('./src/js/version.mjs',base))).text();
+  if(!html.includes('data-version="'+version+'"')||!editorVersion.includes('APPLICATION_VERSION='+version+';'))throw Error('Pin Synth release files do not match.');
+ })());
+});
+self.addEventListener('message', event => {
+ if(event.data?.type!=='activate-update'||!event.ports[0])return;
+ event.waitUntil((async () => {
+  const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+  if(windows.some(client=>client.id!==event.source.id&&client.url.startsWith(base.href))){
+   event.ports[0].postMessage({error:'Close the other Pin Synth windows and try again.'});
+   return;
+  }
+  await self.skipWaiting();
+  event.ports[0].postMessage({});
+ })());
 });
 self.addEventListener('activate', event => {
  event.waitUntil((async () => {
@@ -62,11 +85,11 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
  const request=event.request,url=new URL(request.url);
  if(request.method!=='GET'||url.origin!==base.origin||!url.pathname.startsWith(base.pathname))return;
- if(request.mode==='navigate'&&(url.pathname===base.pathname||url.pathname===new URL('./index.html',base).pathname)){
- event.respondWith(fetch(request).catch(async()=> (await caches.open(CACHE)).match(new URL('./index.html',base))));
+ if(request.mode==='navigate'&&(url.pathname===base.pathname||url.pathname===index.pathname)){
+ event.respondWith(caches.open(CACHE).then(cache=>cache.match(index)).then(response=>response??Response.error()));
  }else if(url.pathname===new URL("./manifest.webmanifest",base).pathname||url.pathname===new URL("./name-dictionaries/manifest.json",base).pathname){
  event.respondWith(fetch(request,{cache:"no-cache"}).then(async response=>{if(response.ok){const cache=await caches.open(CACHE);await cache.put(url.href,response.clone());return response;}return (await (await caches.open(CACHE)).match(url.href,{ignoreSearch:true}))??response;}).catch(async()=> (await caches.open(CACHE)).match(url.href,{ignoreSearch:true})));
  }else if(paths.has(url.pathname)){
- event.respondWith(caches.open(CACHE).then(cache=>cache.match(url.href,{ignoreSearch:true})).then(response=>response||fetch(request)));
+ event.respondWith(caches.open(CACHE).then(cache=>cache.match(url.href,{ignoreSearch:true})).then(response=>response??Response.error()));
  }
 });

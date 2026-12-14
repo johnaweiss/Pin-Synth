@@ -324,7 +324,8 @@ check(followScrollTarget(0,1000,400,-100)===0&&followScrollTarget(500,1000,400,3
 check(followScrollTarget(200,1000,400,140)===340,'Follow centers an interior row');
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const rateMarkup=html.match(/<select id="scope-refresh-rate"[^>]*>(.*?)<\/select>/s)?.[1]??'';check([...rateMarkup.matchAll(/<option value="(\d+)"/g)].map(x=>Number(x[1])).join(',')===scopeRefreshRates.join(',')&&rateMarkup.includes('value="20" selected')&&scopeRefreshRates.at(-1)===240,'scope refresh selector includes 3–24 FPS and higher supported targets through 240');
-check((html.match(/class="popup-panel /g)||[]).length===12&&!html.includes('class="popup-grip"'),'all twelve popups use shared generated chrome');
+const editorMarkup=html.split('<dialog id="pwa-update"')[0];
+check((editorMarkup.match(/class="popup-panel /g)||[]).length===12&&!html.includes('class="popup-grip"'),'all twelve editor popups use shared generated chrome');
 check(html.indexOf('id="matrix-tuners"')<html.indexOf('id="matrix-envelope-drawer"')&&html.indexOf('id="pin-pan-control"')<html.indexOf('id="pin-editor"')&&html.indexOf('id="pin-editor"')<html.indexOf('id="frequency-editor"'),'shared matrix tuner section above envelopes in pan/amplitude/frequency order');
 check((html.match(/src="src\/images\/logo.svg"/g)||[]).length===4&&html.indexOf('id="output-stop-audio"')>html.indexOf('id="output-screen-header"'),'shared logo on all four screens and stop-audio in Output');
 check(html.includes('class="scope-trigger-controls"><label>Trigger')&&html.includes('checked> Independent</label></div><label>Window'),'trigger and Independent checkbox share layout group');
@@ -357,15 +358,15 @@ check(html.indexOf('id="projects-palette"')<html.indexOf('id="matrix-palette"')&
 check(html.includes('<synth-plist class="step-listbox" id="project-list"')&&!html.includes('import-modulation-demo-sequence'),'Projects shares the Power List and demo import is removed');
 check((html.match(/data-save-kind=/g)||[]).length===3&&['patch','sequence','project'].every(kind=>html.includes('data-save-kind="'+kind+'"'))&&!html.includes('id="save-new"'),'all three saving screens mount the same split component; no separate Matrix Save As');
 {
- let checksMade=0,online=true,version=138,available=null;
- const checker=createUpdateChecker({currentVersion:137,fetchVersion:async()=>{checksMade++;return version;},online:()=>online,onAvailable:v=>available=v});
- await checker.check();check(checksMade===1&&available===true,'startup announces newer release');
- version=139;await checker.check();check(checksMade===2&&available===true,'opening menu can announce an update');
+ let checksMade=0,online=true,version=138,available=null,announcedVersion=null;
+ const checker=createUpdateChecker({currentVersion:137,fetchVersion:async()=>{checksMade++;return version;},online:()=>online,onAvailable:(value,release)=>{available=value;announcedVersion=release;}});
+ await checker.check();check(checksMade===1&&available===true&&announcedVersion===138,'startup announces newer release');
+ version=139;await checker.check();check(checksMade===2&&available===true&&announcedVersion===139,'opening menu can announce an update');
  online=false;const before=checksMade;await checker.check();check(checksMade===before,'offline startup skips network checks and keeps current version');
  online=true;version=137;await checker.check();check(available===false,'current release clears update availability');
  const app=readFileSync(new URL('../src/js/app.mjs',import.meta.url),'utf8');
- check(app.indexOf("approve('Install update?")<app.indexOf('await reloadForUpdate()')&&(app.match(/await reloadForUpdate\(\)/g)||[]).length===1,'only the approved update action reloads the app');
- const pwa=readFileSync(new URL('../src/js/pwa.js',import.meta.url),'utf8');
+ check(app.indexOf("approve('Install update?")<app.indexOf('await installPwaVersion(version)')&&(app.match(/await installPwaVersion\(version\)/g)||[]).length===1,'only the approved update action installs a newer app');
+ const pwa=readFileSync(new URL('../src/js/pwa-startup.mjs',import.meta.url),'utf8');
  check(!pwa.includes('checkUpdate')&&!pwa.includes("'focus'"),'no focus listener or second background update checker');
 }
 console.log(checks+' component checks passed');

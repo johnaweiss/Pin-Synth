@@ -6,7 +6,7 @@ export function createUpdateChecker({currentVersion,fetchVersion,online=()=>true
   checking=true;
   try{
    const version=await fetchVersion();
-   if(Number.isInteger(version))onAvailable(version>currentVersion);
+   if(Number.isInteger(version))onAvailable(version>currentVersion,version);
   }catch{}finally{checking=false;}
  }};
 }

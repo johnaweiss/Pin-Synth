@@ -6,9 +6,9 @@ const read=path=>readFileSync(new URL(path,import.meta.url),'utf8');
 const {version}=JSON.parse(read('../version.json')),dir='../src/js/';
 const {APPLICATION_VERSION,parseIni}=await import(dir+'model.mjs');
 const {createTopology,topologyStamp}=await import(dir+'topology-v103.mjs');
-const html=read('../index.html'),sw=read('../sw.js'),app=read(dir+'app.mjs');
+const html=read('../index.html'),sw=read('../sw.js'),app=read(dir+'app.mjs'),startup=read(dir+'pwa-startup.mjs');
 assert.equal(APPLICATION_VERSION,version);
-assert.ok(html.includes('data-version="'+version+'"')&&html.includes('src="src/js/app.mjs"'),'HTML must load current app');
+assert.ok(html.includes('data-version="'+version+'"')&&html.includes('src="src/js/pwa-startup.mjs"')&&startup.includes("import('./app.mjs')"),'HTML must load current app through the PWA startup check');
 assert.ok(sw.includes('pin-synth-v'+version)&&sw.includes('./src/js/engine.mjs'),'service worker must cache current engine');
 assert.ok(app.includes("'./engine.mjs'")&&app.includes('ready.engineRevision!==APPLICATION_VERSION'),'app checks the current worklet handshake');
 

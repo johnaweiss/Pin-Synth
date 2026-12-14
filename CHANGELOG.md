@@ -1,5 +1,10 @@
 # Changelog
 
+## v157 — PWA startup recovery
+
+- **Committed:** Reopening an affected v156 install offers an in-app update that requires approval. The service worker serves the page and its scripts from the same installed version cache.
+- Verified legacy recovery, approved and declined updates, retry after a failed download, offline reopening, and retention of saved projects and settings in Chromium.
+
 ## v142 — published source (approved, main commit 9fb644b)
 - Main menu Update Available action above console navigation; minimum height includes it and actual last console.
 - Half-width Output volume, shorter shared native horizontal sliders across consoles. Removed Measuring playback status only; diagnostic measurement retained.

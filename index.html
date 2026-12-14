@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en" data-version="156">
+<html lang="en" data-version="157">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#15191c">
-<title>Pin Synth v156</title>
+<title>Pin Synth v157</title>
 <link rel="manifest" href="/Pin-Synth/manifest.webmanifest?v=4">
 <link rel="apple-touch-icon" href="./src/images/icon-192.png">
 <link rel="icon" href="./src/images/icon-192.png" type="image/png">
@@ -204,7 +204,12 @@
 
  <header class="popup-header" data-popup-close-label="Cancel import"><h2 id="import-conflict-title">Import</h2></header><p id="import-conflict-description"></p>
  <div class="import-choices"><button class="save-button" value="overwrite" type="submit">Overwrite</button><button class="save-button" id="import-create-new" value="new" type="submit">Create New</button><button class="save-button" value="cancel" type="submit" autofocus>Cancel</button></div>
- </form></dialog><script type="module" src="src/js/app.mjs"></script>
-<script src="./src/js/pwa.js" defer></script>
+ </form></dialog>
+<dialog id="pwa-update" class="popup-panel duplicate-dialog" aria-labelledby="pwa-update-title">
+ <header class="popup-header"><h2 id="pwa-update-title">Update Pin Synth</h2></header>
+ <p id="pwa-update-status" role="status">Install the update to open Pin Synth with your saved projects and settings.</p>
+ <div class="duplicate-actions"><button class="save-button" type="button">Install update</button></div>
+</dialog>
+<script type="module" src="src/js/pwa-startup.mjs"></script>
 </body>
 </html>
