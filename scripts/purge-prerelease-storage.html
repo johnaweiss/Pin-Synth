@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Purge Pin Synth pre-release storage</title>
+<style>
+  :root { color-scheme: light dark; font: 1.1rem/1.5 system-ui, sans-serif; }
+  body { max-width: 36rem; margin: 12vh auto 2rem; padding: 0 1.25rem; }
+  button { font: inherit; padding: .45rem 1.2rem; }
+</style>
+<main>
+  <h1>Purge Pin Synth pre-release storage</h1>
+  <p>Close Pin Synth first. Purge deletes its saved objects and unsaved work in this browser profile.</p>
+  <button type="button" disabled>Purge</button>
+  <p role="status"></p>
+</main>
+<script>
+  const button = document.querySelector('button');
+  const status = document.querySelector('[role="status"]');
+  if (location.protocol === 'file:') {
+    location.replace('https://johnaweiss.github.io/Pin-Synth/scripts/purge-prerelease-storage.html');
+  } else if (window === window.top) {
+    button.disabled = false;
+    button.onclick = async () => {
+      button.disabled = true;
+      status.textContent = 'Purging…';
+      try {
+        await new Promise((resolve, reject) => {
+          const request = indexedDB.deleteDatabase('pin-synth-storage-v2');
+          request.onsuccess = resolve;
+          request.onerror = () => reject(request.error);
+          request.onblocked = () => status.textContent = 'Close all Pin Synth tabs and windows to finish.';
+        });
+        localStorage.removeItem('pin-synth-pagehide-journal-v2');
+        const root = await navigator.storage.getDirectory();
+        await root.removeEntry('pin-synth-projects-v2', {recursive:true}).catch(error => {
+          if (error.name !== 'NotFoundError') throw error;
+        });
+        status.textContent = 'Storage purged. Reopen Pin Synth.';
+      } catch (error) {
+        status.textContent = error.message;
+        button.disabled = false;
+      }
+    };
+  }
+</script>
+</html>

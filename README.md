@@ -80,7 +80,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 ### Releases
 - The current version's code is always in `src/`. A new version raises the number in `src/js/version.mjs`, `version.json`, the `index.html` title and `data-version`, and the cache name in `sw.js`.
 - Until the first GitHub Release exists, development is committed directly to `main` (see `CLAUDE.md`).
-- After installing v158, close all Pin Synth tabs and app windows if an incompatible-storage notice appears. In the same browser profile, open the preview's `version.json` page and paste the contents of `scripts/purge-preview-storage.js` into its DevTools Console. Reopen Pin Synth after the Console reports “Pin Synth preview storage purged.” The script deletes the preview's object database, project files, and pending edit journal.
+- If v158 reports incompatible storage, close Pin Synth and its tabs. Open the [pre-release purge page](https://johnaweiss.github.io/Pin-Synth/scripts/purge-prerelease-storage.html) in the same browser profile and click **Purge**. Reopen Pin Synth after the page confirms the purge.
 
 ### Diagnostics
 - Settings can record one ZIP per Start–Stop cycle, in Light or Heavy detail. It also has Device tone and Engine tone click tests, a feedback trace and a project-timings download.
