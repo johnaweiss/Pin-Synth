@@ -37,7 +37,7 @@ const ready=engine.messages.filter(m=>m.type==='startup-ready');
 assert.equal(ready.length,1,'exactly one real startup acknowledgement');
 assert.equal(ready[0].engineRevision,APPLICATION_VERSION,'worklet startup version must equal app version');
 assert.ok(ready[0].stableFrames>=48000*.75);
-send({type:'matrix-start',patch,id:1,stepVolume:1,stepSoftClip:true});
+send({type:'matrix-start',patch,id:1,stepVolume:1});
 assert.ok(render(200)>0,'patch must produce audible PCM after successful handshake');
 const signals=engine.messages.filter(m=>m.type==='matrix-signal');
 assert.ok(signals.length>0&&signals.every(m=>m.engineRevision===APPLICATION_VERSION),'worklet signal telemetry must report current app version');

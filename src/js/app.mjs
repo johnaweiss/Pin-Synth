@@ -68,7 +68,7 @@ let hoverQuiet=false,outputScope=null;
 let config,masterEnv,sourceEnvs=[],selectedMaster=false,pins=new Map(),selectedPin=null,selectedSource=null,frequency=[],volume,wet,decay,ctx,node,running=false,tailing=false,busy=false,sourceId=0;
 let matrixNode,matrixPlaying=false,matrixSourceId=0,scopeInput,sequencePlaybackTopology;
 const tailSources=new Set();
-const matrixCommands=new Set(['matrix-start','patch','frequency','apply-preset','trigger-envelopes','pin-solo','pin-meter-active','pin-scope-active','step-preview-clip','step-preview-volume','feedback-trace-start','feedback-trace-stop']);
+const matrixCommands=new Set(['matrix-start','patch','frequency','apply-preset','trigger-envelopes','pin-solo','pin-meter-active','pin-scope-active','step-preview-volume','feedback-trace-start','feedback-trace-stop']);
 const outputCommands=new Set(['volume','wet','decay','reverb-unlock','scope-active']);
 let stepPreviewEnabled=false,previewVoiceSent=null,patchEditBaseline=null,patchExitChoice=null,approvedReload=false;
 const cells=new Map(),sourceButtons=[],inputButtons=[];
@@ -94,19 +94,24 @@ const draftPatchName='Draft patch',draftSequenceName='Draft sequence';
 const pinMemory=new Map(),envelopeSettings=new Map();
 const envelopeProfileKey='pin-synth-envelope-profiles-v1';let envelopeProfiles={amp:{},freq:{}};
 const dspKey='patch-matrix-dsp-factor-v93';
-let dspPreference=0,activeDSPFactor=1,tailWatchdog=null,audioTest=null,outputSafetyGain=null,emergencyStopping=false;
+let dspPreference=0,activeDSPFactor=1,tailWatchdog=null,audioTest=null,outputSafetyGain=null,outputStage=null,emergencyStopping=false;
 let audioGapSummary="No playback measured.";
 function dspFactor(){return dspPreference||config?.dsp?.oversampling||1;}
 function renderDSPSettings(){
  const factor=dspFactor(),el=$('dsp-factor');if(!$('instrument-settings').open)el.value=String(factor);el.disabled=busy||seqRunning||!!audioTest;
 }
-// Patch pitch belongs to the patch; listening level belongs to this installation.
-const outputLevelKey='pin-synth-output-level';
+// Output controls belong to this installation.
+const outputLevelKey='pin-synth-output-level',outputSoftClipKey='pin-synth-output-soft-clip';
+let outputSoftClip=true,outputClipActive=false;
 let centerScalePercent=100,randomDistributionEnabled={amp:true,freq:true};
 function setRandomDistributionEnabled(kind,enabled){randomDistributionEnabled={...randomDistributionEnabled,[kind]:!!enabled};persistState();}
 function readPerformancePreferences(){
  centerScalePercent=config.centerFrequencyScale.default;volume=config.outputVolume.default;
- try{const value=localStorage.getItem(outputLevelKey);if(value!==null&&Number.isFinite(Number(value)))volume=configuredValue(Number(value),config.outputVolume);}catch{}
+ try{
+  const value=localStorage.getItem(outputLevelKey);
+  if(value!==null&&Number.isFinite(Number(value)))volume=configuredValue(Number(value),config.outputVolume);
+  outputSoftClip=localStorage.getItem(outputSoftClipKey)!=='false';
+ }catch{}
 }
 function setOutputLevel(value){volume=configuredValue(value,config.outputVolume);try{localStorage.setItem(outputLevelKey,String(volume));}catch{}send('volume',{value:volume});}
 function setCenterScalePercent(value){
@@ -344,7 +349,7 @@ function diagnosticFilename(info){
 function beginDiagnostic(audio,mode='matrix'){
  if(!diagnosticEnabled)return null;
  const snapshot=diagnosticPatchSnapshot();
- const session=new DiagnosticSession({kind:'patch-matrix-synth-diagnostic',version:APPLICATION_VERSION,engineRevision:APPLICATION_VERSION,diagnosticMode:diagnosticDetail,dspFactor:activeDSPFactor,playbackMode:mode,sequenceName:mode==='sequence'?($('saved-sequences').value||draftSequenceName):undefined,sequenceAtStart:mode==='sequence'?sequenceSnapshot():undefined,patchIdentityAtStart:snapshot.identity,nativeTapCapture:diagnosticDetail==='heavy'?'32-device-frames-every-0.125s':'none',centerScalePercent,centerScaleScope:"audio-oscillators",deviceSampleIntervalMs:100,startedAt:new Date().toISOString(),performanceTimeOrigin:performance.timeOrigin??null,deviceRate:audio.sampleRate,dspRate:audio.sampleRate*activeDSPFactor,topology:topologyStamp(topology),patchAtStart:snapshot.patch,outputSettings:{volume,wet,decay,reverbUnlocked},userAgent:navigator.userAgent,baseLatency:audio.baseLatency??null,outputLatency:audio.outputLatency??null});
+ const session=new DiagnosticSession({kind:'patch-matrix-synth-diagnostic',version:APPLICATION_VERSION,engineRevision:APPLICATION_VERSION,diagnosticMode:diagnosticDetail,dspFactor:activeDSPFactor,playbackMode:mode,sequenceName:mode==='sequence'?($('saved-sequences').value||draftSequenceName):undefined,sequenceAtStart:mode==='sequence'?sequenceSnapshot():undefined,patchIdentityAtStart:snapshot.identity,nativeTapCapture:diagnosticDetail==='heavy'?'32-device-frames-every-0.125s':'none',centerScalePercent,centerScaleScope:"audio-oscillators",deviceSampleIntervalMs:100,startedAt:new Date().toISOString(),performanceTimeOrigin:performance.timeOrigin??null,deviceRate:audio.sampleRate,dspRate:audio.sampleRate*activeDSPFactor,topology:topologyStamp(topology),patchAtStart:snapshot.patch,outputSettings:{volume,wet,decay,reverbUnlocked,outputSoftClip},userAgent:navigator.userAgent,baseLatency:audio.baseLatency??null,outputLatency:audio.outputLatency??null});
  for(const e of preDiagnosticEvents)session.event(e);preDiagnosticEvents=[];
  session.event({type:'capture-start',atMs:performance.now(),contextSeconds:audio.currentTime});
  diagnosticSession=session;diagnosticStatus='Recording '+(diagnosticDetail==='heavy'?'Heavy replay + native tap windows':'Light output and state')+' · exports automatically after Stop audio.';startDiagnosticDevicePoll(session,audio);renderAudioDiagnostics();
@@ -1129,10 +1134,27 @@ function toggleReverb(){
  finishSliderEdit();const before=projectOutputSnapshot();reverbUnlocked=!reverbUnlocked;
  send('reverb-unlock',{value:reverbUnlocked});renderReverbMode();commitProjectOutput(before);
 }
+function renderClipLight(){
+ const lamp=$('output-clip-light'),active=outputSoftClip&&outputClipActive;
+ lamp.setAttribute('data-active',String(active));
+ lamp.setAttribute('aria-label',active?'Soft clipping active':'Soft clipping inactive');
+}
+function renderOutputSoftClip(){
+ const button=$('output-soft-clip');
+ button.disabled=false;button.textContent=outputSoftClip?'Soft clip: ON':'Soft clip: OFF';
+ button.setAttribute('aria-pressed',String(outputSoftClip));renderClipLight();
+}
+function toggleOutputSoftClip(){
+ outputSoftClip=!outputSoftClip;
+ try{localStorage.setItem(outputSoftClipKey,String(outputSoftClip));}catch{}
+ outputStage?.port.postMessage({type:'output-soft-clip',enabled:outputSoftClip});
+ renderOutputSoftClip();
+}
 function renderOutput(){
  if(!visibleConsole('output-palette'))return;
  renderSequenceTransport();
  renderReverbMode();
+ renderOutputSoftClip();
  setRange($('output-volume'),config.outputVolume,volume);setRange($('wet'),config.reverbMix,wet);setRange($('tail'),config.reverbTail,decay);
  $('output-value').textContent=pct(volume);$('wet-value').textContent=pct(wet);$('tail-value').textContent=fmt(decay)+' s';
  updateOutputAvailability();
@@ -2166,9 +2188,6 @@ function renderStepPane(){
  const gain=step.volume??config.sequenceStepVolume.default;
  if(Number($('step-volume').value)!==gain)$('step-volume').value=gain;
  $('step-volume-value').textContent=selected.some(s=>(s.volume??1)!==gain)?'Mixed · '+pct(gain):pct(gain);
- const mixedClip=selected.some(s=>(s.softClip!==false)!==(step.softClip!==false));
- $('step-soft-clip').textContent=mixedClip?'Clip: MIXED':step.softClip!==false?'Clip: ON':'Clip: OFF';
- $('step-soft-clip').setAttribute('aria-pressed',mixedClip?'mixed':String(step.softClip!==false));
  $('step-all').setAttribute('aria-pressed',String(stepScope==='all'));
  $('step-same').setAttribute('aria-pressed',String(stepScope==='same'));
  $('step-same').disabled=stepScopeVoice(stepPaneIndex)===undefined;
@@ -2277,12 +2296,6 @@ function setupStepPane(){
  $('step-edit-patch').addEventListener('click',editStepPanePatch);
  $('step-random-pitch').addEventListener('click',()=>{
   const i=stepPaneIndex,step=sequence.steps[i];if(step){editStepSettings(i,{randomPitch:editStepIndices(i).every(j=>sequence.steps[j].randomPitch)?undefined:true});renderStepPane();}
- });
- $('step-soft-clip').addEventListener('click',()=>{
-  const i=stepPaneIndex;if(!sequence.steps[i])return;
-  const enabled=!editStepIndices(i).every(j=>sequence.steps[j].softClip!==false);
-  editStepSettings(i,{softClip:enabled?undefined:false});renderStepPane();
-  if(editStepIndices(i).includes(stepPreviewIndex)&&(!seqRunning||seqPaused))send('step-preview-clip',{enabled});
  });
  $('step-group-add').addEventListener('click',()=>editStepGroup(true));
  $('step-group-remove').addEventListener('click',()=>editStepGroup(false));
@@ -2860,7 +2873,7 @@ function showMatrixContext(){
 function clearStepSelection(){
  if(seqSelected<0){seqMulti=null;seqRange=null;seqAnchor=-1;return;}
  stepScope='selected';seqSelected=-1;seqMulti=null;seqRange=null;seqAnchor=-1;stepPreviewIndex=-1;
- if(!seqRunning){send('step-preview-volume',{value:1});send('step-preview-clip',{enabled:true});}
+ if(!seqRunning){send('step-preview-volume',{value:1});}
  updateStepSelectionUI();renderNoteStatus();
 }
 function patchForVoice(voice){
@@ -3040,7 +3053,7 @@ function auditionStepPatch(i,requested){
  if(!running)return startPlayback('matrix',{patch:normalizePreset(patch),index:i});
  if(ctx?.state!=='running')ctx?.resume().catch(()=>{});
  matrixPlaying=true;
- send('matrix-start',{patch:normalizePreset(patch),id:matrixSourceId=++sourceId,stepVolume:sequence.steps[i].volume??1,stepSoftClip:sequence.steps[i].softClip!==false});
+ send('matrix-start',{patch:normalizePreset(patch),id:matrixSourceId=++sourceId,stepVolume:sequence.steps[i].volume??1});
  transport();
 }
 
@@ -3428,7 +3441,6 @@ function normalizeSequenceSteps(steps,saved=new Set(presets.map(p=>'saved:'+p.na
   if(validFixedPatch(step?.resumePatch,saved)||step?.resumePatch==='random'||step?.resumePatch?.startsWith('saved:'))next.resumePatch=step.resumePatch;
   // Pre-release purge: drop Solo where it is not available (Open, No patch, Current, Mute without a patch).
   if(next.playMode==='solo'&&!soloAvailable(next,saved))delete next.playMode;
-  if(step?.softClip===false)next.softClip=false;
   if(Number.isFinite(step?.volume)&&step.volume!==1)next.volume=configuredValue(step.volume,config.sequenceStepVolume);
   cleanStepAssignments(next,saved);
   namedStepCopy(next,named.get(next.patch));return next;
@@ -3712,7 +3724,7 @@ function undoSequence(redo=false){
  if(entry.stepEdit){
   const {i,field,value}=entry.stepEdit,step=sequence.steps[i];
   if(step){
-   if(field==='settings'){sequence.steps[i]=normalizeSequenceSteps([value])[0];if(stepPreviewIndex===i&&(!seqRunning||seqPaused)){send('step-preview-volume',{value:sequence.steps[i].volume??1});send('step-preview-clip',{enabled:sequence.steps[i].softClip!==false});}}
+   if(field==='settings'){sequence.steps[i]=normalizeSequenceSteps([value])[0];if(stepPreviewIndex===i&&(!seqRunning||seqPaused)){send('step-preview-volume',{value:sequence.steps[i].volume??1});}}
    else step[field]=value;
    if(field==='pitch')showStepPitch(i,value);
    else{
@@ -4173,9 +4185,10 @@ function closeAudioOutput(reason='graph-closed'){
  if(feedbackTraceState==='recording'||feedbackTraceState==='waiting'){feedbackTraceState='idle';feedbackTraceReport=null;renderFeedbackTrace();}
  // Disconnect the native graph even if the worklet has stopped responding.
  // Clear references first so delayed messages cannot close a new context.
- cancelTailWatchdog();outputScope?.setGraph(null,null);const audio=ctx,worklet=node,matrix=matrixNode,safety=outputSafetyGain,scope=scopeInput,session=diagnosticSession;ctx=null;node=null;matrixNode=null;matrixPlaying=false;scopeInput=null;sequencePlaybackTopology=null;fittedSequencePatches=new WeakMap();outputSafetyGain=null;tailing=false;emergencyStopping=false;diagnosticSession=null;tailSources.clear();
+ cancelTailWatchdog();outputScope?.setGraph(null,null);const audio=ctx,worklet=node,matrix=matrixNode,safety=outputSafetyGain,stage=outputStage,scope=scopeInput,session=diagnosticSession;ctx=null;node=null;matrixNode=null;matrixPlaying=false;scopeInput=null;sequencePlaybackTopology=null;fittedSequencePatches=new WeakMap();outputSafetyGain=null;outputStage=null;tailing=false;emergencyStopping=false;diagnosticSession=null;tailSources.clear();
+ outputClipActive=false;renderClipLight();
  if(session){try{session.worklet?.port.postMessage({type:'diagnostic-flush',flushId:'disconnect'});}catch{}}
- try{worklet?.disconnect?.();matrix?.disconnect?.();scope?.disconnect?.();safety?.disconnect?.();}catch{}
+ try{worklet?.disconnect?.();matrix?.disconnect?.();scope?.disconnect?.();safety?.disconnect?.();stage?.disconnect?.();}catch{}
  if(session)finishDiagnostic(session,audio,session.worklet,reason);
  else if(audio?.state!=='closed'){
   // Let already rendered fade-out samples reach the device before closing
@@ -4436,12 +4449,19 @@ async function startPlayback(mode='matrix',audition=null){
      if(m.type==='feedback-trace')receiveFeedbackTrace(m);
      if(m.type==='tailEnded'&&!busy)finishSourceTail(matrix,m.id);
     };
+   const stage=outputStage=new AudioWorkletNode(audio,'patch-output-stage',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:'explicit',channelInterpretation:'discrete',processorOptions:{softClip:outputSoftClip}});
+   stage.port.onmessage=({data:m})=>{
+    if(outputStage!==stage||acceptDiagnostic(capture,m))return;
+    if(m.type==='soft-clip-activity'){outputClipActive=m.active;renderClipLight();}
+   };
+   stage.onprocessorerror=e=>{if(outputStage===stage)failSequenceAudio(e?.message??'Output stage processor error','processor-error');};
+   safety.connect(stage);
    if(capture){
     const probe=capture.probe=new AudioWorkletNode(audio,'patch-output-probe',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:'explicit',channelInterpretation:'discrete'});
     probe.port.onmessage=({data:m})=>acceptDiagnostic(capture,m);
     probe.onprocessorerror=()=>{capture.event({type:'probe-error',atMs:performance.now()});if(capture.finish)capture.finish('probe-error');else if(node===worklet)failSequenceAudio('Output recording processor failed','probe-error');};
-    safety.connect(probe);probe.connect(audio.destination);
-   }else safety.connect(ctx.destination);
+    stage.connect(probe);probe.connect(audio.destination);
+   }else stage.connect(audio.destination);
     outputScope?.setGraph(audio,scopeInput);
    // Keep the synth silent until the actual worklet clock has delivered
    // 0.75 s of contiguous render frames. Initial browser/device gaps
@@ -4465,7 +4485,7 @@ async function startPlayback(mode='matrix',audition=null){
    const patch=audition?.patch??currentPreset();stepPreviewIndex=audition?.index??-1;
    logSync('matrix-start',{outputPins:patch.pins.filter(p=>p.row===topology.output).length,volume,wet,frequency:patch.frequency,state:audio.state,sampleRate:audio.sampleRate});
    $('matrix-signal').textContent='Checking output…';
-    send('matrix-start',{patch,id:matrixSourceId=++sourceId,stepVolume:sequence?.steps[stepPreviewIndex]?.volume??1,stepSoftClip:sequence?.steps[stepPreviewIndex]?.softClip!==false});
+    send('matrix-start',{patch,id:matrixSourceId=++sourceId,stepVolume:sequence?.steps[stepPreviewIndex]?.volume??1});
   }
  }catch(e){error('Cannot start audio: '+e.message);if(!wasRunning){closeAudioOutput();running=false;}}
  finally{busy=false;transport()}
@@ -4560,6 +4580,7 @@ async function boot(){
   $('matrix-step-preview').addEventListener('click',()=>setStepPreview(!stepPreviewEnabled));
   window.addEventListener('beforeunload',event=>{if(!approvedReload&&patchEditDirty()){event.preventDefault();event.returnValue='';}});
   $('reverb-unlock').addEventListener('click',toggleReverb);
+  $('output-soft-clip').addEventListener('click',toggleOutputSoftClip);
   const centerSlider=$('frequency');
   centerSlider.addEventListener('pointerdown',()=>{if(!centerSlider.disabled)beginSliderEdit('frequency')});
   centerSlider.addEventListener('input',e=>{if(centerSlider.disabled)return;beginSliderEdit('frequency');editCenterFrequency(2**Number(e.target.value));rememberConnected();updateSaveButton();});

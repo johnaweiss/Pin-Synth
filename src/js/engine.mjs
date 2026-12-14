@@ -407,14 +407,6 @@ const { wrap, triangle, pulseDuty, renderWaveforms }=__synth_module_waveforms;
 const { feedbackDuty, feedbackEdge, integrateFeedback }=__synth_module_feedback;
 const { Decimator }=__synth_module_decimator;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-// Peak-only, C1-continuous quadratic knee. Identity through 99% FS,
-// unit slope at the knee, zero slope at saturation (101% input FS).
-// A 1.0 input retains 0.9975; never compress quieter parts of the signal.
-function softClip(v){
- const a=Math.abs(v);if(a<=.99)return v;
- if(a>=1.01)return v<0?-1:1;
- const excess=a-.99,y=a-25*excess*excess;return v<0?-y:y;
-}
 // Release null is an infinite hold at the attack endpoint. Attack is always finite.
 const defaultEnvelope={delay:0,attack:0,sustain:0,startLevel:0,level:1,release:null,endLevel:0,enabled:true};
 const DECLICK_SECONDS=.003;
@@ -422,15 +414,14 @@ const CONTROL_FIELDS=['pwmInput','amplitudeInput','frequencyInput','syncInput','
 // Mute is a gate on the actual source, not a discontinuity correction.
 // Use 5 ms of the real outgoing waveform to reach silence at the beat.
 const MUTE_FADE_SECONDS=.005;
-// A bounded offset correction preserves a continuously running waveform
-// instead of ducking it for the whole transition. The sign chooses the
-// available headroom, so even a full-scale jump cannot clip a new note.
-function correction(previous,next){
+// Scale the transition by the available headroom. Pre-output signals may
+// exceed full scale, so allow the range to cover both endpoints.
+function correction(previous,next,limit){
  const delta=previous-next;
- return delta===0?0:delta/Math.max(1e-12,1-Math.sign(delta)*next);
+ return delta===0?0:delta/Math.max(1e-12,limit-Math.sign(delta)*next);
 }
-function correctSample(next,c,w){
- return next+(c>=0?1-next:1+next)*c*w;
+function correctSample(next,c,w,limit){
+ return next+Math.max(0,c>=0?limit-next:limit+next)*c*w;
 }
 function envelopeSpec(raw=defaultEnvelope,amplitude=false,rate=sampleRate){
  const shape=raw,maxLevel=amplitude?1:Number.MAX_VALUE;
@@ -498,7 +489,7 @@ class PatchEngine extends AudioWorkletProcessor {
   this.envelopeCache={amp:new WeakMap(),freq:new WeakMap()};
   // The OUT column has one independent bus per audible oscillator.
   // Reverb feedback, transition history and metering must never cross buses.
-  this.buses=Array.from({length:2},()=>({routes:[],reverb:new Reverb(config.decay,sampleRate),reverbFrames:0,lastDry:0,lastWetInput:0,lastWetReturn:0,lastWetRaw:0,mixSum:0,rawMixSum:0,internalDry:0,internalWet:0,lastUngatedDry:0,lastUngatedWet:0,declickDry:0,declickWet:0,meterLow:Infinity,meterHigh:-Infinity}));
+  this.buses=Array.from({length:2},()=>({routes:[],reverb:new Reverb(config.decay,sampleRate),reverbFrames:0,lastDry:0,lastWetInput:0,lastWetReturn:0,lastWetRaw:0,mixSum:0,rawMixSum:0,internalDry:0,internalWet:0,lastUngatedDry:0,lastUngatedWet:0,declickDry:0,declickWet:0,declickDryLimit:1,declickWetLimit:1,meterLow:Infinity,meterHigh:-Infinity}));
   this.muteFadeLength=Math.max(2,Math.round(sampleRate*MUTE_FADE_SECONDS));
   this.muteGateFrames=this.muteFadeLength;
   // Monitor state is not part of a patch or sequence. No sample storage
@@ -508,7 +499,7 @@ class PatchEngine extends AudioWorkletProcessor {
   this.pinMeterActive=false;this.pinMeterFrames=0;
   this.declickRemaining=0;this.declickLength=Math.max(2,Math.round(sampleRate*DECLICK_SECONDS));this.declickPending=false;
   this.wet=this.wetTarget=this.wetRampTarget=config.wet;this.wetRampStart=config.wet;this.wetRampRemaining=0;
-  this.volume=this.volumeTarget=config.volume;this.stepVolume=this.stepVolumeTarget=1;this.stepSoftClip=true;
+  this.volume=this.volumeTarget=config.volume;this.stepVolume=this.stepVolumeTarget=1;
   this.reverbUnlocked=!!config.reverbUnlocked;this.reverbIndependence=Number(this.reverbUnlocked);
   // Output level is a user preference; reverb is project-owned.
   this.masterEnv=envelopeSpec({...config.masterEnv??defaultEnvelope,delay:0},true,this.dspRate);this.masterAge=0;
@@ -527,7 +518,7 @@ class PatchEngine extends AudioWorkletProcessor {
   const diagnosticHeavy=config.diagnosticCapture==='heavy';
   this.diagnosticNextWindow=sampleRate/8;this.diagnosticTapsActive=false;
   const internalChunk=32*this.factor, busChunk=32;
-  this.diagnosticInternal=diagnosticHeavy?new DiagnosticStream(this.port,'internal',this.dspRate,[...t.sources.map(x=>x.id),'mixer.dry.L','mixer.dry.R','mixer.wet-source.L','mixer.wet-source.R','mixer.sum.L','mixer.sum.R','mixer.unenveloped-sum.L','mixer.unenveloped-sum.R','master.envelope','source.fade','master.volume','step.volume','reverb.independence','step.softClip'],64,internalChunk):null;
+  this.diagnosticInternal=diagnosticHeavy?new DiagnosticStream(this.port,'internal',this.dspRate,[...t.sources.map(x=>x.id),'mixer.dry.L','mixer.dry.R','mixer.wet-source.L','mixer.wet-source.R','mixer.sum.L','mixer.sum.R','mixer.unenveloped-sum.L','mixer.unenveloped-sum.R','master.envelope','source.fade','master.volume','step.volume','reverb.independence'],64,internalChunk):null;
   this.diagnosticBuses=diagnosticHeavy?new DiagnosticStream(this.port,'buses',sampleRate,['decimated.dry.L','decimated.dry.R','decimated.wet-source.L','decimated.wet-source.R','gated.dry.L','gated.dry.R','reverb.send.L','reverb.send.R','reverb.return.L','reverb.return.R','synth.out.L','synth.out.R','reverb.raw-return.L','reverb.raw-return.R','wet.mix','mute.gate','transition.weight','source.running','reverb.active.L','reverb.active.R'],64,busChunk):null;
   this.diagnosticControls=diagnosticHeavy?new DiagnosticStream(this.port,'controls',this.dspRate,t.oscillators.filter(o=>o.audio).flatMap(o=>CONTROL_FIELDS.map(f=>o.id+'.'+f)),64,internalChunk):null;
   this.diagnosticValues=this.diagnosticControls?new Float64Array(t.audioCount*CONTROL_FIELDS.length):null;
@@ -565,11 +556,8 @@ class PatchEngine extends AudioWorkletProcessor {
      // paused source, Mute gate, sequencer transpose or stale note routing.
      this.stopSequence();
      this.applyPreset(m.patch);
-     this.stepVolume=this.stepVolumeTarget=Number.isFinite(m.stepVolume)?clamp(m.stepVolume,0,2):1;this.stepSoftClip=m.stepSoftClip!==false;
+     this.stepVolume=this.stepVolumeTarget=Number.isFinite(m.stepVolume)?clamp(m.stepVolume,0,2):1;
      this.setSource(true,m.id);
-     break;
-    case 'step-preview-clip':
-     if(!this.sequenceRunning||this.sequencePaused){const enabled=m.enabled!==false;if(this.stepSoftClip!==enabled)this.declickPending=true;this.stepSoftClip=enabled;}
      break;
     case 'step-preview-volume':
      if((!this.sequenceRunning||this.sequencePaused)&&Number.isFinite(m.value))this.stepVolumeTarget=clamp(m.value,0,2);
@@ -635,7 +623,7 @@ class PatchEngine extends AudioWorkletProcessor {
     case 'sequence-patches':
      this.replaceSequenceLibrary(m.patches);break;
     case 'sequence-start':
-     if(this.sequence?.steps.length){this.pinMeterActive=false;this.pinMeterFrames=0;if(!this.running)this.setSource(true,m.sourceId??this.sourceId);else if(m.sourceId!==undefined)this.sourceId=m.sourceId;this.sequenceEditPreview=null;this.sentNotePatches=new WeakSet();this.sequenceVoice=null;this.sequenceMuted=true;if(this.level===0)this.muteGateFrames=0;this.sequenceHeldPatch=null;this.sequenceSoundingSavedPatch=null;this.sequenceRunning=true;this.sequencePaused=false;this.sequenceResumePending=false;this.oncePlanDirty=true;this.onceEndBeat=null;this.sequenceId=m.id;this.transportDirty=true;this.transportSegment=null;this.transportSeed=(Math.random()*0x100000000)>>>0;this.randomOrderStartBeat=0;this.randomOrderFirstIndex=null;this.sequenceSeekToken=null;this.sequenceSeekIndex=Number.isInteger(m.startIndex)&&m.startIndex>=0&&m.startIndex<this.sequence.steps.length&&(!this.sequenceLoop||this.sequenceLoop.includes(m.startIndex))?m.startIndex:null;this.sequencePreviewVoice=undefined;this.pausedVoiceState=null;this.stepVolume=this.stepVolumeTarget=1;this.stepSoftClip=true;this.randomPatches.reset();for(const bag of this.groupBags.values())bag.reset();this.randomPitches.reset();this.sequenceIndex=-1;this.sequenceStartPending=true;this.beatNumber=0;this.sequenceRatio=1;this.sequenceNotePitch=0;this.sequenceRandomOffset=0;}break;
+     if(this.sequence?.steps.length){this.pinMeterActive=false;this.pinMeterFrames=0;if(!this.running)this.setSource(true,m.sourceId??this.sourceId);else if(m.sourceId!==undefined)this.sourceId=m.sourceId;this.sequenceEditPreview=null;this.sentNotePatches=new WeakSet();this.sequenceVoice=null;this.sequenceMuted=true;if(this.level===0)this.muteGateFrames=0;this.sequenceHeldPatch=null;this.sequenceSoundingSavedPatch=null;this.sequenceRunning=true;this.sequencePaused=false;this.sequenceResumePending=false;this.oncePlanDirty=true;this.onceEndBeat=null;this.sequenceId=m.id;this.transportDirty=true;this.transportSegment=null;this.transportSeed=(Math.random()*0x100000000)>>>0;this.randomOrderStartBeat=0;this.randomOrderFirstIndex=null;this.sequenceSeekToken=null;this.sequenceSeekIndex=Number.isInteger(m.startIndex)&&m.startIndex>=0&&m.startIndex<this.sequence.steps.length&&(!this.sequenceLoop||this.sequenceLoop.includes(m.startIndex))?m.startIndex:null;this.sequencePreviewVoice=undefined;this.pausedVoiceState=null;this.stepVolume=this.stepVolumeTarget=1;this.randomPatches.reset();for(const bag of this.groupBags.values())bag.reset();this.randomPitches.reset();this.sequenceIndex=-1;this.sequenceStartPending=true;this.beatNumber=0;this.sequenceRatio=1;this.sequenceNotePitch=0;this.sequenceRandomOffset=0;}break;
     case 'sequence-seek':
      this.seekSequence(m);break;
     // case 'sequence-pane-audition':
@@ -702,7 +690,7 @@ class PatchEngine extends AudioWorkletProcessor {
  setSource(on,id){
   if(!on&&this.feedbackTrace)this.finishFeedbackTrace();
   if(on)this.running=true;
-  else{const ratio=this.sequenceRatio,stepVolume=this.stepVolumeTarget,softClip=this.stepSoftClip;this.stopSequence();this.sequenceRatio=ratio;this.stepVolumeTarget=stepVolume;this.stepSoftClip=softClip;this.running=false;}
+  else{const ratio=this.sequenceRatio,stepVolume=this.stepVolumeTarget;this.stopSequence();this.sequenceRatio=ratio;this.stepVolumeTarget=stepVolume;this.running=false;}
    this.sourceId=id;this.tailEnded=false;this.tailProgress=0;this.tailSeconds=0;
   this.resetMeter();
   if(on){
@@ -847,7 +835,7 @@ class PatchEngine extends AudioWorkletProcessor {
     const patch=this.sequencePatchFor(voice);
     if(step.patch!=='open'&&step.patch!=='mute'&&step.patch!=='none'&&patch){
      this.sequenceMuted=false;this.sequenceNotePitch=0;this.sequenceRandomOffset=0;this.sequenceRatio=1;
-     this.stepVolume=this.stepVolumeTarget=Number.isFinite(step.volume)?clamp(step.volume,0,2):1;this.stepSoftClip=step.softClip!==false;
+     this.stepVolume=this.stepVolumeTarget=Number.isFinite(step.volume)?clamp(step.volume,0,2):1;
      this.sequenceHeldPatch=patch;this.applyPreset(patch,voice);
      this.setSource(true,this.sourceId);this.tailEnded=true;
     }
@@ -863,19 +851,19 @@ class PatchEngine extends AudioWorkletProcessor {
   if(!this.pausedVoiceState)this.pausedVoiceState={
    voice:this.sequenceVoice,patch:this.sequenceHeldPatch,savedPatch:this.sequenceSoundingSavedPatch,muted:this.sequenceMuted,soundingIndex:this.sequenceSoundingIndex,
    notePitch:this.sequenceNotePitch,randomOffset:this.sequenceRandomOffset,ratio:this.sequenceRatio,
-   stepVolume:this.stepVolumeTarget,stepSoftClip:this.stepSoftClip,masterAge:this.masterAge,sourceAges:[...this.sourceAges],phase:[...this.phase],
+   stepVolume:this.stepVolumeTarget,masterAge:this.masterAge,sourceAges:[...this.sourceAges],phase:[...this.phase],
    syncWrapMask:this.syncWrapMask,nextSyncWrapMask:this.nextSyncWrapMask,wave:[...this.wave],lastSync:[...this.lastSync],oscStep:[...this.step],pwmDuty:[...this.pwmDuty],feedbackPositive:[...this.feedbackPositive],feedbackTrailing:[...this.feedbackTrailing],feedbackReconstructionValid:[...this.feedbackReconstructionValid],muteGateFrames:this.muteGateFrames,
    ages:this.routes.map(row=>row.filter(p=>p.connected).map(p=>[p.source,p.ampAge,p.pwmSlew1,p.pwmSlew2]))
   };
   this.sequenceMuted=false;this.sequenceNotePitch=0;this.sequenceRandomOffset=0;this.sequenceRatio=1;
-  this.stepVolume=this.stepVolumeTarget=Number.isFinite(step.volume)?clamp(step.volume,0,2):1;this.stepSoftClip=step.softClip!==false;
+  this.stepVolume=this.stepVolumeTarget=Number.isFinite(step.volume)?clamp(step.volume,0,2):1;
   this.sequenceSoundingIndex=index;this.sequenceSoundingSavedPatch=saved;this.sequenceHeldPatch=candidate;this.applyPreset(candidate,voice);this.setSource(true,this.sourceId);this.tailEnded=true;
  }
  restorePausedVoice(){
   const state=this.pausedVoiceState;if(!state)return;
   this.pausedVoiceState=null;this.sequenceSoundingIndex=state.soundingIndex;this.sequenceVoice=state.voice;this.sequenceHeldPatch=state.patch;this.sequenceSoundingSavedPatch=state.savedPatch;this.sequenceMuted=state.muted;
   this.sequenceNotePitch=state.notePitch;this.sequenceRandomOffset=state.randomOffset;this.sequenceRatio=state.ratio;if(this.sequenceIndex>=0)this.updateSequenceRatio();
-  this.stepVolume=this.stepVolumeTarget=state.stepVolume;this.stepSoftClip=state.stepSoftClip!==false;
+  this.stepVolume=this.stepVolumeTarget=state.stepVolume;
   if(state.patch){
    const patch=this.sequenceEditPreview?.voice===state.voice?this.sequenceEditPreview.patch:state.savedPatch??this.stepPatchFor(this.sequenceSoundingIndex,state.voice)??state.patch;
    this.sequenceHeldPatch=patch;this.applyPreset(patch,state.voice,true);
@@ -948,7 +936,7 @@ class PatchEngine extends AudioWorkletProcessor {
   // Master transposition is deliberately live, independent of note pitch.
   if(this.sequenceRunning&&this.sequenceIndex>=0)this.updateSequenceRatio();
  }
- stopSequence(){this.onceEndBeat=null;this.oncePlanDirty=true;this.sequencePreviewVoice=undefined;this.pausedVoiceState=null;this.stepVolumeTarget=1;this.stepSoftClip=true;this.sequenceSeekIndex=null;this.sequenceSeekToken=null;this.randomOrderFirstIndex=null;this.sequencePaused=false;this.sequenceResumePending=false;this.sequenceStartPending=false;this.transportDirty=false;this.transportSegment=null;this.sequenceMuted=false;this.sequenceHeldPatch=null;this.sequenceSoundingSavedPatch=null;this.sequenceRunning=false;this.sequenceEditPreview=null;this.sentNotePatches=new WeakSet();this.sequenceVoice=null;this.sequenceSoundingIndex=-1;this.sequenceRatio=1;this.sequenceNotePitch=0;this.sequenceRandomOffset=0;this.sequenceIndex=-1;this.nextBeatFrame=this.nextBeatSample=0;}
+ stopSequence(){this.onceEndBeat=null;this.oncePlanDirty=true;this.sequencePreviewVoice=undefined;this.pausedVoiceState=null;this.stepVolumeTarget=1;this.sequenceSeekIndex=null;this.sequenceSeekToken=null;this.randomOrderFirstIndex=null;this.sequencePaused=false;this.sequenceResumePending=false;this.sequenceStartPending=false;this.transportDirty=false;this.transportSegment=null;this.sequenceMuted=false;this.sequenceHeldPatch=null;this.sequenceSoundingSavedPatch=null;this.sequenceRunning=false;this.sequenceEditPreview=null;this.sentNotePatches=new WeakSet();this.sequenceVoice=null;this.sequenceSoundingIndex=-1;this.sequenceRatio=1;this.sequenceNotePitch=0;this.sequenceRandomOffset=0;this.sequenceIndex=-1;this.nextBeatFrame=this.nextBeatSample=0;}
  updateSequenceRatio(){this.sequenceRatio=2**((this.sequenceNotePitch+this.sequence.masterPitch)/12);}
  retriggerAll(){
   this.armEnvelopeControls();
@@ -1102,7 +1090,7 @@ class PatchEngine extends AudioWorkletProcessor {
     this.sequenceRandomOffset=this.randomPitches.next()??0;
    }
    this.sequenceNotePitch=step.pitch+this.sequenceRandomOffset;this.updateSequenceRatio();
-   this.stepVolume=this.stepVolumeTarget=Number.isFinite(step.volume)?clamp(step.volume,0,2):1;this.stepSoftClip=step.softClip!==false;
+   this.stepVolume=this.stepVolumeTarget=Number.isFinite(step.volume)?clamp(step.volume,0,2):1;
    this.sequenceSoundingIndex=this.sequenceIndex;
    // A step whose chosen patch is unavailable plays nothing.
    const held=this.playStepPatch(step.patch,this.sequenceIndex,this.sequenceIndex===requestedIndex?previewVoice:undefined);
@@ -1390,26 +1378,19 @@ class PatchEngine extends AudioWorkletProcessor {
    wetInput=reverbIndependent?dry+(raw*this.level-dry)*this.reverbIndependence:dry;
   }
   const gain=this.volume*this.stepVolume;
-  dry*=gain;wetInput*=gain;
-  // One peak-only stage, after all dry/send gain controls. Preserve the
-  // existing boosted-step soft-clip OFF option; the device safety bound
-  // below still applies. Clip at the internal rate before decimation.
-  if(this.stepSoftClip||this.stepVolume<=1){dry=softClip(dry);wetInput=softClip(wetInput);}
-  bus.internalDry=dry;bus.internalWet=wetInput;
+  bus.internalDry=dry*gain;bus.internalWet=wetInput*gain;
  }
  outputBus(bus,dry,wetInput,transitionStart,transitionWeight,gate){
-  // Decimation may overshoot the soft-clipped signal; a boosted step
-  // with soft clip OFF may also exceed full scale. Bound only these
-  // over-range samples before the headroom-based de-click and scope tap.
-  dry=clamp(dry,-1,1);wetInput=clamp(wetInput,-1,1);
   if(transitionStart){
-   bus.declickDry=correction(bus.lastUngatedDry,dry);
-   bus.declickWet=correction(bus.lastUngatedWet,wetInput);
+   bus.declickDryLimit=Math.max(1,Math.abs(bus.lastUngatedDry),Math.abs(dry));
+   bus.declickWetLimit=Math.max(1,Math.abs(bus.lastUngatedWet),Math.abs(wetInput));
+   bus.declickDry=correction(bus.lastUngatedDry,dry,bus.declickDryLimit);
+   bus.declickWet=correction(bus.lastUngatedWet,wetInput,bus.declickWetLimit);
   }
   if(transitionWeight===1){dry=bus.lastUngatedDry;wetInput=bus.lastUngatedWet;}
   else if(transitionWeight>0){
-   dry=correctSample(dry,bus.declickDry,transitionWeight);
-   wetInput=correctSample(wetInput,bus.declickWet,transitionWeight);
+   dry=correctSample(dry,bus.declickDry,transitionWeight,bus.declickDryLimit);
+   wetInput=correctSample(wetInput,bus.declickWet,transitionWeight,bus.declickWetLimit);
   }
   bus.lastUngatedDry=dry;bus.lastUngatedWet=wetInput;
   if(gate===0)dry=wetInput=0;else if(gate!==1){dry*=gate;wetInput*=gate;}
@@ -1420,7 +1401,7 @@ class PatchEngine extends AudioWorkletProcessor {
   if(dryBypass&&this.wet===0){
    if(bus.reverb.active)bus.reverb.clear();
    bus.lastDry=dry;bus.lastWetInput=0;bus.lastWetReturn=0;bus.lastWetRaw=0;
-   return clamp(dry,-1,1);
+   return dry;
   }
   // Wet weighting happens on the SEND, not the RETURN. The source,
   // pause gate and wet slider can change without multiplying an existing
@@ -1434,7 +1415,7 @@ class PatchEngine extends AudioWorkletProcessor {
   // the send, then clears the tanks only after the ramp reaches zero.
   if(dryBypass&&this.wetRampStart>0)wetSample*=clamp(this.wet/this.wetRampStart,0,1);
   bus.lastWetReturn=wetSample;
-  return clamp(dry*(1-this.wet)+wetSample,-1,1);
+  return dry*(1-this.wet)+wetSample;
  }
  nextStepIsMute(){
   if(!this.sequenceRunning||this.sequencePaused||this.transportSegment===null)return false;
@@ -1549,7 +1530,7 @@ class PatchEngine extends AudioWorkletProcessor {
      const data=ci.data;let p=ci.used;
      for(let k=0;k<this.wave.length;k++)data[p++]=this.level>0?this.wave[k]:NaN;
      data[p++]=l.internalDry;data[p++]=r.internalDry;data[p++]=l.internalWet;data[p++]=r.internalWet;
-     data[p++]=l.mixSum;data[p++]=r.mixSum;data[p++]=l.rawMixSum;data[p++]=r.rawMixSum;data[p++]=masterGain;data[p++]=this.level;data[p++]=this.volume;data[p++]=this.stepVolume;data[p++]=this.reverbIndependence;data[p++]=Number(this.stepSoftClip);ci.commit(p);
+     data[p++]=l.mixSum;data[p++]=r.mixSum;data[p++]=l.rawMixSum;data[p++]=r.rawMixSum;data[p++]=masterGain;data[p++]=this.level;data[p++]=this.volume;data[p++]=this.stepVolume;data[p++]=this.reverbIndependence;ci.commit(p);
      const internalFrame=frame*this.factor+sub,active=this.level>0,rr=this.diagnosticRouteRecorder;
      if(active!==this.diagnosticActive){
       this.diagnosticActive=active;
@@ -1681,6 +1662,46 @@ class PatchEngine extends AudioWorkletProcessor {
   this.port.postMessage({type:'diagnostic-render-timing',fields:['contextFrame','capturedFrames','renderMilliseconds','sourceRunning'],rows:this.diagnosticTiming});this.diagnosticTiming=[];
  }
 }
+// The only clip stage, fed by the combined post-reverb stereo mix.
+class OutputStage extends AudioWorkletProcessor {
+ constructor({processorOptions}={}){
+  super();
+  this.enabled=processorOptions?.softClip!==false;
+  this.clipped=false;this.active=false;this.activeUntil=0;
+  this.port.onmessage=({data})=>{
+   if(data.type!=='output-soft-clip')return;
+   this.enabled=data.enabled;
+   if(!this.enabled){this.activeUntil=0;this.report(false);}
+   this.port.postMessage({type:'diagnostic-output-soft-clip',enabled:this.enabled,frame:currentFrame});
+  };
+ }
+ // Peak-only quadratic knee, with unit slope at .99 FS and zero slope at 1.01 FS.
+ sample(value){
+  const amplitude=Math.abs(value);
+  if(!this.enabled)return clamp(value,-1,1);
+  if(amplitude<=.99)return value;
+  this.clipped=true;
+  const excess=amplitude-.99;
+  return Math.sign(value)*(amplitude>=1.01?1:amplitude-25*excess*excess);
+ }
+ report(active){
+  if(active===this.active)return;
+  this.active=active;this.port.postMessage({type:'soft-clip-activity',active});
+ }
+ process(inputs,outputs){
+  this.clipped=false;
+  const output=outputs[0],input=inputs[0];
+  for(let channel=0;channel<output.length;channel++){
+   const source=input?.[channel],destination=output[channel];
+   if(!source){destination.fill(0);continue;}
+   for(let i=0;i<destination.length;i++)destination[i]=this.sample(source[i]);
+  }
+  // Hold a brief peak long enough to see the lamp, reporting changes only.
+  if(this.clipped)this.activeUntil=currentFrame+(output[0]?.length??0)+Math.round(sampleRate*.1);
+  this.report(currentFrame<this.activeUntil);
+  return true;
+ }
+}
 // Independent final-output recorder. Removing the synth connection does
 // not remove this node from the destination. Continue capturing explicit
 // zero-input frames for a full second after the disconnect request.
@@ -1715,4 +1736,5 @@ class OutputProbe extends AudioWorkletProcessor {
  }
 }
 registerProcessor('patch-output-probe',OutputProbe);
+registerProcessor('patch-output-stage',OutputStage);
 registerProcessor('patch-matrix',PatchEngine);

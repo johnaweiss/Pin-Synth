@@ -10,7 +10,7 @@ import { clampEnvelopeTimes } from './envelope-time.mjs';
 /** @typedef {{delay:number,attack:number,level:number,startLevel:number,endLevel:number,sustain:number,release:number|null,enabled?:boolean}} Envelope */
 /** @typedef {{source:number,row:number,gain:number,ampEnv?:Envelope}} Pin */
 /** @typedef {{name:string,frequency:number[],pins:Pin[],envelopes?:{key:string,ampEnv:Envelope}[],sourceEnvs?:Envelope[],masterEnv?:Envelope,centerScalePercent?:number}} Patch */
-/** @typedef {{pitch:number,patch:string,fixedPatch?:string,randomGroup?:string[],randomPitch?:boolean,volume?:number,softClip?:boolean}} SequenceStep */
+/** @typedef {{pitch:number,patch:string,fixedPatch?:string,randomGroup?:string[],randomPitch?:boolean,volume?:number}} SequenceStep */
 /** @typedef {{tempo:number,masterPitch:number,mode:string,steps:SequenceStep[]}} Sequence */
 /** @typedef {{name:string,sequence:Sequence}} SavedSequence */
 

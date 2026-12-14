@@ -7,6 +7,12 @@ export function readPerformanceData(a){
  }
  return out;
 }
+const stepFields=new Set(['pitch','patch','fixedPatch','randomGroup','randomPitch','playMode','resumePatch','volume']);
 export function encodeSequenceRecord(a){
- return {performanceData:readPerformanceData(a),steps:a.steps.map(({drafts,draftId,...step})=>step)};
+ const steps=a.steps.map(step=>{
+  const record={};
+  for(const key of Object.keys(step))if(stepFields.has(key))record[key]=step[key];
+  return record;
+ });
+ return {performanceData:readPerformanceData(a),steps};
 }

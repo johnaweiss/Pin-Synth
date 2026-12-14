@@ -54,6 +54,13 @@ html,body{height:100%;max-height:100%;min-height:0;overflow:hidden;overscroll-be
 @media(max-width:650px){.output-scroll .output-controls{grid-template-columns:1fr;gap:7px}}
 .output-scroll .output-controls .control{border:1px solid var(--line);background:var(--well);border-radius:7px;padding:12px}
 .output-scroll .output-controls .control input{margin:8px 0 0}
+.output-clipping{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-block-start:6px}
+.output-clipping button{min-height:36px;padding:4px 8px;font-size:.8rem;font-weight:700}
+#output-clip-light{display:inline-flex;align-items:center;gap:5px;color:var(--muted);font-size:.75rem;font-weight:800}
+#output-clip-light::before{content:"";inline-size:9px;block-size:9px;border-radius:50%;background:currentColor;opacity:.5}
+#output-clip-light[data-active="true"]{color:#ff6464}
+:root[data-theme="light"] #output-clip-light[data-active="true"]{color:#a62323}
+#output-clip-light[data-active="true"]::before{opacity:1}
 .output-scroll #reverb-mode-description{padding:0 6px}
 .instrument .sequence-scroll{min-height:0;max-height:none;flex:1 1 0}
 .instrument .sequence-row-actions.has-selection{max-height:25%}
@@ -146,8 +153,6 @@ html:has(#storage-recovery:not([hidden])),body:has(#storage-recovery:not([hidden
 
 }
 
-.step-volume-boost{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
-.seq-toolbar .step-volume-boost button{min-height:32px;min-width:70px;font-size:.72rem;padding:4px 8px}
 .step-pane-controls button[aria-pressed=mixed]{border-color:var(--pin);border-style:dashed;color:var(--pin)}
 
 @media(max-height:460px){.output-scroll .output-controls{gap:4px;padding:2px}.output-scroll .output-controls .control{padding:4px 8px}.output-scroll .output-controls .control input{margin:2px 0}}
@@ -335,7 +340,6 @@ synth-envelope[data-bypassed] .env-line{stroke:var(--muted);stroke-dasharray:4 4
 #step-pane .step-pane-header>button:not(.popup-close){min-height:30px;padding:3px 5px}
 #step-pane .step-pane-header>#step-edit-patch,#step-pane .step-pane-header>#step-duplicate{width:auto;min-width:0;font-size:.73rem;white-space:nowrap}
 #step-pane .step-volume-control{margin:0}
-#step-pane .step-volume-control .step-volume-boost>button{min-height:28px;padding:3px 5px}
 #step-pane .step-pane-lists{min-height:0;flex:1}
 #step-pane .library-list-actions button,#step-pane .step-group-actions button{min-height:28px;padding:3px 5px}
 #step-pane{height:min(74dvh,38rem);min-height:min(360px,calc(100dvh - 8px));max-height:calc(100dvh - 8px);gap:5px}

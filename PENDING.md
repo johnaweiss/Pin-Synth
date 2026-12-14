@@ -12,13 +12,6 @@ Record new development tasks assigned in chat here and track them through the sa
 
 ## Audio engine
 
-### Soft clipping (v145 review)
-
-- **4.** Soft clipping controls.
-  - Add red clip light to output screen, light whenever soft-knee is activated.
-  - Add disable soft clip button to output screen.
-  - Demo Boosted-step Clip OFF bypassing the knee.
-
 ### Future batch — DSP settings
 
 - **5.** Configurable pan-center attenuation, which can be turned off. Configurable panning center attenuation in Settings, default 3.01 dB (current mathematical half-power center ~3.0103 dB). Preserve hard-pan full amplitude. Future DSP settings: Panning center attenuation also has enable/disable control, disabled means no center attenuation (normal pan still works). Center pan is already pan-center attenuated, but not configurable.

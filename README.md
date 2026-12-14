@@ -31,7 +31,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 
 ### Threads
 - **Editor (main thread):** `app.mjs` owns the interface, draft patch and draft sequence state, undo/redo, the libraries and projects.
-- **Audio engine (AudioWorklet):** `engine.mjs` renders oscillators, LFOs, envelopes, modulation routes, soft clipping and reverb. Matrix and Sequencer playback run in independent processors in the same audio context, and both can be heard together. The engine does no storage work.
+- **Audio engine (AudioWorklet):** `engine.mjs` renders oscillators, LFOs, envelopes, modulation routes and reverb. Matrix and Sequencer run in independent processors and mix into one Output stage in the same audio context. The engine does no storage work.
 - **Storage worker:** `archive-worker.mjs`, through `archive-client.mjs`, does all OPFS file access and whole-file MessagePack encoding and decoding off the editor thread.
 - **Shared version:** `version.mjs` holds `APPLICATION_VERSION`. The editor refuses an engine whose version differs and asks for a reload.
 
@@ -46,7 +46,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 - The DSP rate is 1×, 2×, 4× or 8× the device rate. Downsampling comes before the device-rate reverb.
 - **20 Hz floor:** an audio oscillator's effective center frequency (center × global Frequency Offset × sequencer pitch) never goes below 20 Hz. Frequency envelopes and FM, feedback FM included, apply after the floor, so they can go below it. LFOs are not floored.
 - Oscillators and LFOs output exactly zero at zero instantaneous frequency.
-- The mix is linear up to a peak-only soft-clipping knee at 0.99 FS. The boosted-step Clip OFF setting bypasses the knee.
+- The shared Output stage applies a peak-only soft-clipping knee at 0.99 FS to the combined Matrix and Sequencer signal. **Soft clip: OFF** bypasses the knee for the whole mix. The final full-scale safety clamp remains active.
 - The reverb's wet and dry sends are independent.
 
 ### Storage
@@ -80,7 +80,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 ### Releases
 - The current version's code is always in `src/`. A new version raises the number in `src/js/version.mjs`, `version.json`, the `index.html` title and `data-version`, and the cache name in `sw.js`.
 - Until the first GitHub Release exists, development is committed directly to `main` (see `CLAUDE.md`).
-- When updating from a release before v158 to v159 or v160, Pin Synth shows **Purge** in place of the editor. Close any other Pin Synth tabs and windows, then click **Purge** to delete saved objects and unsaved work. Pin Synth restarts when the purge finishes, including offline.
+- When updating to the current version from a release before v158, Pin Synth shows **Purge** in place of the editor. Close any other Pin Synth tabs and windows, then click **Purge** to delete saved objects and unsaved work. Pin Synth restarts when the purge finishes, including offline.
 - If your installed v158 already stops at the incompatible-storage notice, close Pin Synth and run the [standalone purge page](https://johnaweiss.github.io/Pin-Synth/scripts/purge-prerelease-storage.html) in the same browser profile.
 
 ### Diagnostics
@@ -109,7 +109,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 - **Edit patch** opens a step's saved patch in the Matrix. Selecting a step alone leaves the Matrix as it is.
 
 ### Output
-- Output level, reverb wet/tail, and a post-reverb stop.
+- Output level, soft-clipping bypass and clip light, reverb wet/tail, and a post-reverb stop.
 - Sequencer play/pause and stop, with the playing step and patch name.
 - **Oscilloscope:** three independent implementations (Current, Vanilla, Mathiasvr).
   - Display: Freeze, refresh targets up to 240 FPS, resolution (960×300 default or Native), trace width and brightness.
@@ -228,7 +228,7 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
 - All steps / Same patch: when one is on, changes made in the pane apply to every step, or to every step with the same patch, instead of only to the selected steps. Same patch is disabled when the step has no single patch. Changing the step selection turns both off.
 - Random Patch: the step plays a random patch from its Random Group. An empty group means all saved patches.
 - Random Pitches: the step plays a random pitch.
-- Step volume, and Clip ON/OFF (soft clip for boosted steps).
+- Step volume up to 200%.
 - All patches list (every saved patch): choosing one assigns it to the step. Random steps also show the Random Group list, with Add and Remove.
 
 ![Step pane of a Random step](docs/gui/step-pane-random-group.png)
@@ -237,7 +237,7 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
 ### Output console
 ![Output](docs/gui/output.png)
 - Header: Sequencer Play/Pause and Stop, and Output stop (stop audio after the reverb). Unlock/Unlocked makes the reverb settings and wet send independent of the amplitude envelopes.
-- Output volume, Reverb wet, Reverb tail, and audio device and playback measurements.
+- Output volume, Reverb wet, Reverb tail, and audio device and playback measurements. **Soft clip** switches the shared output knee, and the red **CLIP** light shows when it engages.
 - Oscilloscope with these settings: Version, Refresh rate, Resolution, Frame method, Trace width, Trace brightness, Black duration, Trigger, Independent, Window, Cycles and Range. Freeze holds the image. While the sequence plays, it shows the playing step and patch.
 
 ![Output while the sequence plays](docs/gui/output-playing.png)
@@ -251,7 +251,7 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
   - Choosing a patch in the Saved patches panel loads it into the Matrix.
 - **Building a sequence:**
   - In the Sequencer, add rows and set each step's pitch.
-  - Open a step's pane from its patch button, then choose its patch (a saved patch, Random Patch, Mute or Open), volume and clip.
+  - Open a step's pane from its patch button, then choose its patch (a saved patch, Random Patch, Mute or Open) and volume.
   - Select steps or rows to duplicate, delete, copy or move them.
   - Set Tempo, Order and Pitch Offset, and Loop or Once.
   - Save names the sequence.

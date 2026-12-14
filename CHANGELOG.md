@@ -1,5 +1,10 @@
 # Changelog
 
+## v161 — shared output soft clipping
+
+- **Committed, entry 4:** Matrix and Sequencer mix before the Output stage's single soft knee. Output has one bypass and a red CLIP light. Removed the Sequencer's per-step clipping control and code.
+- Verified the shared knee, bypass and full-scale safety clamp in the engine and during simultaneous Matrix and Sequencer playback in Chromium.
+
 ## v160 — engine output names
 
 - **Committed, entry 3:** Renamed the engine's dry oscilloscope output to `SynthOutput` and its post-reverb speaker and diagnostic output to `OutputStageOutput`.
