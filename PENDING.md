@@ -4,13 +4,13 @@ Record new development tasks assigned in chat here and track them through the sa
 
 ## PowerList
 
-### Patch deletion redo
-
-- **8.** Fix: after deleting a saved patch and undoing the deletion, Redo does not delete the patch again.
-
 ### List-panel actions
 
 - **28.** Keep list panel actions inside the panel at every size the panel allows. In v129, with the step panel resized to 400 px, both of its lists collapse and its add-group button lies outside the panel, below its bottom edge. Unverified claim moved from CHANGELOG.md (v129): "actions … track the panel bottom". Note: the list component generally required continued refinement.
+
+### Export current
+
+- **45.** Review Export current for unsaved projects, patches and sequences. The shared PowerList disables Export current for an unsaved project, while patches and sequences can export their current drafts. Determine whether unsaved projects should also support Export current.
 
 ## Saving
 
@@ -53,7 +53,7 @@ Record new development tasks assigned in chat here and track them through the sa
 
 ## Work order
 
-- Review patch save and deletion redo (entries 7–8) against the shared library workflows. Optimize project name persistence in the project adapter (entry 9). Add native file extensions to the shared import flow (entry 13). Establish startup and new-project behavior (entry 11) before deciding on change tracking (entry 12).
+- Review patch save (entry 7) against the shared library workflows. Optimize project name persistence in the project adapter (entry 9). Add native file extensions to the shared import flow (entry 13). Establish startup and new-project behavior (entry 11) before deciding on change tracking (entry 12).
 - Verify Matrix edits reach the engine during Sequencer playback (entry 14) before changing live instrument adds (entry 15). Review Frequency Offset and Randomize Settings together where both touch frequency controls (entries 16–17). The Random Connections rename and generator optimization (entries 18–19) concern the same generator.
 - Implement sequence version checks and sequence-owned transport together (entries 23–24). Batch shared step insertion behavior (entries 25–26) with verification of the selection controls and list-panel actions (entries 27–28). Implement Next Step (entry 29) after sequence playback order (entry 24), and group later Output transport work with the shared transport markup.
 - For future oscillator work, define source types and default outputs (entries 31–32) before the Add New controls and the unused-output filtering (entries 33–34).
@@ -107,6 +107,10 @@ Record new development tasks assigned in chat here and track them through the sa
 ### Step selection
 
 - **27.** Make Delete steps visible whenever steps are selected. Its button sits in the row-actions area, which is shown only when a sequencer row is selected, so selecting steps alone leaves it hidden (found in v148; the same rule is still in v155 code). Unverified claim moved from CHANGELOG.md (v148): "Delete steps appears for selected steps".
+
+## Audio engine
+
+- **44.** Feed the Output oscilloscope from the signal after soft clipping. It currently observes the dry SynthOutput.
 
 ## Transport
 

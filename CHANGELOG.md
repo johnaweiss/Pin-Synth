@@ -6,6 +6,7 @@
 - Chromium verified all three libraries' Rename, Copy and Export workflows, deletion confirmation and retention after failed writes, and patch and sequence deletion undo. Patch Rename updates the assigned steps, and Save As leaves their assignments in place.
 - **Committed, entry 41.** Project import offers Overwrite, Create New and Cancel. Overwriting the open project restores the imported workspace and history within the same catalog update.
 - Chromium verified the three import choices for active and inactive projects in one batch, retention after an aborted overwrite, and preservation of installation preferences. v165 retains the v164 storage format.
+- **Verified, entry 8.** Chromium confirmed that Redo deletes a restored patch again both immediately and after reload, preserving other patches and sequence step assignments. Added regression coverage.
 
 ## v164 — keyed project catalog
 
