@@ -4,7 +4,7 @@ Record new development tasks assigned in chat here and track them through the sa
 
 ## Work order
 
-- Settle the engine output and scope tap order (entry 3) before adding soft-clipping controls (entry 4). The scope ghosting device comparison (entry 6) can proceed independently.
+- Rename the engine outputs (entry 3) before adding soft-clipping controls (entry 4). The scope ghosting device comparison (entry 6) can proceed independently.
 - Use patch save and deletion redo (entries 7–8) as regression checks for shared library management (entry 10). Settle project name persistence (entry 9) before finalizing that work's project adapter. Add native file extensions (entry 13) after the shared import flow. Establish startup and new-project behavior (entry 11) before deciding on change tracking (entry 12).
 - Verify Matrix edits reach the engine during Sequencer playback (entry 14) before changing live instrument adds (entry 15). Review Frequency Offset and Randomize Settings together where both touch frequency controls (entries 16–17). The Random Connections rename and generator optimization (entries 18–19) concern the same generator.
 - Implement sequence version checks and sequence-owned transport together (entries 23–24). Batch shared step insertion behavior (entries 25–26) with verification of the selection controls and list-panel actions (entries 27–28). Implement Next Step (entry 29) after sequence playback order (entry 24), and group later Output transport work with the shared transport markup.
@@ -12,11 +12,10 @@ Record new development tasks assigned in chat here and track them through the sa
 
 ## Audio engine
 
-### Engine output names and output-stage order
+### Engine output names
 
-- **3.** Engine outputs and output-stage order.
+- **3.** Rename the engine outputs.
   - Rename the audio engine's two outputs in code: Output 1 (the dry observation output feeding the oscilloscope) becomes SynthOutput, and Output 0 (the speaker and diagnostic mix after reverb) becomes OutputStageOutput. In v155 they are called "Output 0" and "Output 1" in comments and are addressed by index (outputs[0], outputs[1], setGraph(audio,worklet,1)), with variables such as preEffectsLeft/preEffectsRight.
-  - Structure the code to ensure future output-stage effects come after the scope tap (SynthOutput), so the scope always shows the signal before any output-stage effect. Note: possibly allow future effects to be before or after scope.
 
 ### Soft clipping (v145 review)
 
