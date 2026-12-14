@@ -105,6 +105,32 @@ async function run(){
    console.log('PASS incompatible preview data rejected before altering IndexedDB records, project files or the pending storage journal');
    return;
   }
+  async function verifyPowerList(listId,searchId,query,value){
+   const list=page.locator('#'+listId),search=page.locator('#'+searchId);
+   const options=list.getByRole('option'),toolbar=page.locator('#'+listId+'-actions');
+   assert.equal(await list.evaluate(list=>list.constructor===customElements.get('synth-plist')),true);
+   await search.fill('No match 80247');
+   assert.equal(await options.count(),0);
+   await search.fill(query);
+   assert.deepEqual(await options.evaluateAll(rows=>rows.map(row=>row.value)),[value]);
+   await toolbar.getByRole('button',{name:'Select',exact:true}).click();
+   await options.first().click();
+   assert.equal(await options.first().getAttribute('aria-selected'),'true');
+   await toolbar.getByRole('button',{name:'Done',exact:true}).click();
+   await search.fill('');
+  }
+  await verifyPowerList('project-list','project-search','tEsT*project','Test Project');
+  await go('matrix-palette');
+  await page.locator('#saved-patches').click();
+  await verifyPowerList('saved-patch-list','saved-patch-search','tEsT*patch','saved:Test Patch');
+  await page.locator('#saved-patch-close').click();
+  await go('sequencer-panel');
+  await page.locator('#sequence-more-toggle').click();
+  await verifyPowerList('saved-sequence-list','saved-sequence-search','tEsT*sequence','Test Sequence');
+  await page.locator('#sequence-more .popup-close').click();
+  await go('projects-palette');
+  console.log('PASS Projects, patches and sequences use the same PowerList element, wildcard search and selection');
+
   let saved=await snapshot();assert.ok(saved.binary);assert.equal(saved.manifest.active,'Test Project');assert.equal(saved.manifest.projects[0].file,first.manifest.projects[0].file);
   assert.equal(saved.manifest.version,4);
   assert.equal(saved.manifest.projects.find(p=>p.name==='Test Project').hasDraftProject,false);

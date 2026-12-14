@@ -9,8 +9,8 @@ import { DiagnosticSession } from './diagnostic-archive.mjs';
 import { topologyStamp, patchTopology, createTopology, remapPatch, instrumentRemovalMap, matrixSourceOrder } from './topology-v103.mjs';
 import { insertSegment, positionAtFrame, renderedNoteAtFrame, renderFrameAt, outputFrameAt, frameAtBeat, ShuffleBag } from './transport.mjs';
 import { topology, configureModelTopology, sources, dests, wavePaths, pinKey, allowedPin, frequencyKeys, names, envelopeKinds, envelopeFields, envelopeLevelFields, clone, specialStep, patchAssignment, seqModes, parseIni, validEnvelope, /* randomTick, */ validPreset, validSequenceItem, exportHeader, APPLICATION_VERSION, decodeBundle, configuredValue, scaleModulationRoutes, generateEnvelope, randomCenterFrequency, randomPatchRoutes, zeroDelayPin, outputDelayForbidden } from './model.mjs';
-import { renderPowerList, registerPowerList, bindPowerList, setPickerLabel } from './plist.mjs';
-import { literalFilter, newestFirst, planAppendNames, sequenceUsesDeleted, dropDeletedReferences, undoUnassignedSteps, renamePatchReferences } from './library-data.mjs';
+import { registerPowerList, bindPowerList, setPickerLabel } from './plist.mjs';
+import { newestFirst, planAppendNames, sequenceUsesDeleted, dropDeletedReferences, undoUnassignedSteps, renamePatchReferences } from './library-data.mjs';
 import { clampEnvelopeTimes } from './envelope-time.mjs';
 import { registerEnvelopeGraph, shiftEnvelopeLevels, shiftFrequencyEnvelope } from './envelope-graph.mjs';
 import {builtinProfiles,builtinNames,isBuiltinProfile,profileBundle,decodeProfileBundle} from './envelope-profiles.mjs';
@@ -252,6 +252,9 @@ const selectedSequenceKey='pin-synth-selected-sequence';
 let savedSequences=[],sequenceHistory=[],sequenceGesture=null;
 const consoleSaves=new Map();
 const managedLists=new Map();
+function mountPowerList(id,search,actions){
+ managedLists.set(id,bindPowerList($(id),$(search),$(id+'-actions'),actions));
+}
 const projectManifestKey='pin-synth-project-manifest-v2';
 const projectManifestVersion=4;
 let archiveIO=null;
@@ -676,8 +679,7 @@ function refreshEnvelopeProfiles(kind,selected=selectedProfiles[kind]){
 }
 function renderProfileList(){
  const choices=Object.keys(profileChoices(profileKind)).map(name=>[name,name]);
- const filtered=literalFilter(choices,x=>x[1],$('envelope-profile-search').value);
- stepListbox('envelope-profile-list',filtered,selectedProfiles[profileKind],name=>{
+ managedLists.get('envelope-profile-list').render(choices,selectedProfiles[profileKind],name=>{
   const kind=profileKind,shape=profileChoices(kind)[name];
   if(!shape)return;
   const before=beginPatchChange('Apply envelope profile');applyEnvelopeValues(kind,envelopeTargets(kind),shape);
@@ -725,12 +727,12 @@ function setupEnvelopeProfiles(){
   });
   $(kind+'-profile-delete').addEventListener('click',()=>deleteProfiles(kind,[selectedProfiles[kind]]));
  }
- managedLists.set(id,bindPowerList($(id),$('envelope-profile-search'),$(id+'-actions'),{
+ mountPowerList(id,'envelope-profile-search',{
   availableKeys:()=>Object.entries(envelopeProfiles[profileKind]).filter(([n,e])=>!isBuiltinProfile(n)&&validEnvelope(e)).map(([n])=>n),
   render:renderProfileList,delete:keys=>deleteProfiles(profileKind,keys),
   duplicate:keys=>{const items=keys.filter(n=>!isBuiltinProfile(n)&&Object.hasOwn(envelopeProfiles[profileKind],n)).map(name=>({name}));if(!items.length)return false;const group=envelopeProfiles[profileKind];const {names}=planAppendNames(items,[...Object.keys(group),...builtinNames].map(name=>({name})));for(const item of items)Object.defineProperty(group,names.get(item.name),{value:clone(group[item.name]),writable:true,enumerable:true,configurable:true});persistProfiles();return true;},
   exportSelected:keys=>exportProfiles(keys),exportAll:()=>exportProfiles(),import:()=>$('envelope-profile-file').click(),hasItems:()=>envelopeKinds.some(k=>Object.entries(envelopeProfiles[k]).some(([n,e])=>!isBuiltinProfile(n)&&validEnvelope(e)))
- }));
+ });
  dialog.addEventListener('close',()=>managedLists.get(id)?.clear());
  $('envelope-profile-file').addEventListener('change',async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;try{if(file.size>50*1024*1024)throw Error('File exceeds 50 MB.');await importProfiles(JSON.parse(await file.text()));}catch(e){error('Profile import failed: '+e.message);}});
 }
@@ -1215,16 +1217,14 @@ function readPresets(){
  selectedPreset=activeNamedPatch();workingPresetName=selectedPreset?.name??null;
  renderPresets();
 }
-function alphabeticPresets(){return [...presets].sort((a,b)=>a.name.localeCompare(b.name,'en',{sensitivity:'base'}))}
-function patchChoices(searchId,allowed=null,special=[]){
- const pattern=String($(searchId)?.value??'').toLowerCase();
- const choices=[...special,...alphabeticPresets().filter(p=>!allowed||allowed.includes('saved:'+p.name)).map(p=>['saved:'+p.name,p.name])];
- return literalFilter(choices,choice=>choice[1],pattern);
+function patchChoices(allowed=null){
+ return [...presets].sort((a,b)=>a.name.localeCompare(b.name,'en',{sensitivity:'base'}))
+  .filter(p=>!allowed||allowed.includes('saved:'+p.name)).map(p=>['saved:'+p.name,p.name]);
 }
 function renderSavedPatchList(){
  if(!visibleConsole('matrix-palette'))return;
  const active=activeNamedPatch();
- stepListbox('saved-patch-list',patchChoices('saved-patch-search'),active?'saved:'+active.name:null,value=>{
+ managedLists.get('saved-patch-list').render(patchChoices(),active?'saved:'+active.name:null,value=>{
   const patch=presets.find(p=>'saved:'+p.name===value);
   if(patch)void loadPatchForEditing(patch).then(()=>renderSavedPatchList());
  });
@@ -2118,9 +2118,6 @@ function openStepPane(i){
  $('step-pane').hidden=false;renderStepPane();
 
 }
-function stepListbox(id,choices,selected,choose,disabled=false){
- const managed=managedLists.get(id);if(managed)managed.render(choices,selected,choose,disabled);else renderPowerList($(id),choices,selected,choose,disabled);
-}
 function stepBaseAssignment(step){
  // A Mute or Open step with no earlier patch has no patch.
  const base=specialStep(step.patch)?(step.resumePatch??'none'):step.patch;
@@ -2200,15 +2197,15 @@ function renderStepPane(){
  $('step-edit-patch').title=random?'Turn off Random Patch to edit this step':'Open the selected step patch in Matrix';
  if(!anyRandom&&!$('step-random-group-panel').hidden)managedLists.get('step-random-group')?.clear();
  $('step-random-group-panel').hidden=!anyRandom;
- const choices=patchChoices('step-patch-search');
+ const choices=patchChoices();
  if(!validFixedPatch(stepPaneChoice))stepPaneChoice=null;
- stepListbox('step-patch-list',choices,stepPaneChoice,value=>{
+ managedLists.get('step-patch-list').render(choices,stepPaneChoice,value=>{
   stepPaneChoice=value;assignStepPatch(stepPaneIndex,value,true);
   if(stepPaneIndex>=0)renderStepPane();
  });
  if(anyRandom){
   if(!group.includes(stepPaneGroupChoice))stepPaneGroupChoice=null;
-  stepListbox('step-random-group',patchChoices('step-group-search',group),stepPaneGroupChoice,value=>{stepPaneGroupChoice=value;renderStepPane();});
+  managedLists.get('step-random-group').render(patchChoices(group),stepPaneGroupChoice,value=>{stepPaneGroupChoice=value;renderStepPane();});
   $('step-group-description').textContent=(group.length?group.length+' saved '+(group.length===1?'patch':'patches'):'Empty · all saved patches');
  }
  $('step-group-add').disabled=!anyRandom||!stepPaneChoice?.startsWith('saved:')||!(affected.some(index=>!(sequence.steps[index].randomGroup??[]).includes(stepPaneChoice)));
@@ -2313,7 +2310,7 @@ function setupStepPane(){
   ['saved-patch-list','saved-patch-search',renderSavedPatchList,'patches'],['saved-sequence-list','saved-sequence-search',renderSavedSequences,'sequences']
  ]){
   const isPatch=kind==='patches';
-  managedLists.set(id,bindPowerList($(id),$(search),$(id+'-actions'),{
+  mountPowerList(id,search,{
    availableKeys:()=>isPatch?presets.map(p=>'saved:'+p.name):savedSequences.map(x=>x.name),
    render,delete:keys=>isPatch?deletePresets(keys):deleteSavedSequences(keys),
    duplicate:keys=>duplicateLibraryItems(keys,isPatch),rename:key=>renameLibraryItem(key,isPatch),
@@ -2323,7 +2320,7 @@ function setupStepPane(){
    canExportCurrent:()=>true,
    import:()=>$(isPatch?'patch-file':'sequence-file').click(),
    hasItems:()=>isPatch?presets.length>0:savedSequences.length>0
-  }));
+  });
  }
  document.addEventListener?.('keydown',e=>{if(e.key==='Escape'&&stepPaneIndex>=0&&activePalette==='sequencer-panel'){const button=seqPickers[stepPaneIndex];closeStepPane();button?.focus?.();}});
 }
@@ -3099,8 +3096,8 @@ function renderSavedSequences(){
  $('saved-sequence-heading').textContent='Saved sequences ('+savedSequences.length+') · newest first';
  if(!seqMore)return;
  const sorted=newestFirst(savedSequences,item=>item.createdAt);
- const choices=literalFilter(sorted,item=>item.name,String($('saved-sequence-search').value??'')).map(item=>[item.name,item.name]);
- stepListbox('saved-sequence-list',choices,picker.value||null,name=>loadSavedSequence(name));
+ const choices=sorted.map(item=>[item.name,item.name]);
+ managedLists.get('saved-sequence-list').render(choices,picker.value||null,name=>loadSavedSequence(name));
 }
 async function renameLibraryItem(key,isPatch){
  const items=isPatch?presets:savedSequences,item=items.find(p=>(isPatch?'saved:'+p.name:p.name)===key);
@@ -3205,10 +3202,10 @@ function syncActiveProjectLibraries(){
 }
 function renderProjects(){
  if(!projectsReady||!$('project-list')||!visibleConsole('projects-palette'))return;
- const p=activeProjectWorkspace(),unnamedKey=unnamedProjectKey(),query=$('project-search').value??'';
- const visible=literalFilter(projects,item=>item.name,query).map(item=>[item.name,item.name+((item._unloaded?item._summary.hasDraftProject:item.draftProject)?' · unsaved':'')]);
- if(unnamedProject&&literalFilter(['Unsaved'],x=>x,query).length)visible.unshift([unnamedKey,'Unsaved']);
- managedLists.get('project-list')?.render(visible,activeProjectName??unnamedKey,name=>void loadProject(name===unnamedKey?null:name),projectSwitchBusy||projectSaveBusy);
+ const p=activeProjectWorkspace(),unnamedKey=unnamedProjectKey();
+ const choices=projects.map(item=>[item.name,item.name+((item._unloaded?item._summary.hasDraftProject:item.draftProject)?' · unsaved':''),item.name]);
+ if(unnamedProject)choices.unshift([unnamedKey,'Unsaved']);
+ managedLists.get('project-list').render(choices,activeProjectName??unnamedKey,name=>void loadProject(name===unnamedKey?null:name),projectSwitchBusy||projectSaveBusy);
  const data=p?.draftProject??p;
  $('project-status').textContent=projectSaveBusy?'Saving project…':projectSwitchBusy?'Switching project…':p?(p.name??'Unsaved')+(p.draftProject?' · unsaved':'')+' · '+data.patches.length+' patches · '+data.sequences.length+' sequences':'No active project';
  const control=consoleSaves.get('project');control?.setEnabled(!projectSwitchBusy&&!projectSaveBusy);control?.setTitle(activeProjectName?'Overwrite '+activeProjectName:'Save and name this project');
@@ -3389,11 +3386,11 @@ async function setupProjects(manifest){
   await persistProjectCatalog(projectList(),{verify:true});
  }
  projectsReady=true;
- managedLists.set('project-list',bindPowerList($('project-list'),$('project-search'),$('project-list-actions'),{
+ mountPowerList('project-list','project-search',{
   availableKeys:()=>projects.map(p=>p.name),render:renderProjects,create:createProject,createLabel:'New project',busy:()=>projectSwitchBusy||projectSaveBusy,
   delete:deleteProjects,duplicate:duplicateProjects,rename:renameProject,exportSelected:exportProjects,exportAll:()=>exportProjects(),exportCurrent:()=>exportProjects([activeProjectName]),canExportCurrent:()=>!!activeProjectName,
   import:()=>$('project-file').click(),hasItems:()=>projects.length>0
- }));
+ });
  $('project-file').addEventListener('change',async e=>{
   const file=e.target.files?.[0];e.target.value='';if(!file||projectSwitchBusy||projectSaveBusy)return;
   projectSaveBusy=true;renderProjects();lockProjectUI(true);const previous=projects.slice();

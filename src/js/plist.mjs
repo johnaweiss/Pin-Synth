@@ -1,5 +1,7 @@
 /** Power List (plist): reusable accessible listbox, with keyed DOM reuse and selection-state updates. */
-/** @typedef {[string,string]} Choice */
+import {literalFilter} from './library-data.mjs';
+
+/** @typedef {[string,string,string?]} Choice Value, display label and optional search label. */
 /** @typedef {string|Set<string>|null|undefined} Selection */
 /** @typedef {boolean|((value:string)=>boolean)} Disabled */
 /** @typedef {{element:HTMLButtonElement,label:string,selected:boolean,disabled:boolean,tabIndex:number}} Option */
@@ -174,8 +176,9 @@ export function bindPowerList(list,search,toolbar,actions){
   clear(){cancelHold();clear();reopenPowerList(list);},
   /** @param {Choice[]} choices @param {Selection} active @param {(key:string)=>void} choose @param {Disabled} disabled */
   render(choices,active,choose,disabled=false){
-   visible=choices;activeKey=active;available=new Set(actions.availableKeys());update();
-   renderPowerList(list,choices,mode?highlights:active,(key,e)=>{
+   visible=search.value?literalFilter(choices,([,label,searchLabel])=>searchLabel??label,search.value):choices;
+   activeKey=active;available=new Set(actions.availableKeys());update();
+   renderPowerList(list,visible,mode?highlights:active,(key,e)=>{
     if(suppress===key){suppress=null;return;}
     if(mode||e?.ctrlKey||e?.metaKey||e?.shiftKey){toggle(key,!!e?.shiftKey);return;}
     choose(key);

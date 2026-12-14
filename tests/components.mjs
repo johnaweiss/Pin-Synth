@@ -55,10 +55,10 @@ globalThis.document=Object.assign(new El('document'),{hidden:false,createElement
 globalThis.getComputedStyle=()=>({getPropertyValue:()=>''});
 globalThis.IntersectionObserver=class{constructor(callback){this.callback=callback;}observe(){}};
 globalThis.ResizeObserver=class{constructor(callback){this.callback=callback;}observe(){}};
-// All five managed list instances use this same reusable action.
+// Managed lists share filtering with selection and actions.
 {
  const list=new El(),search=new El('input'),toolbar=new El();
- let keys=['a','b'],choices=[['current','Current patch'],['a','Alpha'],['b','Beta']],active='a',approve=false,removed=[];
+ let keys=['a','b'],choices=[['current','Current patch'],['a','Alpha · unsaved','Alpha'],['b','Beta']],active='a',approve=false,removed=[];
  let library;
  const render=()=>library.render(choices,active,key=>{active=key;render();});
  library=bindPowerList(list,search,toolbar,{availableKeys:()=>keys,render,delete:ks=>{removed.push(ks);if(!approve)return false;keys=keys.filter(k=>!ks.includes(k));choices=choices.filter(([k])=>!ks.includes(k));return true;},duplicate:()=>false,exportSelected(){},exportAll(){},import(){},hasItems:()=>keys.length>0});
@@ -66,8 +66,13 @@ globalThis.ResizeObserver=class{constructor(callback){this.callback=callback;}ob
  check(!del.hidden&&!del.disabled&&!library.selecting,'Delete is always visible and enabled for an active saved item without Select mode');
  del.emit('click');check(removed.length===1&&removed[0].join(',')==='a'&&keys.includes('a'),'normal Delete uses exact active item and leaves it unchanged when canceled');
  active='current';render();check(!del.hidden&&del.disabled,'Delete remains visible but disabled for a protected Current entry');
- active='a';choices=[['b','Beta']];render();check(!del.hidden&&del.disabled,'Delete cannot target an active item hidden by search');
- choices=[['current','Current patch'],['a','Alpha'],['b','Beta']];active=null;render();check(!del.hidden&&del.disabled,'Delete is visible with no active selection');
+ active='a';search.value='B*TA';search.emit('input');
+ check(list.children.length===1&&list.children[0].value==='b'&&!del.hidden&&del.disabled,'shared wildcard search excludes nonmatching options from active-item actions');
+ search.value='unsaved';search.emit('input');
+ check(list.children.length===0,'PowerList matches the explicit name when the display label contains a status suffix');
+ search.value='a*ha';search.emit('input');
+ check(list.children.length===1&&list.children[0].textContent==='Alpha · unsaved','PowerList preserves the status suffix when the name matches');
+ search.value='';active=null;render();check(!del.hidden&&del.disabled,'Delete is visible with no active selection');
  button('Select').emit('click');button('Select all').emit('click');check(!del.hidden&&!del.disabled&&library.highlighted.join(',')==='a,b','Delete is available for a multi-selection without including protected keys');
  approve=true;del.emit('click');check(removed.at(-1).join(',')==='a,b'&&keys.length===0&&!del.hidden&&del.disabled&&!library.selecting,'confirmed multi-delete clears selection and leaves Delete visible');
 }
