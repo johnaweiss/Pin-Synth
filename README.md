@@ -54,7 +54,8 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 - **OPFS folder `pin-synth-projects-v2`:** one standalone MessagePack file per project.
 - **localStorage:** installation preferences, which are independent of any patch or project. They include output level, scope settings, selections, diagnostics and the project manifest.
 - **Name history:** in OPFS (`name-allocator.mjs`), with a Web Lock serializing tabs.
-- The database name is a storage-format identifier, not a release number. During pre-release there is no backwards-compatibility machinery: data incompatible with an update is purged rather than migrated.
+- The database name identifies the storage format.
+- During this pre-release development, there shall be no backwards compatibility machinery or operations. Whenever necessary , updates should Purge existing stored objects if the update would make them incompatible.
 
 ### Interface components
 - `plist.mjs` (Power List): the shared accessible list used by Projects, patches, sequences and envelope profiles.

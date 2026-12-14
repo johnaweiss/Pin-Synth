@@ -1,4 +1,4 @@
-const CACHE = 'pin-synth-v157';
+const CACHE = 'pin-synth-v158';
 const version = CACHE.slice('pin-synth-v'.length);
 const ASSETS = [
   "./index.html",

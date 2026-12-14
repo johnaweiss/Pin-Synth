@@ -38,8 +38,8 @@ export function createPersistentStore(options={}){
  let lastFlush=Promise.resolve(true);
  const latest=new Map();
  function report(e){if(!failureWarned){failureWarned=true;onError('Browser storage: '+(e?.message??String(e)));}}
- /** @param {string[]} keys */
- async function open(keys){
+ /** @param {string[]} keys @param {(data:Map<string,any>)=>void} [validate] */
+ async function open(keys,validate){
   if(!factory){report(Error('IndexedDB unavailable; changes will not persist. Export a backup.'));return mode;}
   try{
    const req=factory.open(dbName,1);
@@ -61,6 +61,7 @@ export function createPersistentStore(options={}){
     if(record.deleted){data.delete(record.key);recovery.set(record.key,removed);}
     else {data.set(record.key,record.value);recovery.set(record.key,record.value);}
    }
+   validate?.(data);
    records=[...data].map(([key,value])=>({key,value}));
    for(const key of keys)if(data.has(key))values.set(key,data.get(key));
    for(const kind of ['patch','sequence']){

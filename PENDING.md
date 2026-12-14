@@ -2,26 +2,19 @@
 
 ## Work order
 
-- Finish draft naming (entry 1) before writing the purge script (entry 2).
+- Complete the purge script (entry 2) before publishing v158 for preview installations with existing data.
 - Settle the engine output and scope tap order (entry 3) before adding soft-clipping controls (entry 4). The scope ghosting device comparison (entry 6) can proceed independently.
 - Use patch save and deletion redo (entries 7–8) as regression checks for shared library management (entry 10). Settle project name persistence (entry 9) before finalizing that work's project adapter. Add native file extensions (entry 13) after the shared import flow. Establish startup and new-project behavior (entry 11) before deciding on change tracking (entry 12).
 - Verify Matrix edits reach the engine during Sequencer playback (entry 14) before changing live instrument adds (entry 15). Review Frequency Offset and Randomize Settings together where both touch frequency controls (entries 16–17). The Random Connections rename and generator optimization (entries 18–19) concern the same generator.
 - Implement sequence version checks and sequence-owned transport together (entries 23–24). Batch shared step insertion behavior (entries 25–26) with verification of the selection controls and list-panel actions (entries 27–28). Implement Next Step (entry 29) after sequence playback order (entry 24), and group later Output transport work with the shared transport markup.
 - For future oscillator work, define source types and default outputs (entries 31–32) before the Add New controls and the unused-output filtering (entries 33–34).
 
-## Patch copies
-
-### Draft naming
-
-- **1.** Draft naming.
-  - Target: "draft" means any unsaved object, qualified by kind: "draft patch", "draft sequence" or "draft project", never bare "draft". Rename the code to match. Currently: the code uses bare "draft" for a project's unsaved working state (p.draft, hasDraft, localDraftSnapshot).
-
 ## Purge
 
 ### Purge script
 
 - **2.** Purge script.
-  - Following the pre-release rule, purge stored projects, sequences and app state that hold a step assigned Current, or a sequence copy of Current (CHANGELOG.md: Current removal), or obsolete edited patch copies in steps or sequences (CHANGELOG.md: Matrix patch editing and playback), or the bare "draft" names that entry 1 renames. Target: write the purge as a development-only script, external to the app and not part of it; it deletes each whole stored project or sequence, and the app state, that holds any of these. Currently: there is no purge code.
+  - Following the pre-release rule, purge stored projects, sequences and app state that hold a step assigned Current, or a sequence copy of Current (CHANGELOG.md: Current removal), or obsolete edited patch copies in steps or sequences (CHANGELOG.md: Matrix patch editing and playback), or the superseded draft project fields (CHANGELOG.md: v158 — draft project naming). Target: write the purge as a development-only script, external to the app and not part of it; it deletes each whole stored project or sequence, and the app state, that holds any of these. Currently: there is no purge code.
   - During the pre-release period, every update can be accompanied by this script, which purges non-compliant sequences, if any.
 
 ## Audio engine

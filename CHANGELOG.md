@@ -1,5 +1,11 @@
 # Changelog
 
+## v158 — draft project naming
+
+- **Committed:** Project saves and exports use `draftProject` for staged project libraries, and the project index uses `hasDraftProject`.
+- Verified fresh project saves, draft project switching, reload, and export in Chromium. An incompatible index is rejected before IndexedDB writes, project-file access, or journal replay.
+- Publication to existing preview installations depends on the purge script in PENDING.md entry 2.
+
 ## v157 — PWA startup recovery
 
 - **Committed:** Reopening an affected v156 install offers an in-app update that requires approval. The service worker serves the page and its scripts from the same installed version cache.

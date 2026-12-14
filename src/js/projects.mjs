@@ -16,7 +16,7 @@ export function factoryDemoProject(){
  const p=projectRecord('Demo',patches,sequences);p.workspace={state:{projectOutput:{wet:0,decay:.05,reverbUnlocked:true}}};return p;
 }
 export function projectPayload(p){
- // Strip storage metadata, not working state, drafts, history or unsupported data.
+ // Keep the workspace, draft project library, history and unsupported data in the payload.
  const {_file,_unloaded,_summary,_libraryDirty,...payload}=p;return payload;
 }
 export function projectExport(records){
@@ -29,9 +29,9 @@ export function validateProjectLibrary(p){
 }
 export function summarizeProject(p,file=p._file){
  const names=new Set();
- for(const library of [p,p.draft].filter(Boolean))for(const key of ['patches','sequences','unsupportedPatches','unsupportedSequences'])for(const item of library[key]??[])if(typeof item?.name==='string')names.add(item.name);
- const library=p.draft??p;
- return {name:p.name,createdAt:p.createdAt,file,hasDraft:!!p.draft,patchCount:library.patches.length,sequenceCount:library.sequences.length,names:[...names]};
+ for(const library of [p,p.draftProject].filter(Boolean))for(const key of ['patches','sequences','unsupportedPatches','unsupportedSequences'])for(const item of library[key]??[])if(typeof item?.name==='string')names.add(item.name);
+ const library=p.draftProject??p;
+ return {name:p.name,createdAt:p.createdAt,file,hasDraftProject:!!p.draftProject,patchCount:library.patches.length,sequenceCount:library.sequences.length,names:[...names]};
 }
 export function decodeProjects(data,{allowUnnamed=false}={}){
  const single=data?.kind==='project'&&data.scope==='current',multiple=data?.kind==='projects'&&data.scope==='all';
@@ -40,7 +40,9 @@ export function decodeProjects(data,{allowUnnamed=false}={}){
  if(!Array.isArray(records)||!records.length)throw Error('No projects in file.');
  return records.map(p=>{
   if(!(allowUnnamed&&p?.name===null)&&(typeof p?.name!=='string'||!p.name.trim()||p.name.length>80))throw Error('Invalid project name.');
-  validateProjectLibrary(p);if(p.draft)validateProjectLibrary(p.draft);
+  if(Object.hasOwn(p,'draft'))throw Error('Project uses an incompatible draft project format.');
+  validateProjectLibrary(p);
+  if(Object.hasOwn(p,'draftProject'))validateProjectLibrary(p.draftProject);
   if(p.workspace){
    const w=p.workspace;if(typeof w!=='object'||!Array.isArray(w.history??[])||!Array.isArray(w.sequenceHistory??[]))throw Error('Invalid workspace history.');
   }

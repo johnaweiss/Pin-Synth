@@ -58,6 +58,7 @@ html,body{height:100%;max-height:100%;min-height:0;overflow:hidden;overscroll-be
 .instrument .sequence-scroll{min-height:0;max-height:none;flex:1 1 0}
 .instrument .sequence-row-actions.has-selection{max-height:25%}
 #error{flex:0 0 auto;min-height:1.5em;max-height:3.1em;overflow:auto;opacity:0;transition:opacity .35s;color:var(--text);margin:0;background:var(--panel)}#error.visible{opacity:1}
+#error.startup-error{position:fixed;left:1rem;right:1rem;bottom:1rem;max-height:none;z-index:20}
 @media(max-width:650px){
  :root{--scroll-gutter:34px}
  .matrix-toolbar .saved-patch-pane{left:auto;right:calc(-100% - 4px);width:min(270px,calc(100vw - var(--scroll-gutter) - 18px))}

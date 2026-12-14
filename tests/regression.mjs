@@ -325,13 +325,13 @@ export async function testProjectSwitch(c,raw){
   // Stage membership edits without overwriting saved project JSON. Save
   // As creates a different named record; ordinary Save overwrites it.
   presets.push({...clone(p),name:'Additional'});syncActiveProjectLibraries();
-  const staged=projects.find(x=>x.name==='First'),draftOnly=staged.patches.length===1&&staged.draft.patches.length===2;
+  const staged=projects.find(x=>x.name==='First'),draftProjectOnly=staged.patches.length===1&&staged.draftProject.patches.length===2;
   const newName=await saveProject(true),copy=projects.find(x=>x.name===newName);
   const independent=newName!=='First'&&copy.patches.length===2&&staged.patches.length===1&&activeProjectName===newName;
-  presets.pop();syncActiveProjectLibraries();const overwritten=(await saveProject(false))===newName&&copy.patches.length===1&&!copy.draft;
+  presets.pop();syncActiveProjectLibraries();const overwritten=(await saveProject(false))===newName&&copy.patches.length===1&&!copy.draftProject;
   const unnamed=await loadProject(null),legacyRetained=unnamed&&presets.length===1&&presets[0].name===p.name&&activeProjectName===null;
   const savedUnnamed=await saveProject(false),named=!!savedUnnamed&&activeProjectName===savedUnnamed&&unnamedProject===null&&projects.find(x=>x.name===savedUnnamed)?.patches.length===1;
-  return {switched,isolated,back,retained,originalSaved,fresh,draftOnly,independent,overwritten,legacyRetained,named,ownership};
+  return {switched,isolated,back,retained,originalSaved,fresh,draftProjectOnly,independent,overwritten,legacyRetained,named,ownership};
  }finally{
   [globalThis.document,updatePins,updateFrequencyUI,renderOutput,renderEnvelopeUI,updateBack,updateSaveButton,renderPresets,renderSavedSequences,renderSequenceHistory,renderSequenceSettings,renderSequenceTransport,renderProjects,transport,stopEnvelopeGestures,stopSequenceNumberControls,shutdownForEdit,closeSavedPatchList,closeSequenceMenu,closeStepPane,updateSequence,renderRowActions,renderNoteStatus,syncEditedLibrary,persistProjectCatalog]=old;
   projectsReady=false;projects=[];activeProjectName=null;unnamedProject=null;projectSwitchBusy=false;sequence=null;presets=[];savedSequences=[];history=[];sequenceHistory=[];editorSelectionPreference=null;
@@ -729,17 +729,19 @@ check(good&&pans.size>10,'400 random patches have contiguous used oscillators, e
  check(demoProject.name==='Demo'&&demoProject.patches.length===7&&demoProject.sequences.length===1&&demoProject.sequences[0].sequence.performanceData.tempo===3,'factory Demo is a standalone project with seven patches and integer BPM');
  const single=projectExport([demoProject]),decoded=decodeProjects(single);
  check(single.kind==='project'&&decoded.length===1&&JSON.stringify(decoded[0])===JSON.stringify(demoProject),'single project JSON roundtrips all patch and sequence records together');
- copy.workspace={private:'local unsaved draft'};
+ copy.workspace={private:'local draft project'};
  const multiple=projectExport([demoProject,copy]);
- check(decodeProjects(multiple).length===2&&decodeProjects(multiple)[1].workspace.private==='local unsaved draft','multiple-project export and import preserves project boundaries and local workspace');
+ check(decodeProjects(multiple).length===2&&decodeProjects(multiple)[1].workspace.private==='local draft project','multiple-project export and import preserves project boundaries and local workspace');
  check(uniqueProjectName('Demo',[demoProject])==='Demo 2','matching imported project name is safely uniquified');
  const invalid=structuredClone(single);invalid.patches[0].pins[0].gain='not numeric';
  check((()=>{try{decodeProjects(invalid);return false;}catch{return true;}})(),'invalid project rejected before switching libraries');
+ const oldFormat={...single,draft:{patches:[],sequences:[]}};
+ check((()=>{try{decodeProjects(oldFormat);return false;}catch(error){return error.message.includes('incompatible draft project');}})(),'project import rejects the obsolete draft field');
  const r=await app.testProjectSwitch(config,demoProject.patches[0]);
  check(r.switched&&r.isolated&&r.back&&r.retained&&r.originalSaved,'project switching isolates libraries and restores unsaved patch, sequence, selection and undo history');
  check(r.ownership,'project switching recalls patch center, project reverb/distributions and retains user output and editor selection');
  check(r.fresh&&r.legacyRetained&&r.named,'fresh catalog has only Demo; unnamed workspace can be saved');
- check(r.draftOnly&&r.independent&&r.overwritten,'Project Save commits named snapshot; Save As creates independent project without overwriting original');
+ check(r.draftProjectOnly&&r.independent&&r.overwritten,'Project Save commits named snapshot; Save As creates independent project without overwriting original');
 }
 check(app.testRandomEnabled(config),'actual editor random generation preserves master, source and remembered pin enable flags');
 const root=new URL('../',import.meta.url);

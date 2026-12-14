@@ -1,5 +1,6 @@
 // End-to-end tests against real Chromium IndexedDB, OPFS, worker and UI.
 const assert=require('node:assert/strict');
+const {existsSync}=require('node:fs');
 const {createServer}=require('node:http');
 const {readFile}=require('node:fs/promises');
 const {resolve,extname,sep}=require('node:path');
@@ -30,12 +31,14 @@ async function run(){
    const tx=db.transaction('records','readwrite');tx.objectStore('records').put({key:'pin-synth-project-catalog-v1',value:{active:'Old Project',projects:[{name:'Old Project',patches:[],sequences:[]}]}});
    await new Promise((r,j)=>{tx.oncomplete=r;tx.onerror=()=>j(tx.error);});db.close();
   });
-  await page.goto(url);await page.locator('#global-menu-toggle').click();
+  await page.goto(url);
+  await page.waitForFunction(()=>document.querySelector('#random')?.disabled===false&&!document.querySelector('#instrument').inert);
+  await page.locator('#global-menu-toggle').click();
   const go=async id=>{
    const menu=page.locator('#global-menu');if(!(await menu.isVisible()))await page.locator('#global-menu-toggle').click();
    await menu.locator('[data-screen="'+id+'"]').click();await menu.locator('#global-menu-close').click();await page.locator('#'+id).waitFor({state:'visible'});
   };
-  const waitReady=()=>page.waitForFunction(()=>!document.querySelector('#instrument').inert&&!document.querySelector('#save-project').disabled&&document.querySelector('#project-status').textContent.includes('patches'));
+  const waitReady=()=>page.waitForFunction(()=>!document.querySelector('#instrument').inert&&document.querySelector('#save-project')?.disabled===false&&document.querySelector('#project-status').textContent.includes('patches'));
   const status=()=>page.locator('#project-status').innerText();
   await page.locator('[data-screen="projects-palette"]').click();await page.locator('#global-menu-close').click();await waitReady();
   assert.match(await status(),/^Unsaved/);assert.equal(await page.locator('#project-list [role=option][value="Old Project"]').count(),0);
@@ -48,7 +51,7 @@ async function run(){
    const dir=await (await navigator.storage.getDirectory()).getDirectoryHandle('pin-synth-projects-v2');
    const files={};for await(const [name,handle] of dir.entries()){const blob=await handle.getFile();files[name]={size:blob.size};}
    return {manifest,records:raw,files,binary:records.every(x=>x.value instanceof Uint8Array)};
-  },servedRoot===root?'src/js':'v145');
+  },existsSync(resolve(servedRoot,'src/js/archive-codec.mjs'))?'src/js':'v145');
   const first=await snapshot();assert.ok(first.binary);assert.deepEqual(first.manifest.projects.map(p=>p.name),['Demo']);assert.equal(Object.keys(first.files).length,2);
   console.log('PASS fresh binary storage ignores old app data');
   await go('matrix-palette');
@@ -68,16 +71,31 @@ async function run(){
   await go('projects-palette');await saveAs('project','Test Project');await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Test Project'));await waitReady();
   assert.match(await status(),/^Test Project.*1 patch.*1 sequence/);
   if(servedRoot!==root){
-   const previous=await snapshot();servedRoot=root;
-   await page.reload();await waitReady();
-   assert.equal(await page.locator('html').getAttribute('data-version'),'146');
-   assert.match(await status(),/^Test Project.*1 patch.*1 sequence/);
+   await page.goto(url+'/seed');
+   const previous=await snapshot();
+   const journalKey='pin-synth-pagehide-journal-v2';
+   const checkpoint=await page.evaluate(async({journalKey,codecPath})=>{
+    const {encodeArchive}=await import('/'+codecPath+'/archive-codec.mjs');
+    const bytes=encodeArchive([{key:'incompatible-index-test',value:'keep pending'}]);
+    const text=btoa(String.fromCharCode(...bytes));
+    localStorage.setItem(journalKey,text);
+    return text;
+   },{journalKey,codecPath:existsSync(resolve(servedRoot,'src/js/archive-codec.mjs'))?'src/js':'v145'});
+   servedRoot=root;
+   await page.goto(url);
+   await page.waitForFunction(()=>document.querySelector('body > #error.startup-error')?.textContent.includes('Stored project index uses an incompatible format.'));
    const next=await snapshot();
    assert.deepEqual(next.manifest,previous.manifest);
+   assert.deepEqual(next.records,previous.records);
    assert.deepEqual(next.files,previous.files);
-   console.log('PASS real v145 to current reload retains project files, catalog and working selection');
+   assert.equal(await page.evaluate(key=>localStorage.getItem(key),journalKey),checkpoint);
+   assert.deepEqual(errors,[]);
+   console.log('PASS older project index is rejected before altering IndexedDB records, project files or the pending storage journal');
+   return;
   }
   let saved=await snapshot();assert.ok(saved.binary);assert.equal(saved.manifest.active,'Test Project');assert.equal(saved.manifest.projects[0].file,first.manifest.projects[0].file);
+  assert.equal(saved.manifest.version,3);
+  assert.equal(saved.manifest.projects.find(p=>p.name==='Test Project').hasDraftProject,false);
   const exportButton=page.locator('#project-list-actions button').filter({hasText:/^Export current$/i});
   const downloadPromise=page.waitForEvent('download');await exportButton.click();const download=await downloadPromise;
   const {decodeArchive}=await import('../src/js/archive-codec.mjs');const exported=decodeArchive(await readFile(await download.path()));
@@ -105,6 +123,34 @@ async function run(){
   await page.locator('#save-project').click();await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Renamed Project'));await waitReady();
   const after=(await snapshot()).manifest.projects.find(x=>x.name==='Renamed Project').file;
   assert.equal(after,before,'unchanged saved project retains the same file');
+  // Staged edits survive a project switch and reload without changing the saved library.
+  await go('matrix-palette');await saveAs('patch','Draft Project Patch');
+  await page.waitForFunction(()=>document.querySelector('#saved-patches').textContent.includes('Draft Project Patch'));
+  await go('sequencer-panel');await saveAs('sequence','Draft Project Sequence');
+  await page.waitForFunction(()=>document.querySelector('#saved-sequences').value==='Draft Project Sequence');
+  await go('projects-palette');
+  assert.match(await status(),/^Renamed Project · unsaved · 2 patches · 2 sequences/);
+  await page.locator('#project-list [value="Demo"]').click();
+  await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Demo'));
+  await waitReady();
+  await page.reload();await waitReady();
+  assert.match(await page.locator('#project-list [value="Renamed Project"]').innerText(),/unsaved/);
+  const projectSummary=(await snapshot()).manifest.projects.find(p=>p.name==='Renamed Project');
+  assert.equal(projectSummary.hasDraftProject,true);
+  assert.equal(Object.hasOwn(projectSummary,'hasDraft'),false);
+  await page.locator('#project-list [value="Renamed Project"]').click();
+  await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Renamed Project'));
+  await waitReady();
+  assert.match(await status(),/^Renamed Project · unsaved · 2 patches · 2 sequences/);
+  const draftProjectDownload=page.waitForEvent('download');await exportButton.click();
+  const draftProjectExport=decodeArchive(await readFile(await (await draftProjectDownload).path()));
+  assert.deepEqual(draftProjectExport.patches.map(p=>p.name),['Test Patch']);
+  assert.deepEqual(draftProjectExport.sequences.map(s=>s.name),['Test Sequence']);
+  assert.ok(draftProjectExport.draftProject.patches.some(p=>p.name==='Draft Project Patch'));
+  assert.ok(draftProjectExport.draftProject.sequences.some(s=>s.name==='Draft Project Sequence'));
+  assert.equal(Object.hasOwn(draftProjectExport,'draft'),false);
+  await waitReady();
+  console.log('PASS draft project libraries survive switching, reload and export without changing the saved library');
   // Reimport the exported pre-rename project and restore its complete workspace.
   await page.locator('#project-file').setInputFiles({name:'Test-Project.project.msgpack',mimeType:'application/msgpack',buffer:await readFile(await download.path())});
   await page.locator('#project-list [value="Test Project"]').waitFor({state:'visible'});await waitReady();
