@@ -21,7 +21,8 @@ async function run(){
   const page=await browser.newPage({viewport:{width:1280,height:880},serviceWorkers:'block',acceptDownloads:true});
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   page.on('console',async m=>{if(m.text().startsWith('Pin Synth project'))console.log(m.text(),await m.args().at(-1)?.jsonValue().catch(()=>null));});
-  const {decodeArchive}=await import('../src/js/archive-codec.mjs');
+  const {decodeArchive,encodeArchive}=await import('../src/js/archive-codec.mjs');
+  const {projectExport}=await import('../src/js/projects.mjs');
   const url='http://127.0.0.1:'+server.address().port;
   await page.goto(url+'/seed');
   await page.evaluate(async()=>{
@@ -368,6 +369,148 @@ async function run(){
   await page.locator('#save-project').click();await waitReady();
   assert.equal((await snapshot()).manifest.projects.find(row=>row.name==='Test Project').id,activeRecord.id);
   console.log('PASS deleting the open project retains its name, matrix, sequence and library through reload and lets Save reuse its name');
+
+  const setArchive=(kind,value)=>page.locator('#'+kind+'-file').setInputFiles({
+   name:kind+'.msgpack',mimeType:'application/msgpack',buffer:Buffer.from(encodeArchive(value))
+  });
+  const chooseImport=async value=>{
+   const modal=page.locator('#import-conflict-dialog');
+   await modal.waitFor({state:'visible'});
+   assert.equal(await page.locator('#global-menu-toggle').evaluate(b=>b.inert),true);
+   await modal.locator('[value="cancel"]').press('Alt+ArrowLeft');
+   assert.equal(await page.locator('#projects-palette').isVisible(),true);
+   await modal.locator('[value="'+value+'"]').click();await waitReady();
+  };
+  const demoBefore=(await snapshot()).manifest.projects.find(row=>row.name==='Demo');
+  const batch=projectExport([{...exported,name:'TEST PROJECT'},{...exported,name:'demo'}]);
+  const userOutput=await page.evaluate(()=>{
+   localStorage.setItem('pin-synth-output-level','0.37');
+   localStorage.setItem('pin-synth-output-soft-clip','false');
+   return [localStorage.getItem('pin-synth-output-level'),localStorage.getItem('pin-synth-output-soft-clip')];
+  });
+  const beforeImport=await snapshot();
+  await setArchive('project',batch);await chooseImport('cancel');
+  assert.deepEqual((await snapshot()).projectRecords,beforeImport.projectRecords);
+  await setArchive('project',batch);await chooseImport('new');
+  const afterCreate=(await snapshot()).projectRecords;
+  assert.equal(afterCreate.length,beforeImport.projectRecords.length+2);
+  for(const row of beforeImport.projectRecords)assert.deepEqual(afterCreate.find(p=>p.id===row.id),row);
+  await page.evaluate(key=>{
+   const put=IDBObjectStore.prototype.put;
+   window.overwriteAborted=false;
+   IDBObjectStore.prototype.put=function(record,...args){
+    const request=put.call(this,record,...args);
+    if(record.key===key&&!window.overwriteAborted){
+     window.overwriteAborted=true;
+     window.selectionDuringOverwrite=localStorage.getItem('pin-synth-selected-sequence');
+     this.transaction.abort();
+    }
+    return request;
+   };
+  },'project-catalog:'+activeRecord.id);
+  const oldSelection=await page.evaluate(()=>localStorage.getItem('pin-synth-selected-sequence'));
+  await setArchive('project',batch);await chooseImport('overwrite');
+  assert.equal(await page.evaluate(()=>window.overwriteAborted),true);
+  assert.equal(await page.evaluate(()=>window.selectionDuringOverwrite),oldSelection);
+  const afterAbort=await snapshot();
+  assert.deepEqual(afterAbort.projectRecords,afterCreate);
+  for(const key of ['patch-matrix-state-v1','patch-matrix-sequence-v1','patch-matrix-presets-v1','patch-matrix-saved-sequences-v1']){
+   assert.deepEqual(afterAbort.records[key],beforeImport.records[key]);
+  }
+  assert.match(await status(),/^Test Project/);
+  await setArchive('project',batch);await chooseImport('overwrite');
+  const afterOverwrite=await snapshot(),importedActive=afterOverwrite.projectRecords.find(p=>p.id===activeRecord.id);
+  assert.equal(importedActive.name,'Test Project');assert.notEqual(importedActive.file,activeRecord.file);
+  assert.equal(afterOverwrite.projectRecords.find(p=>p.id===demoBefore.id).name,'Demo');
+  assert.notEqual(afterOverwrite.projectRecords.find(p=>p.id===demoBefore.id).file,demoBefore.file);
+  assert.equal(afterOverwrite.projectRecords.length,afterCreate.length);
+  assert.deepEqual(afterOverwrite.records['patch-matrix-sequence-v1'].draftSequence,exported.workspace.draftSequence);
+  assert.deepEqual(afterOverwrite.records['patch-matrix-state-v1'].draftPatch,exported.workspace.state.draftPatch);
+  for(const [kind,field] of [['patch','history'],['sequence','sequenceHistory']]){
+   const history=Object.entries(afterOverwrite.records).filter(([key])=>key.startsWith('undo:'+kind+':')).flatMap(([,value])=>value);
+   assert.deepEqual(history.sort((a,b)=>a.undoOrder-b.undoOrder),exported.workspace[field]);
+  }
+  assert.deepEqual(await page.evaluate(()=>[localStorage.getItem('pin-synth-output-level'),localStorage.getItem('pin-synth-output-soft-clip')]),userOutput);
+  await page.reload();await waitReady();
+  assert.equal((await snapshot()).manifest.active,'Test Project');
+  assert.deepEqual((await snapshot()).records['patch-matrix-presets-v1'].map(p=>p.name),['Test Patch']);
+  console.log('PASS project batch conflict applies shared Cancel, Create New and Overwrite to active and inactive matches and preserves both on an aborted write');
+
+  const editorSequence={...seqData.sequences[0],name:'Workflow Sequence',
+   sequence:{...seqData.sequences[0].sequence,steps:[{pitch:0,patch:'saved:Test Patch'}]}};
+  await go('sequencer-panel');
+  await setArchive('sequence',{...seqData,scope:'current',patches:[],sequences:[editorSequence]});
+  await page.waitForFunction(()=>document.querySelector('#saved-sequences').value==='Workflow Sequence'&&!document.querySelector('#instrument').inert);
+  await go('matrix-palette');await page.locator('#saved-patches').click();
+  const patchRow=name=>page.locator('#saved-patch-list [value="saved:'+name+'"]');
+  const selectLibraryItem=async(actions,row)=>{
+   const select=actions.getByRole('button',{name:'Select',exact:true});
+   if(await select.isVisible())await select.click();
+   if(await row.getAttribute('aria-selected')!=='true')await row.click();
+  };
+  const patchActions=page.locator('#saved-patch-list-actions');
+  await selectLibraryItem(patchActions,patchRow('Test Patch'));
+  await patchActions.getByRole('button',{name:'Rename',exact:true}).click();
+  await page.locator('#library-name-input').fill('Renamed Patch');
+  await page.locator('#library-name-input').press('Enter');
+  await patchRow('Renamed Patch').waitFor({state:'visible'});await waitForEditor();
+  const assignment=async()=>{const {records}=await snapshot();return [
+   records['patch-matrix-sequence-v1'].draftSequence.steps[0].patch,
+   records['patch-matrix-saved-sequences-v1'].find(s=>s.name===editorSequence.name).sequence.steps[0].patch
+  ];};
+  assert.deepEqual(await assignment(),['saved:Renamed Patch','saved:Renamed Patch']);
+  await page.locator('#saved-patch-close').click();
+  await saveAs('patch','New Patch Name');await waitForEditor();
+  assert.deepEqual(await assignment(),['saved:Renamed Patch','saved:Renamed Patch']);
+  await page.locator('#saved-patches').click();
+
+  const testEditorDelete=async (kind,key,actions,row)=>{
+   await selectLibraryItem(actions,row);
+   await page.evaluate(key=>{
+    const post=Worker.prototype.postMessage,put=IDBObjectStore.prototype.put;
+    window.releaseLibraryWrite=null;
+    Worker.prototype.postMessage=function(message,...args){
+     if(message.op==='encodeRecords'&&message.value.some(([name])=>name===key)){
+      Worker.prototype.postMessage=post;
+      window.releaseLibraryWrite=()=>post.call(this,message,...args);
+      return;
+     }
+     return post.call(this,message,...args);
+    };
+    IDBObjectStore.prototype.put=function(record,...args){
+     const request=put.call(this,record,...args);
+     if(record.key===key){IDBObjectStore.prototype.put=put;this.transaction.abort();}
+     return request;
+    };
+   },key);
+   const remove=async()=>{
+    const dialog=page.waitForEvent('dialog'),click=actions.getByRole('button',{name:'Delete',exact:true}).click();
+    await (await dialog).accept();await click;
+   };
+   await remove();await page.waitForFunction(()=>typeof window.releaseLibraryWrite==='function');
+   assert.equal(await row.count(),1);
+   assert.equal(await row.getAttribute('aria-selected'),'true');
+   assert.equal(await page.locator('#global-menu-toggle').evaluate(b=>b.inert),true);
+   assert.equal(await page.locator('#instrument-settings').evaluate(d=>d.inert),true);
+   await page.evaluate(()=>window.releaseLibraryWrite());await waitForEditor();
+   assert.equal(await row.count(),1);assert.equal(await row.getAttribute('aria-selected'),'true');
+   assert.match(await page.locator('#error').textContent(),new RegExp('Delete '+kind+' failed'));
+   await remove();await row.waitFor({state:'detached'});await waitForEditor();
+  };
+  await testEditorDelete('patch','patch-matrix-presets-v1',patchActions,patchRow('Renamed Patch'));
+  await page.locator('#saved-patch-close').click();
+  await page.locator('#back').click();await page.locator('#saved-patches').click();
+  await patchRow('Renamed Patch').waitFor({state:'visible'});
+  assert.deepEqual(await assignment(),['saved:Renamed Patch','saved:Renamed Patch']);
+  await page.locator('#saved-patch-close').click();
+  await go('sequencer-panel');await page.locator('#sequence-more-toggle').click();
+  const seqRow=page.locator('#saved-sequence-list [value="Workflow Sequence"]');
+  await testEditorDelete('sequence','patch-matrix-saved-sequences-v1',page.locator('#saved-sequence-list-actions'),seqRow);
+  await page.locator('#sequence-undo').click();
+  await seqRow.waitFor({state:'visible'});
+  await page.reload();await waitForEditor();
+  assert.ok((await snapshot()).records['patch-matrix-saved-sequences-v1'].some(s=>s.name==='Workflow Sequence'));
+  console.log('PASS patch Rename changes both references, Save As preserves them, and both libraries retain deleted rows until commit and preserve undo');
   assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 }

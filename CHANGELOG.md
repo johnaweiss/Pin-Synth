@@ -1,5 +1,12 @@
 # Changelog
 
+## v165 — shared library operations
+
+- **Committed, entry 10.** Projects, patches and sequences share Rename, Copy, Delete confirmation, case-insensitive import conflicts and export handling. Library operations block other app interaction until they finish.
+- Chromium verified all three libraries' Rename, Copy and Export workflows, deletion confirmation and retention after failed writes, and patch and sequence deletion undo. Patch Rename updates the assigned steps, and Save As leaves their assignments in place.
+- **Committed, entry 41.** Project import offers Overwrite, Create New and Cancel. Overwriting the open project restores the imported workspace and history within the same catalog update.
+- Chromium verified the three import choices for active and inactive projects in one batch, retention after an aborted overwrite, and preservation of installation preferences. v165 retains the v164 storage format.
+
 ## v164 — keyed project catalog
 
 - **Committed, entry 42:** Each project has an independent IndexedDB catalog record. Deleting an inactive project removes its catalog key and cleans up its archive. Deleting the open project marks it unsaved and keeps its name, archive, Matrix and Sequencer state.

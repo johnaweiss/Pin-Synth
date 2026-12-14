@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en" data-version="164">
+<html lang="en" data-version="165">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#15191c">
-<title>Pin Synth v164</title>
+<title>Pin Synth v165</title>
 <link rel="manifest" href="/Pin-Synth/manifest.webmanifest?v=4">
 <link rel="apple-touch-icon" href="./src/images/icon-192.png">
 <link rel="icon" href="./src/images/icon-192.png" type="image/png">
@@ -187,7 +187,7 @@
 </main>
 <div id="pin-context-menu" class="pin-context-menu" role="group" aria-label="Pin actions" hidden><strong id="pin-context-label"></strong><button class="save-button" id="pin-menu-solo" type="button">Solo</button><button class="save-button" id="pin-menu-end-solo" type="button" hidden>End solo</button><button class="save-button" id="pin-menu-delete" type="button">Delete</button><button class="save-button" id="pin-menu-copy-env" type="button">Copy envelopes</button><button class="save-button" id="pin-menu-paste-env" type="button">Paste envelopes</button></div>
 <dialog id="pin-scope-dialog" class="popup-panel pin-scope-dialog" aria-labelledby="pin-scope-title"><header class="popup-header" data-popup-close-label="Close scope (keep solo)" data-popup-close-id="pin-scope-close"><h2 id="pin-scope-title">Pin scope</h2></header><p id="pin-scope-route"></p><div class="scope-controls"><label for="pin-scope-trigger">Trigger</label><select id="pin-scope-trigger"><option value="rising">Rising edge</option><option value="falling">Falling edge</option><option value="free">Free run</option></select><button class="save-button" id="pin-scope-end" type="button">End solo</button></div><canvas class="scope-canvas" id="pin-scope-canvas" width="640" height="180" aria-label="Solo pin waveform"></canvas><p class="scope-caption" id="pin-scope-status">Waiting for signal</p></dialog>
-<dialog id="patch-edit-exit" class="popup-panel duplicate-dialog" aria-labelledby="patch-edit-exit-title">
+<dialog id="patch-edit-exit" class="popup-panel duplicate-dialog" aria-labelledby="patch-edit-exit-title" data-library-dialog>
  <form method="dialog">
   <header class="popup-header"><h2 id="patch-edit-exit-title">Save patch changes?</h2></header>
   <div class="duplicate-actions"><button class="save-button" value="save">Save</button><button class="save-button" value="discard">Discard</button><button class="save-button" value="cancel" autofocus>Cancel</button></div>
@@ -206,7 +206,7 @@
  <header class="popup-header" data-popup-close-label="Close shortcuts"><h2 id="shortcut-title">Keyboard shortcuts</h2></header>
  <dl><dt>Undo latest change</dt><dd>Ctrl / ⌘ Z</dd><dt>Redo latest change</dt><dd>Ctrl / ⌘ Shift Z or Ctrl Y</dd><dt>Select multiple pins</dt><dd>Ctrl / ⌘ + click</dd><dt>Copy / paste pin settings</dt><dd>Ctrl / ⌘ C / V</dd><dt>Select all steps</dt><dd>Ctrl / ⌘ A</dd><dt>Extend step selection</dt><dd>Shift + click</dd><dt>Toggle individual step</dt><dd>Ctrl / ⌘ + click</dd><dt>Copy / cut steps</dt><dd>Ctrl / ⌘ C / X</dd><dt>Paste over steps</dt><dd>Ctrl / ⌘ V</dd><dt>Insert steps</dt><dd>Ctrl / ⌘ Shift V</dd><dt>Move steps / rows</dt><dd>Drag step number</dd><dt>Copy over steps / rows</dt><dd>Ctrl / ⌘ + drag</dd><dt>Insert copied steps / rows</dt><dd>Ctrl / ⌘ Shift + drag</dd><dt>Switch consoles</dt><dd>Alt + arrow</dd><dt>Choose patch in focused list</dt><dd>Up / Down</dd><dt>Close menus or change matrix scope</dt><dd>Esc</dd></dl>
  </form></dialog>
-<dialog id="import-conflict-dialog" class="popup-panel import-dialog" aria-labelledby="import-conflict-title"><form method="dialog">
+<dialog id="import-conflict-dialog" class="popup-panel import-dialog" aria-labelledby="import-conflict-title" data-library-dialog><form method="dialog">
 
  <header class="popup-header" data-popup-close-label="Cancel import"><h2 id="import-conflict-title">Import</h2></header><p id="import-conflict-description"></p>
  <div class="import-choices"><button class="save-button" value="overwrite" type="submit">Overwrite</button><button class="save-button" id="import-create-new" value="new" type="submit">Create New</button><button class="save-button" value="cancel" type="submit" autofocus>Cancel</button></div>

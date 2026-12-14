@@ -134,6 +134,8 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
 - Each console has a header with the logo and its own toolbar. The Projects, Sequencer and Output headers also show the console name.
 - Panels are popups with a move grip at the top, a close button (×) and a resize grip at the bottom. Some stay open while you work in the console (main menu, saved patches, saved sequences, step pane). Dialogs (Settings, Duplicate, Import, Keyboard shortcuts, Envelope profiles) take focus until closed.
 - Every library (projects, patches, sequences, envelope profiles) uses the same list: a search field that accepts `*` wildcards, the list, and the actions Select (multi-select mode), Export All, Export current, Import and Delete. Choosing an item in the list acts on it immediately (load, play or assign).
+- Project, patch and sequence library operations block interaction with the rest of the app until they finish. The active operation's dialog remains available. Deleted items stay visible until storage confirms the deletion.
+- Renaming a saved patch updates the sequence steps assigned to it. Saving a patch under a new name creates a separate patch and leaves the original assignments in place.
 - Export current can export an unnamed draft patch or sequence. Import opens that draft in the editor without a library name. Save generates a new name, and Save As lets you choose one.
 
 ### Main menu

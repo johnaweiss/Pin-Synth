@@ -103,24 +103,25 @@ export function createPersistentStore(options={}){
  // find the unchanged prefix in constant time for the usual push/pop, or
  // logarithmic time for a multi-entry divergence. Never serialize the full
  // history on each edit in IndexedDB mode; just the changed block(s).
- /** @param {UndoKind} kind @param {UndoEntry[]} entries */
- function syncUndo(kind,entries){
+ /** @param {UndoKind} kind @param {UndoEntry[]} entries @param {Map<string,any>} writes */
+ function planUndo(kind,entries,writes){
   const ids=known[kind];let common=Math.min(ids.length,entries.length);
   if(common&&ids[common-1]!==entries[common-1].undoOrder){
    let lo=0,hi=common;
    while(lo<hi){const mid=Math.ceil((lo+hi)/2);if(ids[mid-1]===entries[mid-1].undoOrder)lo=mid;else hi=mid-1;}
    common=lo;
   }
-  if(common===ids.length&&common===entries.length)return;
-  if(db){
-   // Blocks keep full-project switches from creating tens of thousands of
-   // transactions/codec structures. Normal append/pop touches one block.
-   const first=Math.floor(common/undoBlock),end=Math.ceil(entries.length/undoBlock);
-   for(let block=end;block<Math.ceil(ids.length/undoBlock);block++)pending.set(journalKey(kind,block),removed);
-   for(let block=first;block<end;block++)pending.set(journalKey(kind,block),entries.slice(block*undoBlock,(block+1)*undoBlock));
-   schedule();
+  // Blocks keep normal append/pop to one record.
+  const first=Math.floor(common/undoBlock),end=Math.ceil(entries.length/undoBlock);
+  if(db&&(common!==ids.length||common!==entries.length)){
+   for(let block=end;block<Math.ceil(ids.length/undoBlock);block++)writes.set(journalKey(kind,block),removed);
+   for(let block=first;block<end;block++)writes.set(journalKey(kind,block),entries.slice(block*undoBlock,(block+1)*undoBlock));
   }
-  ids.length=common;for(let i=common;i<entries.length;i++)ids.push(entries[i].undoOrder);
+  return ()=>{ids.length=common;for(let i=common;i<entries.length;i++)ids.push(entries[i].undoOrder);};
+ }
+ function syncUndo(kind,entries){
+  planUndo(kind,entries,pending)();
+  if(db&&pending.size)schedule();
  }
  // Keep a project's active pointer and editor records in one held batch.
  // The previous editor has already been committed before a switch is held.
@@ -159,10 +160,13 @@ export function createPersistentStore(options={}){
  }
  // Commit explicit catalog changes with queued editor writes. Failed catalog
  // operations stay out of the editor journal and must be retried by the caller.
- function commit(writes,deletes=[]){
+ async function commit(writes,deletes=[],undo=null){
   const changes=new Map(writes);
   for(const key of deletes)changes.set(key,removed);
-  return flush(changes);
+  const accept=undo&&planUndo(undo.kind,undo.entries,changes);
+  const committed=await flush(changes);
+  if(committed)accept?.();
+  return committed;
  }
  // On pagehide only, write a small replayable journal of uncommitted deltas.
  // This covers an immediate refresh, where a pending IDB transaction may

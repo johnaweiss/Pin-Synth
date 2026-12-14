@@ -228,7 +228,7 @@ export function mountSaveControl(host,kind,save,{doc=globalThis.document,chooseN
 }
 /** Shared naming dialog for Save As and Rename. */
 export function mountLibraryNameDialog({doc=globalThis.document}={}){
- const dialog=doc.createElement('dialog');dialog.className='popup-panel duplicate-dialog';dialog.setAttribute('aria-labelledby','library-name-title');
+ const dialog=doc.createElement('dialog');dialog.className='popup-panel duplicate-dialog';dialog.setAttribute('aria-labelledby','library-name-title');dialog.setAttribute('data-library-dialog','');
  dialog.innerHTML='<form method="dialog"><header class="popup-header"><h2 id="library-name-title"></h2></header><label for="library-name-input">Name</label><input id="library-name-input" class="patch-search" type="text" required maxlength="80" autocomplete="off"><div class="duplicate-actions"><button type="button" class="save-button" data-name-cancel>Cancel</button><button type="submit" class="save-button" value="confirm"></button></div></form>';
  doc.body.append(dialog);bindPopupPanel(dialog,{dialog:true,modal:true,doc,host:doc.defaultView});
  const input=dialog.querySelector('input'),title=dialog.querySelector('h2'),form=dialog.querySelector('form'),confirm=dialog.querySelector('[value=confirm]');

@@ -36,10 +36,10 @@ export function testSequenceSpinners(c,tempoEl,pitchEl){
  return {edits,updates,completed,refresh:()=>{sequence.tempo=normalizeSequencePerformance({performanceData:{tempo:98.25}}).tempo;sequence.masterPitch=-7;renderSequenceNumberControls();},snapshot:()=>clone(sequence),cleanup:()=>{stopSequenceNumberControls();sequenceNumberControls.clear();sequence=null;[globalThis.document,beginSequenceChange,finishSequenceChange,updateSequence,renderNoteStatus]=old;}};
 }
 export async function testSequenceSave(){
- const picker={value:''},old=[globalThis.document,sequenceSnapshot,finishSliderEdit,persistSavedSequences,renderSequenceHistory,renderSavedSequences,savedSequences,sequenceHistory,sequenceGesture,presets,undoSerial];
+ const picker={value:''},old=[globalThis.document,sequenceSnapshot,finishSliderEdit,renderSequenceHistory,renderSavedSequences,updateBack,storage.commit,savedSequences,sequenceHistory,sequenceGesture,presets,undoSerial];
  globalThis.document={getElementById:id=>picker};
  let tempo=120;sequenceSnapshot=()=>({performanceData:{tempo,mode:'forward'},steps:[{patch:'none',pitch:0}]});
- finishSliderEdit=persistSavedSequences=renderSequenceHistory=renderSavedSequences=()=>{};
+ finishSliderEdit=renderSequenceHistory=renderSavedSequences=updateBack=()=>{};storage.commit=async()=>true;
  savedSequences=[];sequenceHistory=[];presets=[];sequenceGesture=null;
  try{
   const first=await saveSequence(),initial=clone(savedSequences),firstUndo=sequenceHistory.length;
@@ -47,7 +47,7 @@ export async function testSequenceSave(){
   const noChange=await saveSequence(),unchangedUndo=sequenceHistory.length;
   const newName=await saveSequence(true),afterSaveAs=clone(savedSequences),asUndo=clone(sequenceHistory.at(-1));
   return {first,initial,firstUndo,overwritten,afterOverwrite,overwriteUndo,noChange,unchangedUndo,newName,afterSaveAs,asUndo,selected:picker.value};
- }finally{[globalThis.document,sequenceSnapshot,finishSliderEdit,persistSavedSequences,renderSequenceHistory,renderSavedSequences,savedSequences,sequenceHistory,sequenceGesture,presets,undoSerial]=old;}
+ }finally{[globalThis.document,sequenceSnapshot,finishSliderEdit,renderSequenceHistory,renderSavedSequences,updateBack,storage.commit,savedSequences,sequenceHistory,sequenceGesture,presets,undoSerial]=old;}
 }
 export function testReverbCaption(){
  const old=[globalThis.document,reverbUnlocked],elements=new Map();
@@ -230,9 +230,10 @@ export function testStepEditEligibility(p){
 }
 export async function testSaveOverwrite(p,c){
  config=c;const before=clone(p),voice='saved:'+p.name,step={pitch:5,volume:.42,patch:voice};
- const old=[stopEnvelopeGestures,currentPreset,renderPresets,persistPresets,persistState,showSavedPatchName,persistSavedSequences,persistSequence,error];
+ const picker={value:''},old=[globalThis.document,stopEnvelopeGestures,currentPreset,renderPresets,showSavedPatchName,renderSavedSequences,renderSequenceHistory,updateBack,storage.commit];
  let notice='',message='';
- stopEnvelopeGestures=()=>{};currentPreset=name=>({...normalizeNative(p),name,centerScalePercent:22});renderPresets=persistPresets=persistState=persistSavedSequences=persistSequence=()=>{};showSavedPatchName=name=>notice=name;error=m=>message=m;
+ globalThis.document={getElementById:()=>picker};
+ stopEnvelopeGestures=()=>{};currentPreset=name=>({...normalizeNative(p),name,centerScalePercent:22});renderPresets=renderSavedSequences=renderSequenceHistory=updateBack=()=>{};showSavedPatchName=name=>notice=name;storage.commit=async()=>true;
  seqSelected=-1;seqRunning=false;reverbUnlocked=false;presets=[before];workingPresetName=p.name;
  sequence={steps:[clone(step)]};savedSequences=[{name:'Test sequence',sequence:clone(sequence)}];
  try{
@@ -240,7 +241,7 @@ export async function testSaveOverwrite(p,c){
   workingPresetName=null;const noName=await savePreset();const afterNoName=presets.length,newName=workingPresetName;const saveAs=await savePreset(true);
   return {success,edited,seq,saved,notice,message,noName,afterNoName,newName,saveAs,afterNew:presets.length};
  }finally{
-  [stopEnvelopeGestures,currentPreset,renderPresets,persistPresets,persistState,showSavedPatchName,persistSavedSequences,persistSequence,error]=old;
+  [globalThis.document,stopEnvelopeGestures,currentPreset,renderPresets,showSavedPatchName,renderSavedSequences,renderSequenceHistory,updateBack,storage.commit]=old;
   sequence=null;presets=[];savedSequences=[];workingPresetName=null;
  }
 }
@@ -302,7 +303,7 @@ export async function testProjectSwitch(c,raw){
  const picker={value:'First Sequence'},elements=new Map();const el=id=>id==='saved-sequences'?picker:elements.get(id)??elements.set(id,{textContent:'',hidden:false,setAttribute(){},classList:{toggle(){}}}).get(id);
  const old=[globalThis.document,updatePins,updateFrequencyUI,renderOutput,renderEnvelopeUI,updateBack,updateSaveButton,renderPresets,renderSavedSequences,renderSequenceHistory,renderSequenceSettings,renderSequenceTransport,renderProjects,transport,stopEnvelopeGestures,stopSequenceNumberControls,shutdownForEdit,closeSavedPatchList,closeSequenceMenu,closeStepPane,updateSequence,renderRowActions,renderNoteStatus,syncEditedLibrary,persistProjectCatalog];
  persistProjectCatalog=async()=>true;
- globalThis.document={getElementById:el};
+ globalThis.document={body:{querySelectorAll:()=>[]},getElementById:el};
  [updatePins,updateFrequencyUI,renderOutput,renderEnvelopeUI,updateBack,updateSaveButton,renderPresets,renderSavedSequences,renderSequenceHistory,renderSequenceSettings,renderSequenceTransport,renderProjects,transport,stopEnvelopeGestures,stopSequenceNumberControls,shutdownForEdit,closeSavedPatchList,closeSequenceMenu,closeStepPane,updateSequence,renderRowActions,renderNoteStatus,syncEditedLibrary]=Array(23).fill(()=>{});
  try{
   restorePreset(p,false,false,false,true);setOutputLevel(.43);restoreProjectOutput({wet:.11,decay:1.75,reverbUnlocked:false});randomDistributionEnabled={amp:false,freq:true};
