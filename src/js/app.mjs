@@ -15,6 +15,7 @@ import { clampEnvelopeTimes } from './envelope-time.mjs';
 import { registerEnvelopeGraph, shiftEnvelopeLevels, shiftFrequencyEnvelope } from './envelope-graph.mjs';
 import {builtinProfiles,builtinNames,isBuiltinProfile,profileBundle,decodeProfileBundle} from './envelope-profiles.mjs';
 import { ScopeComparison } from './scope-comparison.mjs';
+import { OutputStageOutput, SynthOutput } from './engine-outputs.mjs';
 import {PinScope} from './pin-scope.mjs';
 import { bindNumberSpinner, octaveSemitoneText, mountEnvelopeEditors, mountConsoleToolbar, mountSaveControl, mountLibraryNameDialog, bindConsoleDropdown, renderRepeatButton, setTransportIcon, followScrollTarget } from './ui-components.mjs';
 import { createPersistentStore } from './storage.mjs';
@@ -4379,7 +4380,7 @@ async function startAudioTest(kind){
    const n=test.node=new AudioWorkletNode(audio,'patch-matrix',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],processorOptions:{...patch,frequencies:patch.frequency,oversampling:test.factor,modulation:config.modulation}});
    n.port.onmessage=({data:m})=>{if(audioTest===test&&m.type==='matrix-signal'){test.gaps=m.renderGaps??0;audioGapSummary=audioTestStatus(test);renderAudioDiagnostics();}};
    n.onprocessorerror=()=>{if(audioTest===test){audioGapSummary='Engine tone failed';finishAudioTest(test,true);}};
-   n.connect(audio.destination);n.port.postMessage({type:'matrix-start',patch,id:1});
+   n.connect(audio.destination,OutputStageOutput);n.port.postMessage({type:'matrix-start',patch,id:1});
   }
   const poll=()=>{if(audioTest!==test)return;audioGapSummary=audioTestStatus(test);renderAudioDiagnostics();test.poll=setTimeout(poll,1000);};
   poll();test.timer=setTimeout(()=>finishAudioTest(test),8050);
@@ -4418,12 +4419,12 @@ async function startPlayback(mode='matrix',audition=null){
     if(m.type==='startup-ready'){capture?.event({type:m.type,atMs:performance.now(),...m});startupReadyResolve?.(m);return;}
     if(capture&&m.type==='sequence-note')capture.lastRenderedSequenceNote={name:m.voice?.startsWith('saved:')?m.voice.slice(6):m.patch?.name??draftPatchName,voice:m.voice??null,muted:!!m.muted,step:m.index,contextFrame:m.contextFrame,patchId:m.patchId};
     if(acceptDiagnostic(capture,m))return;if(capture&&['source-stopped','tailEnded','render-gap','sequence-note','sequence-complete','sequence-transport','matrix-signal'].includes(m.type))capture.event({type:'worklet-event',atMs:performance.now(),contextSeconds:audio.currentTime,message:m});if(node!==worklet)return;if(m.type==='source-stopped'){if(m.id===sourceId&&tailing){audioGapSummary='Stop acknowledged · wet '+Math.round(m.wet*100)+'% · reverb '+(m.reverbActive?'active':'empty')+' ('+m.reverbFrames.toLocaleString()+' tank samples)';logSync('matrix-stop-ack',m);renderAudioDiagnostics();}return;}if(m.type==='feedback-trace'){receiveFeedbackTrace(m);return;}if(m.type==='matrix-signal'){acceptMatrixSignal(m);return;}if(m.type==='sequence-paused'){if(seqRunning&&m.id===seqId)logSync('paused-confirmed',m);return;}if(m.type==='render-gap'||m.type==='sequence-skipped'){if(seqRunning&&m.id===seqId)logSync(m.type,m);return;}if(m.type==='sequence-transport'){acceptTransport(m);return;}if(m.type==='sequence-complete'){if(seqRunning&&m.id===seqId){logSync('sequence-complete',m);stopSequencePlayback();}return;}if(m.type==='sequence-note'){queueSequenceNote(m);return;}if(m.type==='tailEnded'&&!busy)finishSourceTail(worklet,m.id);};
-    const safety=outputSafetyGain=audio.createGain();safety.gain.value=1;node.connect(safety);
-    scopeInput=audio.createGain();node.connect(scopeInput,1);
+    const safety=outputSafetyGain=audio.createGain();safety.gain.value=1;node.connect(safety,OutputStageOutput);
+    scopeInput=audio.createGain();node.connect(scopeInput,SynthOutput);
     matrixNode=new AudioWorkletNode(audio,'patch-matrix',{numberOfInputs:0,numberOfOutputs:2,outputChannelCount:[2,2],processorOptions:{diagnosticCapture:mode==='matrix'&&capture?capture.info.diagnosticMode:false,centerScale:centerScalePercent/100,oversampling:activeDSPFactor,topology:topologyStamp(topology),frequencies:frequency,volume,wet,decay,reverbUnlocked,pins:pinArray(),masterEnv,sourceEnvs,modulation:config.modulation}});
     const matrix=matrixNode;
     if(capture&&mode==='matrix')capture.worklet=matrix;
-    matrix.connect(safety);matrix.connect(scopeInput,1);
+    matrix.connect(safety,OutputStageOutput);matrix.connect(scopeInput,SynthOutput);
     matrix.onprocessorerror=e=>{if(matrixNode===matrix)failSequenceAudio(e?.message??'Matrix processor error','processor-error');};
     matrix.port.onmessage=({data:m})=>{
      if(acceptDiagnostic(capture,m)||matrixNode!==matrix)return;
@@ -4441,7 +4442,6 @@ async function startPlayback(mode='matrix',audition=null){
     probe.onprocessorerror=()=>{capture.event({type:'probe-error',atMs:performance.now()});if(capture.finish)capture.finish('probe-error');else if(node===worklet)failSequenceAudio('Output recording processor failed','probe-error');};
     safety.connect(probe);probe.connect(audio.destination);
    }else safety.connect(ctx.destination);
-   // Observe output 1 only; never tap the effected speaker mix.
     outputScope?.setGraph(audio,scopeInput);
    // Keep the synth silent until the actual worklet clock has delivered
    // 0.75 s of contiguous render frames. Initial browser/device gaps

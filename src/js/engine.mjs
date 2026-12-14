@@ -1,4 +1,5 @@
 import { APPLICATION_VERSION } from './version.mjs';
+import { OutputStageOutput, SynthOutput } from './engine-outputs.mjs';
 import { frameAtBeat, stepAtBeat, positionAtFrame, ShuffleBag } from './transport.mjs';
 import { topology, createTopology } from './topology-v103.mjs';
 import { clampEnvelopeTimes } from './envelope-time.mjs';
@@ -1450,10 +1451,9 @@ class PatchEngine extends AudioWorkletProcessor {
     step.patch.startsWith('saved:')&&!this.sequencePatchFor(step.patch)||step.patch==='random'&&!this.sequenceByName.size);
  }
  process(_,outputs){
-  const [out,right]=outputs[0];
-  // Output 0 is the unchanged speaker mix. Output 1 is an observation-only
-  // stereo tap of the mastered signal before reverb and future output effects.
-  const preEffectsLeft=outputs[1]?.[0],preEffectsRight=outputs[1]?.[1];
+  const outputStage=outputs[OutputStageOutput],synth=outputs[SynthOutput];
+  const [out,right]=outputStage;
+  const synthLeft=synth?.[0],synthRight=synth?.[1];
   if(!out)return true;
   let hadSource=false;
   const blockStart=this.renderedFrames;
@@ -1588,8 +1588,8 @@ class PatchEngine extends AudioWorkletProcessor {
    out[i]=this.outputBus(left,filtered?filtered[0]:left.internalDry,filtered?filtered[1]:left.internalWet,transitionStart,weight,gate);
    const r=this.outputBus(rightBus,filtered?filtered[2]:rightBus.internalDry,filtered?filtered[3]:rightBus.internalWet,transitionStart,weight,gate);
    if(right)right[i]=r;
-   if(preEffectsLeft)preEffectsLeft[i]=left.lastDry;
-   if(preEffectsRight)preEffectsRight[i]=rightBus.lastDry;
+   if(synthLeft)synthLeft[i]=left.lastDry;
+   if(synthRight)synthRight[i]=rightBus.lastDry;
    if(cb&&i<captureFrames){
     const data=cb.data;let p=cb.used;
     data[p++]=filtered?filtered[0]:left.internalDry;data[p++]=filtered?filtered[2]:rightBus.internalDry;
@@ -1626,7 +1626,7 @@ class PatchEngine extends AudioWorkletProcessor {
   // processing on the sequencer's sample-clock path.
   if(this.running&&!this.sequenceRunning){
    for(let n=0;n<2;n++){
-    const channel=outputs[0][n],bus=this.buses[n];
+    const channel=outputStage[n],bus=this.buses[n];
     if(!channel)continue;
     for(const sample of channel){if(sample<bus.meterLow)bus.meterLow=sample;if(sample>bus.meterHigh)bus.meterHigh=sample;}
    }

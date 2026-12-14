@@ -1,5 +1,9 @@
 # Changelog
 
+## v160 — engine output names
+
+- **Committed, entry 3:** Renamed the engine's dry oscilloscope output to `SynthOutput` and its post-reverb speaker and diagnostic output to `OutputStageOutput`.
+
 ## v159 — pre-release purge screen
 
 - **Committed, entry 38:** Upgrades from releases before v158 show Purge before opening object storage. The button purges the pre-release data and restarts Pin Synth, including offline. A v158 upgrade retains its data and opens normally.

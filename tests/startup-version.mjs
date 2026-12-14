@@ -10,6 +10,7 @@ const html=read('../index.html'),sw=read('../sw.js'),app=read(dir+'app.mjs'),sta
 assert.equal(APPLICATION_VERSION,version);
 assert.ok(html.includes('data-version="'+version+'"')&&html.includes('src="src/js/pwa-startup.mjs"')&&startup.includes("import('./app.mjs')"),'HTML must load current app through the PWA startup check');
 assert.ok(sw.includes('pin-synth-v'+version)&&sw.includes('./src/js/engine.mjs'),'service worker must cache current engine');
+assert.ok(sw.includes('./src/js/engine-outputs.mjs'),'service worker must cache the shared engine output definitions');
 assert.ok(app.includes("'./engine.mjs'")&&app.includes('ready.engineRevision!==APPLICATION_VERSION'),'app checks the current worklet handshake');
 
 globalThis.sampleRate=48000;globalThis.currentFrame=0;

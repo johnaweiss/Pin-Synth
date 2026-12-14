@@ -1,4 +1,4 @@
-const CACHE = 'pin-synth-v159';
+const CACHE = 'pin-synth-v160';
 const version = CACHE.slice('pin-synth-v'.length);
 const compatibleStorageSince = 158;
 const ASSETS = [
@@ -21,6 +21,7 @@ const ASSETS = [
   "./src/js/archive-codec.mjs",
   "./src/js/archive-worker.mjs",
   "./src/js/diagnostic-archive.mjs",
+  "./src/js/engine-outputs.mjs",
   "./src/js/engine.mjs",
   "./src/js/envelope-graph.mjs",
   "./src/js/envelope-profiles.mjs",
