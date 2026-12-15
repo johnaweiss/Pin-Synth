@@ -53,8 +53,8 @@ export class ScopeBlackOverlay{
  }
 }
 export class ScopeComparison{
- constructor({modeSelect,refreshSelect,resolutionSelect,presentationSelect,cyclesSelect,blackDuration,blackDurationValue,blackOverlay,brightness,brightnessValue,lineWidthSelect,canvas,freeze,windowSelect,rangeSelect,edgeSelect,independent,rangeLabel,status,diagnosticTiming,diagnosticChannels,onAutoActive=()=>{},backingResolution=undefined}){
-  Object.assign(this,{modeSelect,refreshSelect,resolutionSelect,presentationSelect,cyclesSelect,blackDuration,blackDurationValue,blackOverlay,brightness,brightnessValue,lineWidthSelect,canvas,freeze,windowSelect,rangeSelect,edgeSelect,independent,rangeLabel,status,diagnosticTiming,diagnosticChannels,onAutoActive,backingResolution});
+ constructor({modeSelect,refreshSelect,resolutionSelect,presentationSelect,cyclesSelect,blackDuration,blackDurationValue,blackOverlay,brightness,brightnessValue,lineWidthSelect,canvas,freeze,windowSelect,rangeSelect,edgeSelect,independent,rangeLabel,status,diagnosticTiming,diagnosticChannels,playbackLabel,getPlaybackInfo,onAutoActive=()=>{},backingResolution=undefined}){
+  Object.assign(this,{modeSelect,refreshSelect,resolutionSelect,presentationSelect,cyclesSelect,blackDuration,blackDurationValue,blackOverlay,brightness,brightnessValue,lineWidthSelect,canvas,freeze,windowSelect,rangeSelect,edgeSelect,independent,rangeLabel,status,diagnosticTiming,diagnosticChannels,playbackLabel,getPlaybackInfo,onAutoActive,backingResolution});
   this.resolution=Object.hasOwn(scopeResolutions,resolutionSelect?.value)?resolutionSelect.value:'960x300';
   this.refreshRate=scopeRefreshRates.includes(Number(refreshSelect?.value))?Number(refreshSelect.value):20;
   this.presentation=presentations.includes(presentationSelect?.value)?presentationSelect.value:'direct';this.backBuffer=null;this.backContext=null;
@@ -247,6 +247,19 @@ export class ScopeComparison{
   const begin=performance.now(),result=this.lastResult=this.renderFrame({ms,edge,independent,triggerChannel:this.triggerChannel,range:this.rangeSelect.value,colors:this.traceColors??scopeColors,lineWidthMultiplier:Number(this.lineWidthSelect?.value)||1});
   const drawMs=performance.now()-begin,late=scheduled?Math.max(0,begin-this.scheduledDraw):0;
   const {windows,fresh,ranges,fftSize,trace}=result;
+  if(this.playbackLabel){
+   const playback=this.getPlaybackInfo();
+   let name=playback.name;
+   if(name&&Number.isFinite(playback.startedAt)){
+    const positions=windows.map((w,c)=>{
+     const sampleAge=(this.buffers[c].length-w.from-(w.offset??0)+playback.delayFrames)/rate;
+     return (c?'R ':'L ')+Math.max(0,this.audio.currentTime-playback.startedAt-sampleAge).toFixed(3)+' s';
+    });
+    name+=' · '+positions.join(' · ');
+   }
+   if(this.playbackLabel.textContent!==name)this.playbackLabel.textContent=name;
+   this.playbackLabel.hidden=!name;
+  }
   const duration=(windows[0].span===undefined?windows[0].count:windows[0].span+1)/rate,lowest=lowestScopeFrequency(this.frequencies),format=v=>Number(v.toPrecision(3));
   const label='L ±'+format(ranges[0])+' · R ±'+format(ranges[1])+' · '+format(duration*1000)+' ms'+(this.windowSelect.value==='auto'&&Number.isFinite(lowest)?' · '+format(duration*lowest)+' cycles':'');
   if(this.rangeLabel.textContent!==label)this.rangeLabel.textContent=label;

@@ -68,6 +68,7 @@ const visibleConsole=id=>!lazyRendering||activePalette===id;
 let hoverQuiet=false,outputScope=null;
 let config,masterEnv,sourceEnvs=[],selectedMaster=false,pins=new Map(),selectedPin=null,selectedSource=null,frequency=[],volume,wet,decay,ctx,node,running=false,tailing=false,busy=false,sourceId=0;
 let matrixNode,matrixPlaying=false,matrixSourceId=0,sequencePlaybackTopology;
+let matrixPlaybackStartedAt=null,sequencePlaybackStartedAt=null;
 const tailSources=new Set();
 const matrixCommands=new Set(['matrix-start','patch','frequency','apply-preset','trigger-envelopes','pin-solo','pin-meter-active','pin-scope-active','step-preview-volume','feedback-trace-start','feedback-trace-stop']);
 const outputCommands=new Set(['wet','decay','reverb-unlock','scope-active']);
@@ -555,6 +556,8 @@ function renderMatrix(){
 function send(type,payload={}){
  const target=matrixCommands.has(type)?matrixNode??node:node;
  if(!target)return;
+ if(type==='matrix-start')matrixPlaybackStartedAt=ctx?.currentTime??null;
+ if(type==='sequence-start')sequencePlaybackStartedAt=ctx?.currentTime??null;
  const session=diagnosticSession;
  if(session){const diagnosticId=session.commandId=(session.commandId??0)+1;
   // Named association is captured at playback and on patch replacements.
@@ -3105,15 +3108,19 @@ function renderSequenceButtons(playId,stopId){
  b.classList.toggle('running',playing);
  stop.disabled=!seqRunning||seqStarting;
 }
-function renderOutputPlayback(){
- if(!visibleConsole('output-palette'))return;
- const readout=$('output-playback');if(!readout)return;
- let text='';
+function outputPlaybackLabel(){
  if(seqRunning&&seqLastNote){
   const {index,renderedIndex}=seqLastNote;
   const step=index>=0?'Step '+(index+1)+' of '+sequence.steps.length:'Step '+(renderedIndex+1);
-  text=step+' · '+playingNoteName(seqLastNote);
- }else if(!seqRunning&&!audioTest&&running)text=seqAuditionVoice?voiceName(seqAuditionVoice):activeNamedPatch()?.name??draftPatchName;
+  return step+' · '+playingNoteName(seqLastNote);
+ }
+ if(!seqRunning&&!audioTest&&running)return seqAuditionVoice?voiceName(seqAuditionVoice):activeNamedPatch()?.name??draftPatchName;
+ return '';
+}
+function renderOutputPlayback(){
+ if(!visibleConsole('output-palette')||outputScope?.frozen||outputScope?.lastResult)return;
+ const readout=$('output-playback');if(!readout)return;
+ const text=outputPlaybackLabel();
  if(readout.textContent!==text)readout.textContent=text;
  readout.hidden=!text;
 }
@@ -4859,7 +4866,7 @@ async function boot(){
   setRange($('scope-black-duration'),config.scopeBlackDuration,config.scopeBlackDuration.default);
   setRange($('scope-trace-brightness'),config.scopeTraceBrightness,config.scopeTraceBrightness.default);
   readScopePreferences();try{editorSelectionPreference=JSON.parse(localStorage.getItem(editorSelectionKey));}catch{}
-  if(typeof IntersectionObserver==='function'){try{outputScope=new ScopeComparison({modeSelect:$('scope-implementation'),refreshSelect:$('scope-refresh-rate'),resolutionSelect:$('scope-resolution'),presentationSelect:$('scope-presentation'),cyclesSelect:$('scope-cycles'),blackDuration:$('scope-black-duration'),blackDurationValue:$('scope-black-duration-value'),blackOverlay:$('scope-black-overlay'),brightness:$('scope-trace-brightness'),brightnessValue:$('scope-trace-brightness-value'),lineWidthSelect:$('scope-line-width'),canvas:$('scope-canvas'),freeze:$('scope-freeze'),windowSelect:$('scope-window'),rangeSelect:$('scope-range'),edgeSelect:$('scope-edge'),independent:$('scope-independent'),rangeLabel:$('scope-range-label'),status:$('scope-status'),diagnosticTiming:$('scope-diag-timing'),diagnosticChannels:$('scope-diag-channels'),onAutoActive:enabled=>send('scope-active',{enabled})});}catch{$('scope-status').textContent='Scope unavailable';}}
+  if(typeof IntersectionObserver==='function'){try{outputScope=new ScopeComparison({modeSelect:$('scope-implementation'),refreshSelect:$('scope-refresh-rate'),resolutionSelect:$('scope-resolution'),presentationSelect:$('scope-presentation'),cyclesSelect:$('scope-cycles'),blackDuration:$('scope-black-duration'),blackDurationValue:$('scope-black-duration-value'),blackOverlay:$('scope-black-overlay'),brightness:$('scope-trace-brightness'),brightnessValue:$('scope-trace-brightness-value'),lineWidthSelect:$('scope-line-width'),canvas:$('scope-canvas'),freeze:$('scope-freeze'),windowSelect:$('scope-window'),rangeSelect:$('scope-range'),edgeSelect:$('scope-edge'),independent:$('scope-independent'),rangeLabel:$('scope-range-label'),status:$('scope-status'),diagnosticTiming:$('scope-diag-timing'),diagnosticChannels:$('scope-diag-channels'),playbackLabel:$('output-playback'),getPlaybackInfo:()=>({name:outputPlaybackLabel(),startedAt:seqRunning?sequencePlaybackStartedAt:matrixPlaybackStartedAt,delayFrames:(activeDSPFactor>1?24:0)+outputClipLookaheadFrames(ctx.sampleRate)}),onAutoActive:enabled=>send('scope-active',{enabled})});}catch{$('scope-status').textContent='Scope unavailable';}}
   // Load existing browser data before enabling editing or painting the matrix.
   archiveIO=createArchiveClient();
   let projectCatalog;

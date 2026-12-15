@@ -1,5 +1,9 @@
 # Changelog
 
+## v177 — Oscilloscope playback position
+
+- The Output oscilloscope shows the patch name and estimated elapsed playback position for the start of each trace. Freeze holds that information with the waveform.
+
 ## v176 — Crest-scaled soft clipping
 
 - Soft clip scales each channel’s rounding to the duration of the clipped crest. It uses smooth curves on the leading and trailing joins and ignores overshoot height. The Output delay is about 10.7 ms in both switch positions.

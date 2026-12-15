@@ -56,6 +56,14 @@ const server=createServer(async(req,res)=>{
   await page.waitForFunction(()=>Math.abs(window.scopeTestOutputGain?.gain.value-0.5)<.001);
   await page.locator('#scope-canvas').scrollIntoViewIfNeeded();
   await page.waitForFunction(()=>document.querySelector('#scope-status').textContent.includes('samples'));
+  const playbackLabel=page.locator('#output-playback');
+  await page.waitForFunction(()=>/Draft patch · L \d+\.\d{3} s · R \d+\.\d{3} s/.test(document.querySelector('#output-playback').textContent));
+  await page.locator('#scope-freeze').click();
+  const frozenLabel=await playbackLabel.textContent();
+  await page.waitForTimeout(80);
+  assert.equal(await playbackLabel.textContent(),frozenLabel);
+  await page.locator('#scope-freeze').click();
+  await page.waitForFunction(previous=>document.querySelector('#output-playback').textContent!==previous,frozenLabel);
   const dims=()=>page.locator('#scope-canvas').evaluate(c=>({w:c.width,h:c.height,cw:c.clientWidth,ch:c.clientHeight,dpr:devicePixelRatio}));
   const native=await dims(),rate=await page.evaluate(()=>scopeTestNode.context.sampleRate);
   const denseSamples=Math.min(Math.round(rate*.5),32768-Math.min(8192,Math.max(1,Math.round(rate*.03)))),shortMs=Number((Math.round(rate*.005)*1000/rate).toPrecision(3));
