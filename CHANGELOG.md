@@ -1,5 +1,10 @@
 # Changelog
 
+## v169 — Undo and saved status
+
+- **Committed, entries 47 and 48.** Patch, Sequence and Project use separate edit histories and shared Undo and Redo code. Undo restores the saved indicator when it reverses the live edit that made the object unsaved.
+- Ordinary Patch edits store changed fields. Chromium verified the saved indicator in all three histories, Project Undo after switching projects, and Patch Undo after a Sequence import expanded the instrument.
+
 ## v168 — Matrix Save indicator
 
 - **Committed, entry 7.** The Saved patches picker compares patch values after normalization, independent of envelope field order.

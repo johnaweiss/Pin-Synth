@@ -50,7 +50,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 - The reverb's wet and dry sends are independent.
 
 ### Storage
-- **IndexedDB `pin-synth-storage-v2`:** one `records` store holding binary MessagePack values (the vendored msgpackr 2.1.4). Each project's catalog metadata has its own key. A separate record identifies the active project. Undo history is kept in 32-entry blocks (`undo:patch:N`, `undo:sequence:N`). A pagehide journal in localStorage protects edits made just before the page closes.
+- **IndexedDB `pin-synth-storage-v2`:** one `records` store holding binary MessagePack values (the vendored msgpackr 2.1.4). Each project's catalog metadata has its own key. A separate record identifies the active project. Patch, Sequence and Project Undo logs use 32-entry blocks (`undo:patch:N`, `undo:sequence:N`, `undo:project:N`). A pagehide journal in localStorage protects edits made just before the page closes.
 - **OPFS folder `pin-synth-projects-v2`:** one standalone MessagePack file per project.
 - **localStorage:** installation preferences, which are independent of any patch or project. They include output level, scope settings, selections and diagnostics.
 - **Name history:** in OPFS (`name-allocator.mjs`), with a Web Lock serializing tabs.
@@ -58,6 +58,9 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 - During this pre-release development, there shall be no backwards compatibility machinery or operations. Whenever necessary , updates should Purge existing stored objects if the update would make them incompatible.
 
 ### Interface components
+
+Entire app should share behavior and GUI code, panels, powerlist, and other components where ever appearance and behavior are identical or nearly so.
+
 - `plist.mjs` (Power List): the shared accessible list used by Projects, patches, sequences and envelope profiles.
 - `popup-panel.mjs` / `ui-components.mjs`: shared popup chrome (move grip, close X, bottom resize grip) and the shared number spinner.
 - `envelope-graph.mjs`: the envelope editor (amplitude, or logarithmic frequency).
@@ -99,7 +102,7 @@ Pin Synth is a pin-matrix synthesizer and step sequencer that runs entirely in t
 - **Instruments:** add or remove oscillators and LFOs. Adding one stops audio.
 - **Random:** Random Patch and Random Envelopes, with distribution templates.
 - **Pin menu:** right-click a connected pin for Solo, Delete, and Copy/Paste envelopes.
-- **Undo/Redo:** Undo is persisted; Redo lasts for the session only.
+- **Undo/Redo:** Patch, Sequence and Project keep separate edit histories. Undo restores the live saved indicator when it reverses the edit that made the object unsaved.
 - **Saved status:** the patch picker shows "unsaved" only for real edits. Unused extra instrument capacity doesn't count as an edit.
 
 ### Sequencer

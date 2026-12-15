@@ -2,12 +2,13 @@ import {encodeArchive,decodeArchive} from './archive-codec.mjs';
 /** Local, asynchronously persisted editor data. No storage on the audio thread.
  * Database namespace is a storage format identifier, not an app release number.
  * Future app releases must continue using it. */
-/** @typedef {'patch'|'sequence'} UndoKind */
+/** @typedef {'patch'|'sequence'|'project'} UndoKind */
 /** @typedef {{undoOrder:number,[key:string]:any}} UndoEntry */
 /** @typedef {{key:string,value:any}} RecordEntry */
 /** @typedef {{factory?:IDBFactory,journal?:Storage,onError?:(message:string)=>void,dbName?:string,codec?:any}} StoreOptions */
 const recoveryKey='pin-synth-pagehide-journal-v2';
 const undoBlock=32;
+const undoKinds=['patch','sequence','project'];
 const journalKey=(kind,block)=>'undo:'+kind+':'+block;
 /** @template T @param {IDBRequest<T>} req @returns {Promise<T>} */
 function request(req){return new Promise((resolve,reject)=>{req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
@@ -31,8 +32,8 @@ export function createPersistentStore(options={}){
  /** @type {IDBDatabase|null} */ let db=null;
  /** @type {Map<string,any>} */ const values=new Map();
  /** @type {Map<string,any>} */ const pending=new Map();
- /** @type {{patch:UndoEntry[],sequence:UndoEntry[]}} */ const restored={patch:[],sequence:[]};
- /** @type {{patch:number[],sequence:number[]}} */ const known={patch:[],sequence:[]};
+ /** @type {Record<UndoKind,UndoEntry[]>} */ const restored={patch:[],sequence:[],project:[]};
+ /** @type {Record<UndoKind,number[]>} */ const known={patch:[],sequence:[],project:[]};
  const removed=Symbol('delete');
  let scheduled=false,held=false,mode='memory',failureWarned=false;
  let lastFlush=Promise.resolve(true);
@@ -64,7 +65,7 @@ export function createPersistentStore(options={}){
    validate?.(data);
    records=[...data].map(([key,value])=>({key,value}));
    for(const key of keys)if(data.has(key))values.set(key,data.get(key));
-   for(const kind of ['patch','sequence']){
+   for(const kind of undoKinds){
     const prefix='undo:'+kind+':';
     const entries=validUndo(records.filter(r=>r.key.startsWith(prefix)).flatMap(r=>r.value));
     restored[kind]=entries;known[kind]=entries.map(e=>e.undoOrder);
@@ -77,7 +78,7 @@ export function createPersistentStore(options={}){
    }
    try{journal?.removeItem(recoveryKey);}catch{}
    mode='indexeddb';return mode;
-  }catch(e){db?.close();db=null;values.clear();restored.patch=[];restored.sequence=[];known.patch=[];known.sequence=[];report(e);return mode;}
+  }catch(e){db?.close();db=null;values.clear();for(const kind of undoKinds){restored[kind]=[];known[kind]=[];}report(e);return mode;}
  }
  async function purge(onBlocked){
   const req=factory.deleteDatabase(dbName);

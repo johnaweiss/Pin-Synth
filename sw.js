@@ -1,4 +1,4 @@
-const CACHE = 'pin-synth-v168';
+const CACHE = 'pin-synth-v169';
 const version = CACHE.slice('pin-synth-v'.length);
 const compatibleStorageSince = 164;
 const ASSETS = [

@@ -9,7 +9,7 @@ import { DiagnosticSession } from './diagnostic-archive.mjs';
 import { topologyStamp, patchTopology, createTopology, remapPatch, instrumentRemovalMap, matrixSourceOrder } from './topology-v103.mjs';
 import { insertSegment, positionAtFrame, renderedNoteAtFrame, renderFrameAt, outputFrameAt, frameAtBeat, ShuffleBag } from './transport.mjs';
 import { topology, configureModelTopology, sources, dests, wavePaths, pinKey, allowedPin, frequencyKeys, names, envelopeKinds, envelopeFields, envelopeLevelFields, clone, specialStep, patchAssignment, seqModes, parseIni, validEnvelope, /* randomTick, */ validPreset, validSequenceItem, exportHeader, APPLICATION_VERSION, decodeBundle, configuredValue, scaleModulationRoutes, generateEnvelope, randomCenterFrequency, randomPatchRoutes, zeroDelayPin, outputDelayForbidden } from './model.mjs';
-import { registerPowerList, bindPowerList, setPickerLabel } from './plist.mjs';
+import { registerPowerList, bindPowerList, pickerLabel, setPickerLabel } from './plist.mjs';
 import { newestFirst, planAppendNames, sequenceUsesDeleted, dropDeletedReferences, undoUnassignedSteps, renamePatchReferences } from './library-data.mjs';
 import { clampEnvelopeTimes } from './envelope-time.mjs';
 import { registerEnvelopeGraph, shiftEnvelopeLevels, shiftFrequencyEnvelope } from './envelope-graph.mjs';
@@ -181,7 +181,7 @@ function beginTemplateGesture(){
 function finishTemplateGesture(){
  if(templateGesture===null)return;
  const before=templateGesture;templateGesture=null;
- if(JSON.stringify(before)!==JSON.stringify(randomTemplates)){pushPatchUndo({randomTemplates:before,templateTopology:topologyStamp(topology),action:'New Random settings'});persistState();updateBack();}
+ if(JSON.stringify(before)!==JSON.stringify(randomTemplates)){pushProjectUndo({randomTemplates:before,templateTopology:topologyStamp(topology),action:'New Random settings'});persistState();updateBack();}
 }
 function stopEnvelopeGestures(){
  for(const kind of envelopeKinds)$(kind+'-graph').stop?.();
@@ -223,26 +223,69 @@ let history=[],sliderEdit=null,storageWarned=false;
 let unsupportedPresets=[],unsupportedSequences=[];
 let presets=[],workingPresetName=null,selectedPreset=null,presetPlaceholder=null;
 let undoSerial=0,seqRange=null,seqMulti=null,seqAnchor=-1,stepClipboard=[],stepDrag=null,stepPastePreview=null;
-const patchRedo=[],sequenceRedo=[];let redoSerial=0;
+let projectHistory=[];
+const patchRedo=[],sequenceRedo=[],projectRedo=[];let redoSerial=0;
+const historyKinds=['patch','sequence','project'];
+const undoLogs=()=>({patch:history,sequence:sequenceHistory,project:projectHistory});
+const redoLogs={patch:patchRedo,sequence:sequenceRedo,project:projectRedo};
+const liveEditStatuses=new Map();
 const redoKey='pin-synth-redo';
-function persistRedo(){storage.write(redoKey,{patch:[...patchRedo],sequence:[...sequenceRedo]});}
+const editStatusKey=kind=>kind==='project'?activeProjectId:kind;
+const editEntryKey=entry=>entry.undoOrder??-entry.redoOrder;
+function editStatus(kind,read){
+ const key=editStatusKey(kind);
+ let status=liveEditStatuses.get(key);
+ if(!status){status={dirty:read(),entries:new Map()};liveEditStatuses.set(key,status);}
+ return status;
+}
+function resetEditStatus(kind,dirty){
+ liveEditStatuses.delete(editStatusKey(kind));
+ if(dirty!==undefined)editStatus(kind,()=>dirty);
+}
+function persistRedo(){storage.write(redoKey,Object.fromEntries(historyKinds.map(kind=>[kind,[...redoLogs[kind]]])));}
+function discardRedoEntries(){
+ for(const kind of historyKinds){
+  const status=liveEditStatuses.get(editStatusKey(kind));
+  for(const entry of redoLogs[kind])status?.entries.delete(editEntryKey(entry));
+  redoLogs[kind].length=0;
+ }
+}
 function clearRedo(){
- const dirty=patchRedo.length||sequenceRedo.length;patchRedo.length=0;sequenceRedo.length=0;if(dirty)persistRedo();
+ const dirty=historyKinds.some(kind=>redoLogs[kind].length);
+ discardRedoEntries();
+ if(dirty)persistRedo();
  updateRedoButtons();
 }
 function updateRedoButtons(){
  const doc=globalThis.document;
- for(const [id,count] of [['redo',patchRedo.length],['sequence-redo',sequenceRedo.length],['global-redo',patchRedo.length+sequenceRedo.length]]){
+ for(const [id,count] of [['redo',patchRedo.length],['sequence-redo',sequenceRedo.length],['global-redo',patchRedo.length+sequenceRedo.length+projectRedo.length]]){
   const el=doc?.getElementById(id);if(el){el.disabled=!count;el.title='Redo previous change ('+count+')';}
  }
 }
-const pushPatchUndo=entry=>{clearRedo();return history.push({...entry,undoOrder:++undoSerial});};
-const pushSequenceUndo=entry=>{clearRedo();return sequenceHistory.push({...entry,undoOrder:++undoSerial});};
+function recordUndo(kind,entry,dirty){
+ const record={...entry,undoOrder:++undoSerial},status=liveEditStatuses.get(editStatusKey(kind));
+ if(dirty!==undefined&&status){status.entries.set(editEntryKey(record),status.dirty);status.dirty=dirty;}
+ clearRedo();return undoLogs()[kind].push(record);
+}
+const pushPatchUndo=(entry,dirty)=>recordUndo('patch',entry,dirty);
+function pushSequenceUndo(entry){
+ if(entry.saved)return recordUndo('sequence',entry);
+ sequenceEditDirty();
+ return recordUndo('sequence',entry,true);
+}
+function pushProjectUndo(entry){
+ editStatus('project',()=>false);
+ return recordUndo('project',entry,true);
+}
 // Capture the actual inverse before restoration, never call a randomizer on Redo.
-function moveHistoryEntry(from,to,inverse,redo){
- from.pop();
- to.push({...inverse,...(redo?{undoOrder:++undoSerial}:{redoOrder:++redoSerial})});
- if(from===patchRedo||from===sequenceRedo||to===patchRedo||to===sequenceRedo)persistRedo();
+function moveHistoryEntry(kind,from,to,inverse,redo){
+ const before=from.pop(),after={...inverse,...(redo?{undoOrder:++undoSerial}:{redoOrder:++redoSerial})};
+ const status=liveEditStatuses.get(editStatusKey(kind)),key=editEntryKey(before);
+ if(status?.entries.has(key)){
+  status.entries.set(editEntryKey(after),status.dirty);status.dirty=status.entries.get(key);status.entries.delete(key);
+ }else if(!before.randomTemplates)resetEditStatus(kind);
+ to.push(after);
+ persistRedo();
  updateRedoButtons();
 }
 let savedSoundStates=new WeakMap();
@@ -1148,7 +1191,8 @@ function renderReverbMode(){
  description.textContent=reverbUnlocked?'Independent wet send · bypasses amplitude envelopes.':'';
 }
 function commitProjectOutput(before){
- if(!sameData(before,projectOutputSnapshot())){const entry={projectOutputOnly:before,action:'Project reverb'};pushPatchUndo(entry);}
+ const after=projectOutputSnapshot(),changed=Object.entries(before).filter(([field,value])=>after[field]!==value);
+ if(changed.length)pushProjectUndo({projectOutputOnly:Object.fromEntries(changed),action:'Project reverb'});
  persistState();updateBack();
 }
 function toggleReverb(){
@@ -1202,7 +1246,7 @@ async function newPatch(){
   // Topology remains at its configured starting size, and Undo restores the previous matrix.
   const fresh=!sameTopology(topology,startingTopology),before=beginPatchChange('New patch');
   if(fresh){before.instrumentTemplates=clone(randomTemplates);resizeWorkingTopology(startingTopology.audioCount,startingTopology.lfoCount);}
-  resetPatch();patchEditBaseline=patchSignature(currentPreset());setStepPreview(false);commitPatchChange(before);
+  resetPatch();patchEditBaseline=patchSignature(currentPreset());setStepPreview(false);commitPatchChange(before,false);
  }catch(e){error(e.message);}
 }
 // Sample configured slider ticks, so displayed and actual values always agree.
@@ -1234,6 +1278,7 @@ function readPresets(){
   if(unsupportedPresets.length)error(unsupportedPresets.length+' saved patch(es) use an unsupported format and are retained without loading.');
  }catch{presets=[]}
  selectedPreset=activeNamedPatch();workingPresetName=selectedPreset?.name??null;
+ resetEditStatus('patch');
  renderPresets();
 }
 function patchChoices(allowed=null){
@@ -1272,7 +1317,7 @@ function selectPreset(p,play=true){
  // Library recall cannot change a different currently sounding step.
  restorePreset(p,false,true,false);
  patchEditBaseline=patchSignature(currentPreset());
- commitPatchChange(before);
+ commitPatchChange(before,false);
  if(play)return startPlayback();
 }
 // Match the played patch, not its name or the note currently transposing
@@ -1284,9 +1329,11 @@ function activeNamedPatch(){
  return presets.find(p=>p.name===workingPresetName)??null;
 }
 function patchEditDirty(){
- const active=activeNamedPatch();
- if(active)return !sameSavedSound(active,currentPreset());
- return patchEditBaseline!==null&&patchEditBaseline!==patchSignature(currentPreset());
+ return !!sliderEdit?.edited||editStatus('patch',()=>{
+  const active=activeNamedPatch();
+  if(active)return !sameSavedSound(active,currentPreset());
+  return patchEditBaseline!==null&&patchEditBaseline!==patchSignature(currentPreset());
+ }).dirty;
 }
 function finishPatchEdit(){
  finishSliderEdit();
@@ -1351,6 +1398,7 @@ async function savePreset(forceNew=false,requestedName=null){
  const patch=currentPreset(assigned[0]);
  await commitEditorLibrary({patches:active?presets.map(p=>p===active?patch:p):[patch,...presets],
   patchName:patch.name,pickedPatch:patch,baseline:patchSignature(patch),resetRedo:true});
+ resetEditStatus('patch',false);updateSaveButton();
  if(seqRunning&&active)send('sequence-arrangement',{assignmentRevision:seqAssignmentRevision,steps:wireSteps(),patches:changedSequenceLibrary(),updatedVoice:'saved:'+active.name,updatedPatch:wireSequencePatch(patch)});
  syncStepPreview();showSavedPatchName(patch.name);return true;
 }
@@ -1565,7 +1613,7 @@ function applyImportedPatch(patch,namedPatch){
  setStepPreview(false);workingPresetName=namedPatch?.name??null;selectedPreset=namedPatch;
  restorePreset(patch,false,true,false);
  patchEditBaseline=patchSignature(currentPreset());
- commitPatchChange(before);
+ commitPatchChange(before,false);
 }
 function wireFileExchange(kind,read){
  $(kind+'-file').addEventListener('change',e=>{
@@ -1808,6 +1856,41 @@ function patchSignature(p){
 function patchUndoSnapshot(){
  return {editor:currentPreset('History'),workingPresetName,patchEditBaseline,memory:clone([...pinMemory]),globalFields:clone(globalEnvelopeFields)};
 }
+// An ordinary patch edit keeps the old values of the fields it changed.
+function collectUndoChanges(before,after,path=[],changes=[]){
+ if(Object.is(before,after))return changes;
+ if(!before||!after||typeof before!=='object'||typeof after!=='object'||Array.isArray(before)!==Array.isArray(after)){
+  changes.push([path,before]);return changes;
+ }
+ for(const key of new Set([...Object.keys(before),...Object.keys(after)])){
+  const field=[...path,key];
+  if(!Object.hasOwn(before,key))changes.push([field]);
+  else if(!Object.hasOwn(after,key))changes.push([field,before[key]]);
+  else collectUndoChanges(before[key],after[key],field,changes);
+ }
+ if(Array.isArray(before)&&before.length!==after.length)changes.push([[...path,'length'],before.length]);
+ return changes;
+}
+function applyUndoChanges(target,changes){
+ const edits=changes.map(([path,...prior])=>{
+  if(!Array.isArray(path)||!path.length||path.some(key=>typeof key!=='string'))throw Error('Invalid undo field.');
+  let parent=target;
+  for(const key of path.slice(0,-1)){
+   if(!parent||typeof parent!=='object'||!Object.hasOwn(parent,key))throw Error('Missing undo field.');
+   parent=parent[key];
+  }
+  if(!parent||typeof parent!=='object')throw Error('Invalid undo value.');
+  const key=path.at(-1);
+  const inverse=Object.hasOwn(parent,key)?[path,parent[key]]:[path];
+  return {parent,key,prior,inverse};
+ });
+ for(const {parent,key,prior} of edits){
+  if(!prior.length)delete parent[key];
+  else if(Array.isArray(parent)&&key==='length')parent.length=prior[0];
+  else Object.defineProperty(parent,key,{value:clone(prior[0]),writable:true,enumerable:true,configurable:true});
+ }
+ return edits.reverse().map(edit=>edit.inverse);
+}
 function updateBack(){
  const stack=history,b=$('back');b.disabled=stack.length===0&&!sliderEdit;
  const action=stack.at(-1)?.action;
@@ -1817,17 +1900,32 @@ function editorState(patchName=workingPresetName,baseline=patchEditBaseline){
  return {topology:topologyStamp(topology),randomTemplates,workingPresetName:patchName,patchEditBaseline:baseline,draftPatch:currentPreset(),memory:[...pinMemory],projectOutput:projectOutputSnapshot(),randomDistributionEnabled};
 }
 function persistState(){
- try{storage.write(stateKey,editorState());storage.syncUndo('patch',history);if(sequence&&seqRunning)writeDraftSequence()}
+ try{storage.write(stateKey,editorState());storage.syncUndo('patch',history);storage.syncUndo('project',projectHistory);if(sequence&&seqRunning)writeDraftSequence()}
  catch{if(!storageWarned){storageWarned=true;error('Pin memory is available for this session only: browser storage is unavailable.')}}
 }
 function beginPatchChange(action){
- finishSliderEdit();rememberConnected();return {...patchUndoSnapshot(),action};
+ finishSliderEdit();rememberConnected();patchEditDirty();return {...patchUndoSnapshot(),action};
 }
-function commitPatchChange(before){
+function commitPatchChange(before,dirty){
  rememberConnected();
  if(before){
   const after=patchUndoSnapshot();
-  if(!sameData(before.memory,after.memory)||patchSignature(before.editor)!==patchSignature(after.editor))pushPatchUndo(before);
+  if(before.workingPresetName!==after.workingPresetName||!sameData(before.memory,after.memory)||patchSignature(before.editor)!==patchSignature(after.editor)){
+   const sameSize=sameTopology(patchTopology(before.editor),topology);
+   const changed=dirty??(patchEditDirty()||(workingPresetName===null
+    ?patchSignature(before.editor)!==patchSignature(after.editor)
+    :sameSize
+     ?!sameData(patchSoundState(before.editor),patchSoundState(after.editor))
+     :!sameSavedSound(before.editor,after.editor)));
+   const {action,globalFields,...prior}=before;
+   const replacement=dirty===false||action==='Random Patch'||before.instrumentTemplates||!sameSize;
+   if(replacement)pushPatchUndo(before,changed);
+   else{
+    const {editor,workingPresetName,patchEditBaseline,memory}=after;
+    const patchChanges=collectUndoChanges(prior,{editor,workingPresetName,patchEditBaseline,memory});
+    if(patchChanges.length)pushPatchUndo({action,patchChanges,editTopology:before.editor.topology,globalFields},changed);
+   }
+  }else if(dirty!==undefined)editStatus('patch',()=>dirty).dirty=dirty;
  }
  updateBack();persistState();updateSaveButton();
 }
@@ -1838,6 +1936,7 @@ function beginSliderEdit(id){
   const targets=envelopeKind?envelopeTargets(envelopeKind):null;
   if(['wet','tail'].includes(id)){sliderEdit={id,projectOutput:projectOutputSnapshot()};return;}
   if(id==='output-volume'){sliderEdit={id,userPreference:true};return;}
+  patchEditDirty();
   const before=patchUndoSnapshot();
   sliderEdit={id,before,envelopeKind,targets};updateBack();
  }
@@ -1858,15 +1957,18 @@ function wireSlider(id,apply){
  el.addEventListener('pointerdown',()=>{if(!el.disabled)beginSliderEdit(id)});
  el.addEventListener('input',e=>{
   if(el.disabled)return;
-  beginSliderEdit(id);apply(id==='frequency'?2**Number(e.target.value):Number(e.target.value));rememberConnected();updateSaveButton();
+  beginSliderEdit(id);apply(id==='frequency'?2**Number(e.target.value):Number(e.target.value));if(sliderEdit?.before)sliderEdit.edited=true;rememberConnected();updateSaveButton();
  });
  for(const evt of ['change','blur','pointerup','pointercancel'])el.addEventListener(evt,finishSliderEdit);
 }
 function capturePatchInverse(entry){
  if(entry.saved||entry.libraryState)return {libraryState:{presets:clone(presets),savedSequences:clone(savedSequences),workingPresetName,selectedPresetName:selectedPreset?.name??null,active:sequence?clone({steps:sequence.steps}):null},action:entry.action};
  if(entry.randomTemplates)return {randomTemplates:clone(randomTemplates),templateTopology:topologyStamp(topology),action:entry.action};
+ if(entry.projectOutputOnly||entry.independentOutputOnly){
+  const output=projectOutputSnapshot(),fields=Object.keys(entry.projectOutputOnly??output);
+  return {projectOutputOnly:Object.fromEntries(fields.map(field=>[field,output[field]])),action:entry.action};
+ }
  const inverse={...patchUndoSnapshot(),action:entry.action};
- if(entry.projectOutputOnly||entry.independentOutputOnly)return {projectOutputOnly:projectOutputSnapshot(),action:entry.action};
  if(entry.instrumentTemplates)inverse.instrumentTemplates=clone(randomTemplates);
  return inverse;
 }
@@ -1878,28 +1980,48 @@ function restorePatchLibrary(state){
  persistPresets();persistSavedSequences();persistState();updateBack();
 }
 function redoPatch(){backPatch(true);}
-function backPatch(redo=false){
+function backPatch(redo=false,kind='patch'){
  stopEnvelopeGestures();
  // Native click listeners call through wrappers; only true denotes Redo.
  redo=redo===true;
- const from=redo?patchRedo:history,to=redo?history:patchRedo;
+ const from=(redo?redoLogs:undoLogs())[kind],to=(redo?undoLogs():redoLogs)[kind];
  if(!from.length)return;
- const pending=from.at(-1),inverse=capturePatchInverse(pending);
- const target=pending.editor&&!pending.independentOutputOnly&&!pending.projectOutputOnly?patchTopology(pending.editor):null;
+ const pending=from.at(-1);
+ let before=pending,inverse;
+ if(pending.patchChanges){
+  try{
+   const current=patchUndoSnapshot(),target=patchTopology({topology:pending.editTopology});
+   const sameSize=sameTopology(topology,target);
+   before=clone(current);
+   if(!sameSize){
+    before.editor=remapPatch(before.editor,target,i=>sourceConfig(target.oscillators[i]).default,()=>defaultEnvelope('freq'));
+    before.editor.envelopes.sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0);
+    before.memory=before.memory.flatMap(([key,value])=>{
+     const next=remapKey(key,topology,target);return next===null?[]:[[next,value]];
+    });
+   }
+   const patchChanges=applyUndoChanges(before,pending.patchChanges);
+   before.globalFields=pending.globalFields;
+   inverse=sameSize?{action:pending.action,patchChanges,editTopology:pending.editTopology,globalFields:current.globalFields}:
+    {...current,action:pending.action};
+  }
+  catch(e){error('Could not restore patch edit: '+e.message);return;}
+ }else inverse=capturePatchInverse(pending);
+ const target=before.editor&&!before.independentOutputOnly&&!before.projectOutputOnly?patchTopology(before.editor):null;
  if(target&&!sameTopology(target,topology)&&!canResizeInstrument()){
-  if(!fitsTopology(pending.editor)){resizeWarning();return;}
-  if(pending.instrumentTemplates){resizeWarning();return;}
+  if(!fitsTopology(before.editor)){resizeWarning();return;}
+  if(before.instrumentTemplates){resizeWarning();return;}
  }
- if(!ensureCapacityFor(pending))return;
- const before=pending;moveHistoryEntry(from,to,inverse,redo);
+ if(!ensureCapacityFor(before))return;
+ moveHistoryEntry(kind,from,to,inverse,redo);
  if(target&&!sameTopology(target,topology)&&canResizeInstrument()){
   resizeWorkingTopology(target.audioCount,target.lfoCount);
  }
  if(before.instrumentTemplates)randomTemplates=clone(before.instrumentTemplates);
- if(before.randomTemplates){randomTemplates=remapTemplates(before.randomTemplates,patchTopology({topology:before.templateTopology}),topology);renderEnvelopeUI();persistState();updateBack();return;}
+ if(before.randomTemplates){randomTemplates=remapTemplates(before.randomTemplates,patchTopology({topology:before.templateTopology}),topology);renderEnvelopeUI();persistState();updateBack();renderProjects();return;}
  if(before.projectOutputOnly||before.independentOutputOnly){
-  if(before.projectOutputOnly)restoreProjectOutput(before.projectOutputOnly);
-  renderOutput();updateBack();persistState();updateSaveButton();return;
+  if(before.projectOutputOnly)restoreProjectOutput({...projectOutputSnapshot(),...before.projectOutputOnly});
+  renderOutput();updateBack();persistState();updateSaveButton();renderProjects();return;
  }
  if(before.libraryState){restorePatchLibrary(before.libraryState);return;}
  if(before.saved){presets=[...presets,...before.saved.filter(p=>!presets.some(q=>q.name===p.name))];restoreDeletedReferences(before.deletedReferences);removeMissingSavedReferences();renderPresets(false);if(sequence){syncSequenceArrangement(true);persistSequence();}persistPresets();persistState();updateBack();return;}
@@ -2526,17 +2648,19 @@ function wireStepDrag(card,heading,i){
 function textEditingTarget(el){
  return !!el&&(el.isContentEditable||el.tagName==='TEXTAREA'||el.tagName==='SELECT'||el.tagName==='INPUT'&&!['range','checkbox','button','radio'].includes(el.type));
 }
-function undoLatest(){
+function moveLatestHistory(redo){
  finishSliderEdit();finishSequenceChange();
- const patchOrder=history.at(-1)?.undoOrder??(history.length?0:-1),seqOrder=sequenceHistory.at(-1)?.undoOrder??(sequenceHistory.length?0:-1);
- if(patchOrder>seqOrder||seqOrder<0&&history.length)backPatch();
- else if(sequenceHistory.length)undoSequence();
+ const logs=redo?redoLogs:undoLogs(),order=redo?'redoOrder':'undoOrder';
+ let kind,latest=-1;
+ for(const candidate of historyKinds){
+  const entry=logs[candidate].at(-1),position=entry?.[order]??(entry&&!redo?0:-1);
+  if(position>=latest&&position>=0){latest=position;kind=candidate;}
+ }
+ if(kind==='sequence')undoSequence(redo);
+ else if(kind)backPatch(redo,kind);
 }
-function redoLatest(){
- finishSliderEdit();finishSequenceChange();
- const p=patchRedo.at(-1)?.redoOrder??-1,q=sequenceRedo.at(-1)?.redoOrder??-1;
- if(p>q)redoPatch();else if(q>=0)redoSequence();
-}
+function undoLatest(){moveLatestHistory(false);}
+function redoLatest(){moveLatestHistory(true);}
 function clipboardTargets(){
  const ids=selectedStepIndices();return ids.length?ids:selectedRows.size?sequenceLoopIndices():[];
 }
@@ -2557,12 +2681,15 @@ function pasteSteps(insert=false){
 function setupStepKeyboard(){
  const modifiers=e=>{stepModifiers={ctrl:!!(e.ctrlKey||e.metaKey),shift:!!e.shiftKey};if(!textEditingTarget(e.target))refreshStepPreview();else clearStepPreview();};
  document.addEventListener?.('keydown',e=>{
-  if(e.defaultPrevented||$('shortcut-dialog').open||activePalette==='projects-palette')return;
+  if(e.defaultPrevented||$('shortcut-dialog').open)return;
   if(e.key==='Escape'&&pinDrag){pinDragSuppressed=pinDrag.moved;clearPinDrag();e.preventDefault();return;}
   if(e.key==='Escape'&&stepDrag){cancelPointerDrag();stepDrag=null;stopDragScroll();clearStepPreview();e.preventDefault();return;}
   modifiers(e);
   if(textEditingTarget(e.target)||!(e.ctrlKey||e.metaKey)||e.altKey)return;
-  const key=e.key.toLowerCase(),ids=selectedStepIndices();
+  const key=e.key.toLowerCase();
+  if(key==='z'||key==='y'){e.preventDefault();if(key==='y'||e.shiftKey)redoLatest();else undoLatest();refreshStepPreview();return;}
+  if(activePalette==='projects-palette')return;
+  const ids=selectedStepIndices();
   const matrix=activePalette==='matrix-palette'&&!seqSelectButtons.includes(e.target);
   if(matrix&&(key==='c'||key==='v')){
    e.preventDefault();if(key==='c')copyPinSettings();else if(!matrixAllMode)pastePinSettings();return;
@@ -2572,7 +2699,6 @@ function setupStepKeyboard(){
    if(stepPaneIndex>=0){renderStepPane();}
    return;
   }
-  if(key==='z'||key==='y'){e.preventDefault();if(key==='y'||e.shiftKey)redoLatest();else undoLatest();refreshStepPreview();return;}
   if((key==='c'||key==='x')&&clipboardTargets().length){e.preventDefault();copySteps(key==='x');}
   else if(key==='v'&&stepClipboard.length&&(clipboardTargets().length||!sequence.steps.length)){e.preventDefault();pasteSteps(e.shiftKey);}
  });
@@ -2593,13 +2719,13 @@ function renderDrawerClipboard(){
   $('global-copy').hidden=false;$('global-copy').disabled=!canCopy;
   $('global-paste').hidden=!pinClipboard;$('global-paste').disabled=!canPaste;
   $('global-clear-clipboard').hidden=!pinClipboard;
-  $('global-undo').disabled=!history.length&&!sequenceHistory.length;return;
+  $('global-undo').disabled=!history.length&&!sequenceHistory.length&&!projectHistory.length;return;
  }
  const has=stepClipboard.length>0,ids=clipboardTargets(),target=ids.length>0||!sequence?.steps.length;
  for(const id of ['global-cut','global-copy']){$(id).hidden=has;$(id).disabled=!ids.length;}
  for(const id of ['global-paste','global-insert','global-clear-clipboard'])$(id).hidden=!has;
  $('global-paste').disabled=$('global-insert').disabled=!target;
- $('global-undo').disabled=!history.length&&!sequenceHistory.length;
+ $('global-undo').disabled=!history.length&&!sequenceHistory.length&&!projectHistory.length;
 }
 function setupGlobalMenu(){
  const menu=$('global-menu'),button=$('global-menu-toggle'),dark=$('global-dark-mode'),shortcuts=$('shortcut-dialog');
@@ -2983,7 +3109,7 @@ function updateSequence(deferSave=false,kind="transport",indexMap=null){
  if(kind==="arrangement"||kind==="pitch")syncSequenceArrangement(kind!=="pitch");
  else if(kind==="master")send('sequence-master-pitch',{value:sequence.masterPitch});
  else syncSequenceConfig(indexMap);
- if(deferSave||seqRunning)deferSequenceSave();else persistSequence();
+ if(deferSave||seqRunning){renderSequenceSavedStatus();deferSequenceSave();}else persistSequence();
 }
 function assignStepPatch(i,requested,fromPane=false){
  const step=sequence.steps[i];if(!step)return;
@@ -3064,6 +3190,15 @@ function wireSequenceGesture(el,id){
 function sequenceSnapshot(){
  return sequenceArrangement();
 }
+function sequenceEditDirty(){
+ return editStatus('sequence',()=>{
+  const active=savedSequences.find(item=>item.name===$('saved-sequences')?.value);
+  return !!active&&!!sequence&&!sameData(encodeSequenceRecord(sequenceSnapshot()),encodeSequenceRecord(active.sequence));
+ }).dirty;
+}
+function renderSequenceSavedStatus(name=$('saved-sequences')?.value){
+ if(visibleConsole('sequencer-panel'))setPickerLabel($('sequence-more-toggle'),name,!!name&&sequenceEditDirty());
+}
 function renderSavedSequences(){
  const picker=$('saved-sequences');
  if(!savedSequences.some(x=>x.name===picker.value))picker.value='';
@@ -3071,7 +3206,7 @@ function renderSavedSequences(){
  $('save-sequence').title=active?'Overwrite '+active.name:'Save and name this sequence';
  if(!projectSaveBusy&&!projectSwitchBusy)try{localStorage.setItem(selectedSequenceKey,picker.value);}catch{}
  if(!visibleConsole('sequencer-panel'))return;
- setPickerLabel($('sequence-more-toggle'),active?.name,!!active&&!!sequence&&!sameData(encodeSequenceRecord(sequenceSnapshot()),encodeSequenceRecord(active.sequence)));
+ renderSequenceSavedStatus(active?.name);
  $('saved-sequence-heading').textContent='Saved sequences ('+savedSequences.length+') · newest first';
  if(!seqMore)return;
  const sorted=newestFirst(savedSequences,item=>item.createdAt);
@@ -3090,19 +3225,23 @@ async function commitEditorLibrary({patches=presets,sequences=savedSequences,arr
  patchName=workingPresetName,pickedPatch=selectedPreset,baseline=patchEditBaseline,sequenceName=$('saved-sequences').value,
  undo=null,resetRedo=!!undo,resyncArrangement=false}){
  const patchesChanged=patches!==presets,sequencesChanged=sequences!==savedSequences,arrangementChanged=arrangement!==sequence;
+ const previousSequenceName=$('saved-sequences').value;
  const writes=[];
  if(patchesChanged)writes.push([presetKey,[...patches,...unsupportedPresets]]);
  if(sequencesChanged)writes.push([savedSequencesKey,savedSequenceRecords(sequences)]);
  if(arrangementChanged)writes.push([draftSequenceKey,draftSequenceRecord(arrangement)]);
  if(patchName!==workingPresetName||baseline!==patchEditBaseline)writes.push([stateKey,editorState(patchName,baseline)]);
- const redoChanged=resetRedo&&(patchRedo.length||sequenceRedo.length);
- if(redoChanged)writes.push([redoKey,{patch:[],sequence:[]}]);
+ const redoChanged=resetRedo&&historyKinds.some(kind=>redoLogs[kind].length);
+ if(redoChanged)writes.push([redoKey,{patch:[],sequence:[],project:[]}]);
  const stack=undo?.kind==='patch'?history:sequenceHistory;
  const entry=undo&&{...undo.entry,undoOrder:undoSerial+1};
  if((writes.length||entry)&&!await storage.commit(writes,[],entry&&{kind:undo.kind,entries:[...stack,entry]}))
   throw Error('Could not commit browser storage.');
  if(entry){undoSerial++;stack.push(entry);}
- if(redoChanged){patchRedo.length=sequenceRedo.length=0;}
+ if(redoChanged)discardRedoEntries();
+ if(patchName!==workingPresetName||patchesChanged&&(patches.find(p=>p.name===patchName)??null)!==activeNamedPatch())resetEditStatus('patch');
+ if(arrangementChanged||sequenceName!==previousSequenceName||sequencesChanged&&
+   sequences.find(item=>item.name===sequenceName)!==savedSequences.find(item=>item.name===previousSequenceName))resetEditStatus('sequence');
  presets=patches;savedSequences=sequences;workingPresetName=patchName;selectedPreset=pickedPatch;patchEditBaseline=baseline;
  $('saved-sequences').value=sequenceName;
  if(arrangementChanged)applyLibraryArrangement(arrangement);
@@ -3265,17 +3404,18 @@ function syncActiveProjectLibraries(){
 function renderProjects(){
  if(!projectsReady||!$('project-list')||!visibleConsole('projects-palette'))return;
  const p=activeProjectWorkspace();
+ const label=item=>pickerLabel(item.name,!item._saved||(item._unloaded?item._summary.hasDraftProject:!!item.draftProject)||
+  liveEditStatuses.get(item._id)?.dirty);
  const choices=projects.map(item=>{
-  const name=item.name??'Unsaved',dirty=item.name!==null&&(!item._saved||(item._unloaded?item._summary.hasDraftProject:item.draftProject));
-  return [item._id,name+(dirty?' · unsaved':''),name];
+  return [item._id,label(item),item.name??'Unsaved'];
  });
  managedLists.get('project-list').render(choices,activeProjectId,id=>void runLibraryAction('Open','project',()=>loadProject(id)),projectSwitchBusy||projectSaveBusy);
  const data=p?.draftProject??p;
- $('project-status').textContent=projectSaveBusy?'Saving project…':projectSwitchBusy?'Switching project…':p?(p.name??'Unsaved')+(p.name!==null&&(!p._saved||p.draftProject)?' · unsaved':'')+' · '+data.patches.length+' patches · '+data.sequences.length+' sequences':'No active project';
+ $('project-status').textContent=projectSaveBusy?'Saving project…':projectSwitchBusy?'Switching project…':p?label(p)+' · '+data.patches.length+' patches · '+data.sequences.length+' sequences':'No active project';
  const control=consoleSaves.get('project');control?.setEnabled(!projectSwitchBusy&&!projectSaveBusy);control?.setTitle(p?._saved?'Overwrite '+p.name:p?.name?'Save '+p.name:'Save and name this project');
 }
 function projectEditorSnapshot(state=editorState(),draftSequence=draftSequenceRecord(sequence).draftSequence){
- return {state,draftSequence,selectedSequence:$('saved-sequences').value,history,sequenceHistory,patchRedo,sequenceRedo};
+ return {state,draftSequence,selectedSequence:$('saved-sequences').value,history,sequenceHistory,projectHistory,patchRedo,sequenceRedo,projectRedo};
 }
 function captureProjectWorkspace(p,commit=false){
  // Keep the draft project library distinct from the saved library in the archive.
@@ -3285,7 +3425,9 @@ function captureProjectWorkspace(p,commit=false){
  const libraryChanged=hadDraftProject!==!!p.draftProject||!sameData(oldLibrary,p.draftProject??savedProjectLibraries(p));
  const workspace=projectEditorSnapshot(storage.read(stateKey,null),storage.read(draftSequenceKey,null)?.draftSequence??null);
  const changed=!sameData(p.workspace,workspace);
- if(changed)p.workspace={...workspace,state:structuredClone(workspace.state),draftSequence:structuredClone(workspace.draftSequence),history:[...history],sequenceHistory:[...sequenceHistory],patchRedo:[...patchRedo],sequenceRedo:[...sequenceRedo]};
+ if(changed)p.workspace={...workspace,state:structuredClone(workspace.state),draftSequence:structuredClone(workspace.draftSequence),
+  history:[...history],sequenceHistory:[...sequenceHistory],projectHistory:[...projectHistory],
+  patchRedo:[...patchRedo],sequenceRedo:[...sequenceRedo],projectRedo:[...projectRedo]};
  return libraryChanged||changed||p._libraryDirty||!p._file;
 }
 async function saveProject(forceNew=false,requestedName=null){
@@ -3309,6 +3451,7 @@ async function saveProject(forceNew=false,requestedName=null){
   if(created)projects.push(target);
   activeProjectId=target._id;
   await persistProjectCatalog(changed);mark('commit');
+  resetEditStatus('project',false);
   if(!previous._saved){projects=projects.filter(p=>p!==target);projects.push(target);}
   return target.name;
  }catch(e){
@@ -3326,7 +3469,7 @@ function restoreProjectWorkspace(p,staged){
  const target=patch?patchTopology(patch):startingTopology;
  clearStepSelection();endPinSolo();closeSavedPatchList();closeSequenceMenu();closeStepPane();
  clearGlobalEnvelopeFields();selectedRows.clear();seqRowOperation=null;seqRandomVoices.clear();seqLastRandomNames.clear();seqRenderedPatches.clear();seqSentLibrary=null;
- pinClipboard=null;pinEnvelopeClipboard=null;stepClipboard=[];clearRedo();newRandomMode=false;templateGesture=null;lastEnvelopeSelection=null;
+ pinClipboard=null;pinEnvelopeClipboard=null;stepClipboard=[];newRandomMode=false;templateGesture=null;lastEnvelopeSelection=null;
  presets=staged.patches;savedSequences=staged.sequences;
  unsupportedPresets=clone((p.draftProject??p).unsupportedPatches??[]);unsupportedSequences=clone((p.draftProject??p).unsupportedSequences??[]);
  if(!sameTopology(target,topology))resizeWorkingTopology(target.audioCount,target.lfoCount);
@@ -3346,11 +3489,17 @@ function restoreProjectWorkspace(p,staged){
  $('saved-sequences').value=p.workspace?.selectedSequence??(draftSequence?'':sequenceItem?.name??'');
  // History IDs are local to the project. Reset the previous journal's
  // prefix instead of rewriting every history entry with a new ID.
- storage.resetUndo('patch');storage.resetUndo('sequence');
- history=(p.workspace?.history??[]).map(e=>({...e}));sequenceHistory=(p.workspace?.sequenceHistory??[]).map(e=>({...e}));
- for(const entries of [history,sequenceHistory])for(const e of entries)undoSerial=Math.max(undoSerial,e.undoOrder??0);
- for(const e of p.workspace?.patchRedo??[])patchRedo.push({...e});for(const e of p.workspace?.sequenceRedo??[])sequenceRedo.push({...e});
- for(const entries of [patchRedo,sequenceRedo])for(const e of entries)redoSerial=Math.max(redoSerial,e.redoOrder??0);
+ for(const kind of historyKinds)storage.resetUndo(kind);
+ history=(p.workspace?.history??[]).map(e=>({...e}));
+ sequenceHistory=(p.workspace?.sequenceHistory??[]).map(e=>({...e}));
+ projectHistory=(p.workspace?.projectHistory??[]).map(e=>({...e}));
+ const logs=undoLogs();
+ for(const kind of historyKinds){
+  for(const e of logs[kind])undoSerial=Math.max(undoSerial,e.undoOrder??0);
+  redoLogs[kind].length=0;
+  for(const e of p.workspace?.[kind+'Redo']??[]){redoLogs[kind].push({...e});redoSerial=Math.max(redoSerial,e.redoOrder??0);}
+ }
+ resetEditStatus('patch');resetEditStatus('sequence');
  persistRedo();
  renderPresets(false);renderSavedSequences();renderSequenceHistory();updateBack();renderOutput();renderSequenceTransport();transport();
 }
@@ -3419,7 +3568,7 @@ function projectDeletion(selected){
   await commitProjectCatalog(draft?[[projectRowKey(active),draft]]:[],removed);
   if(draft){active._saved=false;active._summary=draft;}
   const deleted=new Set(removed);
-  projects=projects.filter(p=>!deleted.has(p));return true;
+  projects=projects.filter(p=>!deleted.has(p));for(const p of removed)liveEditStatuses.delete(p._id);return true;
  }};
 }
 function projectExportFilename(name){
@@ -3476,6 +3625,7 @@ async function importProjects(file){
    restoring=true;storage.hold();restoreProjectEditor(replacement);
   }:undefined});
   projects=projects.map(p=>replaced.get(p)??p).concat(added);
+  for(const target of replaced.keys())liveEditStatuses.delete(target._id);
   return true;
  }catch(e){
   if(restoring)restoreProjectEditor(active);
@@ -3541,12 +3691,13 @@ async function saveSequence(forceNew=false,requestedName=null){
  const snapshot=encodeSequenceRecord(sequenceSnapshot());
  // Save commits to the active name. Save As always creates an independent
  // library entry, even when its content is identical to the original.
- if(!forceNew&&active&&sameData(encodeSequenceRecord(active.sequence),snapshot)){renderSavedSequences();return active.name;}
+ if(!forceNew&&active&&sameData(encodeSequenceRecord(active.sequence),snapshot)){resetEditStatus('sequence',false);renderSavedSequences();return active.name;}
  const assigned=!forceNew&&active?[active.name]:await saveNames(requestedName);if(!assigned)return false;
  const name=assigned[0];
  const sequences=!forceNew&&active?savedSequences.map(item=>item===active?{...item,sequence:snapshot}:item):
   [...savedSequences,{name,createdAt:Date.now(),sequence:snapshot}];
- await commitEditorLibrary({sequences,sequenceName:name,undo:sequenceLibraryUndo()});return name;
+ await commitEditorLibrary({sequences,sequenceName:name,undo:sequenceLibraryUndo()});
+ resetEditStatus('sequence',false);renderSequenceSavedStatus(name);return name;
 }
 function normalizeSequenceSteps(steps,saved=new Set(presets.map(p=>'saved:'+p.name))){
  const named=new Map(presets.map(p=>['saved:'+p.name,p]));
@@ -3813,7 +3964,7 @@ function loadSequenceArrangement(a,name){
  clearGlobalEnvelopeFields();syncEditedLibrary();
  restoreSequenceArrangement(a,null,true);
  renderRowActions();syncSequenceLoop();
- $('saved-sequences').value=name;renderSavedSequences();renderSequenceHistory();
+ $('saved-sequences').value=name;editStatus('sequence',()=>false).dirty=false;renderSavedSequences();renderSequenceHistory();
 }
 function captureSequenceInverse(entry){
  const inverse={};
@@ -3837,8 +3988,9 @@ function captureSequenceInverse(entry){
 function redoSequence(){undoSequence(true);}
 function undoSequence(redo=false){
  const started=typeof performance!=='undefined'?performance.now():0;
- stopSequenceNumberControls();finishSliderEdit();sequenceGesture=null;const wasTransferring=!!seqRowOperation;seqRowOperation=null;redo=redo===true;const from=redo?sequenceRedo:sequenceHistory,to=redo?sequenceHistory:sequenceRedo;const pending=from.at(-1);if(!pending)return;const inverse=captureSequenceInverse(pending);if(!inverse||!ensureCapacityFor(pending))return;const entry=pending;moveHistoryEntry(from,to,inverse,redo);
- if(entry.saved){savedSequences=entry.saved;if(typeof entry.selectedSequence==='string')$('saved-sequences').value=entry.selectedSequence;removeMissingSavedReferences();persistSavedSequences();}
+ stopSequenceNumberControls();finishSliderEdit();sequenceGesture=null;const wasTransferring=!!seqRowOperation;seqRowOperation=null;redo=redo===true;const from=redo?sequenceRedo:sequenceHistory,to=redo?sequenceHistory:sequenceRedo;const pending=from.at(-1);if(!pending)return;const inverse=captureSequenceInverse(pending);if(!inverse||!ensureCapacityFor(pending))return;const entry=pending;moveHistoryEntry('sequence',from,to,inverse,redo);
+ if(typeof entry.selectedSequence==='string')$('saved-sequences').value=entry.selectedSequence;
+ if(entry.saved){savedSequences=entry.saved;removeMissingSavedReferences();persistSavedSequences();}
  if(entry.stepEdit){
   const {i,field,value}=entry.stepEdit,step=sequence.steps[i];
   if(step){
@@ -3861,10 +4013,10 @@ function undoSequence(redo=false){
   if(entry.checkedRows){selectedRows.clear();for(const row of entry.checkedRows)selectedRows.add(row);}
   restoreSequenceArrangement(entry.arrangement,entry.indexMap??null,false,!!entry.keepRows);
  }
- if(typeof entry.selectedSequence==='string'&&!entry.saved){$('saved-sequences').value=entry.selectedSequence;renderSavedSequences();}
+ if(typeof entry.selectedSequence==='string'&&!entry.saved)renderSavedSequences();
  renderSequenceHistory();if(wasTransferring)renderRowActions();
  // During playback let the native render loop paint before browser storage.
- if(seqRunning)deferSequenceSave();else persistSequence();
+ if(seqRunning){renderSequenceSavedStatus();deferSequenceSave();}else persistSequence();
  logSync(redo?'sequence-redo':'sequence-undo',{steps:sequence.steps.length,kind:entry.stepEdit?'step':entry.fieldEdit?'field':'arrangement',elapsedMs:typeof performance!=='undefined'?Math.round((performance.now()-started)*100)/100:0});
 }
 function syncSequenceRowSize(){
@@ -4685,9 +4837,12 @@ async function boot(){
    }catch(e){error(e.message);installingUpdate=false;button.disabled=false;lockProjectUI(false);}
   });
    envelopeProfiles=storage.read(envelopeProfileKey,{amp:{},freq:{}});setupEnvelopeProfiles();
-  history=storage.readUndo('patch');sequenceHistory=storage.readUndo('sequence');
-  undoSerial=Math.max(history.at(-1)?.undoOrder??0,sequenceHistory.at(-1)?.undoOrder??0);
-  const redo=storage.read(redoKey,{patch:[],sequence:[]});for(const e of redo.patch)patchRedo.push(e);for(const e of redo.sequence)sequenceRedo.push(e);for(const entries of [patchRedo,sequenceRedo])for(const e of entries)redoSerial=Math.max(redoSerial,e.redoOrder??0);
+  history=storage.readUndo('patch');sequenceHistory=storage.readUndo('sequence');projectHistory=storage.readUndo('project');
+  const logs=undoLogs(),redo=storage.read(redoKey,{});
+  for(const kind of historyKinds){
+   undoSerial=Math.max(undoSerial,logs[kind].at(-1)?.undoOrder??0);
+   for(const e of redo[kind]??[]){redoLogs[kind].push(e);redoSerial=Math.max(redoSerial,e.redoOrder??0);}
+  }
   const savedState=storage.read(stateKey,null);
   if(savedState?.draftPatch&&!validPreset(savedState.draftPatch)){storage.write(stateKey+':unsupported',savedState);error('The previous draft patch uses an unsupported format and was retained separately.');}
   let size=startingTopology;
@@ -4705,7 +4860,7 @@ async function boot(){
   $('output-soft-clip').addEventListener('click',toggleOutputSoftClip);
   const centerSlider=$('frequency');
   centerSlider.addEventListener('pointerdown',()=>{if(!centerSlider.disabled)beginSliderEdit('frequency')});
-  centerSlider.addEventListener('input',e=>{if(centerSlider.disabled)return;beginSliderEdit('frequency');editCenterFrequency(2**Number(e.target.value));rememberConnected();updateSaveButton();});
+  centerSlider.addEventListener('input',e=>{if(centerSlider.disabled)return;beginSliderEdit('frequency');editCenterFrequency(2**Number(e.target.value));sliderEdit.edited=true;rememberConnected();updateSaveButton();});
   for(const evt of ['change','blur','pointerup','pointercancel'])centerSlider.addEventListener(evt,finishSliderEdit);
   wireSlider('pin-volume',editPinGain);setRange($('pin-pan'),config.pinPan,config.pinPan.default);wireSlider('pin-pan',editPinPan);renderPinPan();
   $('remove').addEventListener('click',removeSelectedPin);
@@ -4716,7 +4871,7 @@ async function boot(){
    graph.addEventListener('envelopechange',e=>{
     const {envelope,fields,levelShift}=e.detail,values=Object.fromEntries(fields.map(f=>[f,envelope[f]]));
     if(newRandomMode){for(const [f,v] of Object.entries(values))setTemplateField(kind,f,v);}
-    else{if(levelShift!==undefined)applyEnvelopeVerticalShift(kind,envelopeTargets(kind),levelShift);else applyEnvelopeValues(kind,envelopeTargets(kind),values);rememberConnected();updateSaveButton();}
+    else{if(levelShift!==undefined)applyEnvelopeVerticalShift(kind,envelopeTargets(kind),levelShift);else applyEnvelopeValues(kind,envelopeTargets(kind),values);if(sliderEdit?.before)sliderEdit.edited=true;rememberConnected();updateSaveButton();}
     renderEnvelopeUI();
    });
    for(const field of envelopeFields){
