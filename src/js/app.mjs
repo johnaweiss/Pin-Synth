@@ -1436,9 +1436,9 @@ async function readArchiveFile(file){
  return archiveIO.decode(file);
 }
 function patchBundle(all=false,keys=null){
- const saved=activeNamedPatch();
- return {...exportHeader('patches',all?'all':saved?'current':'draft-patch'),
-  patches:keys?presets.filter(p=>keys.includes('saved:'+p.name)):all?presets:[currentPreset(saved?.name??draftPatchName)]};
+ const name=workingPresetName;
+ return {...exportHeader('patches',all?'all':name?'current':'draft-patch'),
+  patches:keys?presets.filter(p=>keys.includes('saved:'+p.name)):all?presets:[currentPreset(name??draftPatchName)]};
 }
 function sequenceBundle(all=false,keys=null){
  const savedName=$('saved-sequences').value,name=savedName||draftSequenceName;
@@ -1453,9 +1453,8 @@ function sequenceBundle(all=false,keys=null){
  return {...exportHeader('sequences',all?'all':savedName?'current':'draft-sequence'),
   patches:unrestricted?presets:presets.filter(p=>required.has('saved:'+p.name)),sequences:items.map(item=>({...item,sequence:encodeSequenceRecord(item.sequence)}))};
 }
-function editorExport(bundle,kind,plural,scope,keys){
- const current=scope==='current',name=current?'current-'+kind:scope==='selected'?'selected-'+plural:plural;
- return {filename:'patch-matrix-'+name+'.msgpack',data:bundle(!current,keys)};
+function catalogExport(bundle,plural,keys){
+ return {filename:'patch-matrix-'+(keys?'selected-':'')+plural+'.msgpack',data:bundle(true,keys)};
 }
 function remapImportedSequence(raw,names,saved){
  const a=clone(raw),remap=v=>names.get(v)??v;
@@ -2292,11 +2291,15 @@ function setupStepPane(){
   if(editStepIndices(i).includes(stepPreviewIndex)&&(!seqRunning||seqPaused))send('step-preview-volume',{value:gain});
  });
  wireSequenceGesture(slider,'step-volume');
+ const workspaceExports={
+  'saved-patch-list':()=>({filename:'patch-matrix-current-patch.msgpack',data:patchBundle()}),
+  'saved-sequence-list':()=>({filename:'patch-matrix-current-sequence.msgpack',data:sequenceBundle()})
+ };
  for(const [id,search,render,kind] of [
   ['step-patch-list','step-patch-search',renderStepPane,'patches'],['step-random-group','step-group-search',renderStepPane,'patches'],
   ['saved-patch-list','saved-patch-search',renderSavedPatchList,'patches'],['saved-sequence-list','saved-sequence-search',renderSavedSequences,'sequences']
  ]){
-  mountPowerList(id,search,libraryActions(kind==='patches'?'patch':'sequence',render,id.startsWith('saved-')));
+  mountPowerList(id,search,libraryActions(kind==='patches'?'patch':'sequence',render,workspaceExports[id]));
  }
  document.addEventListener?.('keydown',e=>{if(e.key==='Escape'&&stepPaneIndex>=0&&activePalette==='sequencer-panel'){const button=seqPickers[stepPaneIndex];closeStepPane();button?.focus?.();}});
 }
@@ -3066,7 +3069,7 @@ function renderSavedSequences(){
  if(!savedSequences.some(x=>x.name===picker.value))picker.value='';
  const active=savedSequences.find(x=>x.name===picker.value);
  $('save-sequence').title=active?'Overwrite '+active.name:'Save and name this sequence';
- if(!projectSaveBusy)try{localStorage.setItem(selectedSequenceKey,picker.value);}catch{}
+ if(!projectSaveBusy&&!projectSwitchBusy)try{localStorage.setItem(selectedSequenceKey,picker.value);}catch{}
  if(!visibleConsole('sequencer-panel'))return;
  setPickerLabel($('sequence-more-toggle'),active?.name,!!active&&!!sequence&&!sameData(encodeSequenceRecord(sequenceSnapshot()),encodeSequenceRecord(active.sequence)));
  $('saved-sequence-heading').textContent='Saved sequences ('+savedSequences.length+') · newest first';
@@ -3142,14 +3145,14 @@ async function copyLibraryItems(items,adapter){
  for(const [i,item] of items.entries())copies.push(await adapter.copy(item,names[i]));
  return adapter.addCopies(copies);
 }
-async function exportLibrary(scope,keys,adapter){
- const payload=await adapter.export(scope,keys);
+async function exportArchive(getPayload){
+ const payload=await getPayload();
  if(!payload)return false;
  if(payload.file)downloadBlob(payload.filename,payload.file);
  else await downloadArchive(payload.filename,payload.data);
  return true;
 }
-function libraryActions(kind,render,exportCurrent){
+function libraryActions(kind,render,workspaceExport){
  const adapter=libraryAdapters[kind],plural=adapter.plural;
  const key=adapter.key,items=()=>adapter.items(),pick=keys=>{const selected=new Set(keys);return items().filter(item=>selected.has(key(item)));};
  const run=(operation,perform)=>runLibraryAction(operation,kind,perform);
@@ -3162,10 +3165,9 @@ function libraryActions(kind,render,exportCurrent){
    const {detail,remove}=adapter.deletion(selected),names=selected.map(p=>p.name);
    return approve('Delete '+names.length+' saved '+(names.length===1?kind:plural)+'?\n\n'+names.join('\n')+detail)&&await remove();
   }),
-  exportSelected:keys=>run('Export',()=>exportLibrary('selected',keys,adapter)),
-  exportAll:()=>run('Export',()=>exportLibrary('all',null,adapter)),
-  exportCurrent:exportCurrent?()=>run('Export',()=>exportLibrary('current',null,adapter)):undefined,
-  canExportCurrent:adapter.canExportCurrent??(()=>true),
+  exportSelected:keys=>run('Export',()=>exportArchive(()=>adapter.export(keys))),
+  exportAll:()=>run('Export',()=>exportArchive(()=>adapter.export(null))),
+  exportCurrent:workspaceExport?()=>run('Export',()=>exportArchive(workspaceExport)):undefined,
   import:()=>$(kind+'-file').click()
  };
 }
@@ -3272,13 +3274,16 @@ function renderProjects(){
  $('project-status').textContent=projectSaveBusy?'Saving project…':projectSwitchBusy?'Switching project…':p?(p.name??'Unsaved')+(p.name!==null&&(!p._saved||p.draftProject)?' · unsaved':'')+' · '+data.patches.length+' patches · '+data.sequences.length+' sequences':'No active project';
  const control=consoleSaves.get('project');control?.setEnabled(!projectSwitchBusy&&!projectSaveBusy);control?.setTitle(p?._saved?'Overwrite '+p.name:p?.name?'Save '+p.name:'Save and name this project');
 }
+function projectEditorSnapshot(state=editorState(),draftSequence=draftSequenceRecord(sequence).draftSequence){
+ return {state,draftSequence,selectedSequence:$('saved-sequences').value,history,sequenceHistory,patchRedo,sequenceRedo};
+}
 function captureProjectWorkspace(p,commit=false){
  // Keep the draft project library distinct from the saved library in the archive.
  persistState();persistSequence(false);
  const oldLibrary=p.draftProject??savedProjectLibraries(p),hadDraftProject=!!p.draftProject;
  if(commit){Object.assign(p,projectLibraries());delete p.draftProject;}else stageProjectLibraries(p);
  const libraryChanged=hadDraftProject!==!!p.draftProject||!sameData(oldLibrary,p.draftProject??savedProjectLibraries(p));
- const workspace={state:storage.read(stateKey,null),draftSequence:storage.read(draftSequenceKey,null)?.draftSequence??null,selectedSequence:$('saved-sequences').value,history,sequenceHistory,patchRedo,sequenceRedo};
+ const workspace=projectEditorSnapshot(storage.read(stateKey,null),storage.read(draftSequenceKey,null)?.draftSequence??null);
  const changed=!sameData(p.workspace,workspace);
  if(changed)p.workspace={...workspace,state:structuredClone(workspace.state),draftSequence:structuredClone(workspace.draftSequence),history:[...history],sequenceHistory:[...sequenceHistory],patchRedo:[...patchRedo],sequenceRedo:[...sequenceRedo]};
  return libraryChanged||changed||p._libraryDirty||!p._file;
@@ -3328,8 +3333,9 @@ function restoreProjectWorkspace(p,staged){
  randomTemplates=state?.randomTemplates?clone(state.randomTemplates):{amp:{all:{},pins:{}},freq:{all:{},pins:{}}};
  pinMemory.clear();envelopeSettings.clear();
  for(const [k,m] of state?.memory??[])if(validPinKey(k))pinMemory.set(k,clone(m));
- workingPresetName=state&&Object.hasOwn(state,'workingPresetName')?state.workingPresetName:draftPatch?null:patch?.name??null;
- selectedPreset=presets.find(x=>x.name===workingPresetName)??null;
+ const patchName=state&&Object.hasOwn(state,'workingPresetName')?state.workingPresetName:draftPatch?null:patch?.name??null;
+ selectedPreset=presets.find(x=>x.name===patchName)??null;
+ workingPresetName=selectedPreset?.name??null;
  readProjectSettings(state);
  sequence={tempo:config.sequenceTempo.default,masterPitch:config.sequenceMasterPitch.default,mode:'forward',playMode:'loop',steps:[]};
  if(patch)restorePreset(patch,false,false,false,true);else{resetPatch();applyEditorSelection();updatePins();updateFrequencyUI();}
@@ -3353,10 +3359,10 @@ function restoreProjectEditor(p){
  restoreProjectWorkspace(p,{patches:library.patches.slice(),sequences:library.sequences.slice()});
  persistPresets();persistSavedSequences();persistState();persistSequence(false);
 }
-async function loadProject(id){
+async function loadProject(id,incoming=null){
  if(projectSwitchBusy||projectSaveBusy)return false;
  if(id===activeProjectId)return true;
- const next=projects.find(p=>p._id===id);if(!next)return false;
+ const next=incoming??projects.find(p=>p._id===id);if(!next)return false;
  projectSwitchBusy=true;renderProjects();lockProjectUI(true);
  const old=activeProjectWorkspace();let switching=false;
  const started=performance.now(),timing={project:next.name},mark=stage=>{timing[stage]=+(performance.now()-started).toFixed(1);};
@@ -3368,14 +3374,16 @@ async function loadProject(id){
   // Save outgoing data and index while the outgoing editor is still active.
   await persistProjectCatalog(outgoingChanged?[old]:[]);mark('writeOutgoing');
   switching=true;storage.hold();restoreProjectEditor(next);activeProjectId=id;mark('restore');
-  await persistProjectCatalog();if(old)unloadProject(old);mark('commit');return true;
+  await persistProjectCatalog(incoming?[next]:[]);
+  if(incoming)projects.push(next);
+  if(old)unloadProject(old);mark('commit');return true;
  }catch(e){
   if(switching&&old){try{
    await hydrateProject(old);activeProjectId=old._id;restoreProjectEditor(old);await persistProjectCatalog([old]);
   }catch(rollback){storage.write(projectManifestKey+':recovery',projectPayload(old));error('Project rollback failed; previous project retained in recovery storage: '+rollback.message);}}
   console.error('Pin Synth project switch failed',e);error('Project switch failed: '+e.message);return false;
  }
- finally{storage.release();projectSwitchBusy=false;lockProjectUI(false);mark('total');projectTimings.push(timing);if(projectTimings.length>50)projectTimings.shift();console.info('Pin Synth project load',timing);renderProjects();}
+ finally{storage.release();projectSwitchBusy=false;lockProjectUI(false);mark('total');projectTimings.push(timing);if(projectTimings.length>50)projectTimings.shift();console.info('Pin Synth project load',timing);renderSavedSequences();renderProjects();}
 }
 
 async function renameProject(p,name){
@@ -3414,19 +3422,33 @@ function projectDeletion(selected){
   projects=projects.filter(p=>!deleted.has(p));return true;
  }};
 }
-async function projectExportPayload(scope,keys){
- const entries=savedProjects(scope==='current'?[activeProjectId]:keys);
+function projectExportFilename(name){
+ return name.replace(/[^a-z0-9_.-]+/gi,'-')+'.project.msgpack';
+}
+function exportProjectWorkspace(){
+ const active=activeProjectWorkspace();
+ const snapshot={...active,name:active._saved?active.name:null,workspace:projectEditorSnapshot()};
+ stageProjectLibraries(snapshot);
+ return {filename:projectExportFilename(active.name??'Draft project'),data:projectExport([snapshot])};
+}
+async function projectExportPayload(keys){
+ const entries=savedProjects(keys);
  if(!entries.length)return null;
  try{
   const active=activeProjectWorkspace();if(active&&entries.includes(active)&&captureProjectWorkspace(active))await persistProjectCatalog([active]);
-  const filename=entries.length===1?entries[0].name.replace(/[^a-z0-9_.-]+/gi,'-')+'.project.msgpack':'Pin-Synth-projects.msgpack';
+  const filename=entries.length===1?projectExportFilename(entries[0].name):'Pin-Synth-projects.msgpack';
   if(entries.length===1&&entries[0]._file)return {filename,file:await archiveIO.file(entries[0]._file)};
   for(const p of entries)await hydrateProject(p);
   return {filename,data:projectExport(entries)};
  }finally{for(const p of entries)unloadProject(p);renderProjects();}
 }
 async function importProjects(file){
- const incoming=await archiveIO.decodeProjects(file),existing=savedProjects(),active=activeProjectWorkspace();
+ const incoming=await archiveIO.decodeProjects(file);
+ if(incoming[0].name===null){
+  const draft=projectEntry(incoming[0],false);
+  return loadProject(draft._id,draft);
+ }
+ const existing=savedProjects(),active=activeProjectWorkspace();
  const plan=importReplacementPlan(incoming,existing,p=>p),seen=new Set(),batchCopies=[];
  for(const p of incoming){
   if(plan.replaced.has(p))continue;
@@ -3473,7 +3495,7 @@ const libraryAdapters={
    await commitEditorLibrary({patches:[...copies,...presets],resetRedo:true});
    showSavedPatchName(copies.map(p=>p.name).join(', '));return true;
   },
-  deletion:patchDeletion,export:(scope,keys)=>editorExport(patchBundle,'patch','patches',scope,keys)
+  deletion:patchDeletion,export:keys=>catalogExport(patchBundle,'patches',keys)
  },
  sequence:{
   plural:'sequences',items:()=>savedSequences,key:item=>item.name,
@@ -3481,11 +3503,11 @@ const libraryAdapters={
   addCopies:copies=>commitEditorLibrary({sequences:[...savedSequences,...copies],undo:sequenceLibraryUndo()}),
   deletion:items=>({detail:'\n\nThe current editor and playback will not change.',
    remove:()=>commitEditorLibrary({sequences:savedSequences.filter(item=>!items.includes(item)),undo:sequenceLibraryUndo()})}),
-  export:(scope,keys)=>editorExport(sequenceBundle,'sequence','sequences',scope,keys)
+  export:keys=>catalogExport(sequenceBundle,'sequences',keys)
  },
  project:{
   plural:'projects',items:savedProjects,key:p=>p._id,rename:renameProject,copy:copyProject,addCopies:addProjects,
-  deletion:projectDeletion,export:projectExportPayload,canExportCurrent:()=>activeProjectWorkspace()?._saved===true
+  deletion:projectDeletion,export:projectExportPayload
  }
 };
 
@@ -3504,7 +3526,7 @@ async function setupProjects(catalog){
  }
  projectsReady=true;
  mountPowerList('project-list','project-search',{
-  ...libraryActions('project',renderProjects,true),create:createProject,createLabel:'New project',busy:()=>projectSwitchBusy||projectSaveBusy
+  ...libraryActions('project',renderProjects,exportProjectWorkspace),create:createProject,createLabel:'New project',busy:()=>projectSwitchBusy||projectSaveBusy
  });
  wireFileExchange('project',importProjects);
  syncActiveProjectLibraries();renderProjects();

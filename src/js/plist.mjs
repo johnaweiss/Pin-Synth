@@ -126,7 +126,7 @@ export function bindPowerList(list,search,toolbar,actions){
   if(current)current.hidden=mode;
   importing.hidden=mode;if(creating)creating.hidden=mode;
   if(busy){for(const el of toolbar.children)if(el.tagName==='BUTTON')el.disabled=true;}
-  else {select.disabled=false;importing.disabled=false;if(creating)creating.disabled=false;if(current)current.disabled=actions.canExportCurrent?!actions.canExportCurrent():!actions.hasItems();}
+  else {select.disabled=false;importing.disabled=false;if(creating)creating.disabled=false;if(current)current.disabled=false;}
  }
  function toggle(key,range=false){
   if(!available.has(key))return;

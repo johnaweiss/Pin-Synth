@@ -20,7 +20,7 @@ async function run({op,value,file,verify=false}){
   case 'encodeRecords': return value.map(([key,record])=>[key,encodeArchive(record)]);
   case 'decodeRecords': return value.map(([key,bytes])=>[key,decodeArchive(bytes)]);
   case 'decode': return decodeArchive(await value.arrayBuffer());
-  case 'read': return decodeProjects(decodeArchive(await (await readFile(file)).arrayBuffer()),{allowUnnamed:true})[0];
+  case 'read': return decodeProjects(decodeArchive(await (await readFile(file)).arrayBuffer()))[0];
   case 'decodeProjects': return decodeProjects(decodeArchive(await value.arrayBuffer()));
   case 'file': return readFile(file);
   case 'remove':

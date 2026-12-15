@@ -33,13 +33,13 @@ export function summarizeProject(p,file=p._file){
  const library=p.draftProject??p;
  return {name:p.name,createdAt:p.createdAt,file,hasDraftProject:!!p.draftProject,patchCount:library.patches.length,sequenceCount:library.sequences.length,names:[...names]};
 }
-export function decodeProjects(data,{allowUnnamed=false}={}){
+export function decodeProjects(data){
  const single=data?.kind==='project'&&data.scope==='current',multiple=data?.kind==='projects'&&data.scope==='all';
  if(data?.format!=='patch-matrix-synth'||data.version!==1||!Number.isInteger(data.applicationVersion)||(!single&&!multiple))throw Error('Not a supported project export.');
  const records=single?[data]:data.projects;
  if(!Array.isArray(records)||!records.length)throw Error('No projects in file.');
  return records.map(p=>{
-  if(!(allowUnnamed&&p?.name===null)&&(typeof p?.name!=='string'||!p.name.trim()||p.name.length>80))throw Error('Invalid project name.');
+  if(!(single&&p?.name===null)&&(typeof p?.name!=='string'||!p.name.trim()||p.name.length>80))throw Error('Invalid project name.');
   if(Object.hasOwn(p,'draft'))throw Error('Project uses an incompatible draft project format.');
   validateProjectLibrary(p);
   if(Object.hasOwn(p,'draftProject'))validateProjectLibrary(p.draftProject);

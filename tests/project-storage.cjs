@@ -80,13 +80,36 @@ async function run(){
    await page.locator(close).click();
    return bytes;
   }
+  async function exportCurrentProject(){
+   const pending=page.waitForEvent('download');
+   await page.locator('#project-list-actions').getByRole('button',{name:'Export current',exact:true}).click();
+   const download=await pending;await waitReady();
+   return {name:download.suggestedFilename(),data:decodeArchive(await readFile(await download.path()))};
+  }
   const draftPatchFile=servedRoot===root?await exportCurrent('#saved-patches','#saved-patch-pane','#saved-patch-close'):null;
   await saveAs('patch','Test Patch');
   await page.waitForFunction(()=>document.querySelector('#saved-patches').textContent.includes('Test Patch'));
   await go('sequencer-panel');assert.ok(await page.locator('#sequence-steps .seq-step').count());
   const draftSequenceFile=servedRoot===root?await exportCurrent('#sequence-more-toggle','#sequence-more','#sequence-more .popup-close'):null;
   await saveAs('sequence','Test Sequence');await page.waitForFunction(()=>document.querySelector('#saved-sequences').value==='Test Sequence');
-  await go('projects-palette');await saveAs('project','Test Project');await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Test Project'));await waitReady();
+  await go('projects-palette');
+  let draftProject;
+  if(servedRoot===root){
+   const before=await snapshot();
+   await page.locator('#project-search').fill('No matching project');
+   const exported=await exportCurrentProject();
+   await page.locator('#project-search').clear();
+   draftProject=exported.data;
+   assert.equal(exported.name,'Draft-project.project.msgpack');
+   assert.equal(draftProject.name,null);
+   assert.deepEqual(draftProject.patches.map(p=>p.name),['Test Patch']);
+   assert.deepEqual(draftProject.sequences.map(s=>s.name),['Test Sequence']);
+   const after=await snapshot();
+   assert.deepEqual(after.projectRecords,before.projectRecords);
+   assert.deepEqual(after.files,before.files);
+   console.log('PASS Export current captures an unsaved project with a filtered catalog and does not save an archive');
+  }
+  await saveAs('project','Test Project');await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Test Project'));await waitReady();
   assert.match(await status(),/^Test Project.*1 patch.*1 sequence/);
   if(servedRoot!==root){
    await page.goto(url+'/seed');
@@ -365,6 +388,8 @@ async function run(){
    assert.deepEqual(activeAfter.records[key],activeBefore.records[key]);
   }
   assert.ok(!activeAfter.manifest.projects.some(row=>row.name==='Test Project'));
+  const deletedProjectExport=await exportCurrentProject();
+  assert.equal(deletedProjectExport.name,'Test-Project.project.msgpack');assert.equal(deletedProjectExport.data.name,null);
   await page.reload();await waitReady();assert.match(await status(),/^Test Project · unsaved/);
   await page.locator('#save-project').click();await waitReady();
   assert.equal((await snapshot()).manifest.projects.find(row=>row.name==='Test Project').id,activeRecord.id);
@@ -526,6 +551,59 @@ async function run(){
   await page.reload();await waitForEditor();
   assert.ok((await snapshot()).records['patch-matrix-saved-sequences-v1'].some(s=>s.name==='Workflow Sequence'));
   console.log('PASS patch Rename changes both references, Save As preserves them, and both libraries retain deleted rows until commit and preserve undo');
+
+  await go('projects-palette');await waitReady();
+  const beforeDraftImport=await snapshot();
+  const oldId=beforeDraftImport.records['pin-synth-project-manifest-v2'].active;
+  await page.evaluate(ids=>{
+   const existing=new Set(ids.map(id=>'project-catalog:'+id)),put=IDBObjectStore.prototype.put;
+   window.draftImportAborted=false;
+   IDBObjectStore.prototype.put=function(record,...args){
+    const request=put.call(this,record,...args);
+    if(record.key.startsWith('project-catalog:')&&!existing.has(record.key)){
+     IDBObjectStore.prototype.put=put;window.draftImportAborted=true;this.transaction.abort();
+    }
+    return request;
+   };
+  },beforeDraftImport.projectRecords.map(row=>row.id));
+  await setArchive('project',draftProject);
+  await page.waitForFunction(()=>window.draftImportAborted&&!document.querySelector('#instrument').inert);
+  const afterDraftAbort=await snapshot();
+  assert.equal(afterDraftAbort.records['pin-synth-project-manifest-v2'].active,oldId);
+  assert.deepEqual(afterDraftAbort.projectRecords.map(row=>row.id),beforeDraftImport.projectRecords.map(row=>row.id));
+  assert.deepEqual(afterDraftAbort.records['patch-matrix-state-v1'],beforeDraftImport.records['patch-matrix-state-v1']);
+  assert.deepEqual(afterDraftAbort.records['patch-matrix-sequence-v1'],beforeDraftImport.records['patch-matrix-sequence-v1']);
+  await setArchive('project',draftProject);
+  await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Unsaved')&&!document.querySelector('#instrument').inert);
+  await page.reload();await waitReady();
+  const restoredDraft=await snapshot(),draftId=restoredDraft.records['pin-synth-project-manifest-v2'].active;
+  const draft=restoredDraft.projectRecords.find(row=>row.id===draftId);
+  assert.notEqual(draftId,oldId);
+  assert.equal(draft.name,null);assert.equal(draft.saved,false);
+  assert.deepEqual(restoredDraft.manifest.projects,afterDraftAbort.manifest.projects);
+  assert.deepEqual(restoredDraft.records['patch-matrix-state-v1'].draftPatch,draftProject.workspace.state.draftPatch);
+  assert.deepEqual(restoredDraft.records['patch-matrix-sequence-v1'].draftSequence,draftProject.workspace.draftSequence);
+  await page.locator('#save-project').click();await waitReady();
+  const namedDraft=(await snapshot()).projectRecords.find(row=>row.id===draftId);
+  assert.ok(namedDraft.saved&&namedDraft.name&&namedDraft.name!=='Draft project');
+  console.log('PASS importing an exported draft opens independent unnamed work that survives reload and gets a name on Save');
+
+  await setArchive('project',{...draftProject,workspace:{...draftProject.workspace,
+   state:{...draftProject.workspace.state,workingPresetName:'Missing saved patch'}}});
+  await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Unsaved')&&!document.querySelector('#instrument').inert);
+  await go('matrix-palette');
+  const restoredPatch=decodeArchive(await exportCurrent('#saved-patches','#saved-patch-pane','#saved-patch-close'));
+  assert.equal(restoredPatch.scope,'draft-patch');assert.equal(restoredPatch.patches[0].name,'Draft patch');
+
+  await go('projects-palette');
+  const projectActions=page.locator('#project-list-actions');
+  await projectActions.getByRole('button',{name:'Select',exact:true}).click();
+  await projectActions.getByRole('button',{name:'Select all',exact:true}).click();
+  const confirmEmpty=page.waitForEvent('dialog'),deleteSaved=projectActions.getByRole('button',{name:'Delete',exact:true}).click();
+  await (await confirmEmpty).accept();await deleteSaved;await waitReady();
+  assert.equal((await snapshot()).manifest.projects.length,0);
+  assert.equal((await exportCurrentProject()).data.name,null);
+  console.log('PASS a stale patch name still exports as a draft, and Export current works with zero saved projects');
   assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 }

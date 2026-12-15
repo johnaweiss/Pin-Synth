@@ -1,5 +1,10 @@
 # Changelog
 
+## v166 — Export current
+
+- **Committed, entry 45.** Export current reads the active project, Matrix or Sequencer without a saved-status or catalog check. Exporting the active project leaves its catalog and stored archive as they are.
+- Chromium verified project draft export with an empty catalog, import as independent unnamed work, reload, and naming on Save. An aborted draft import preserves the previous workspace.
+
 ## v165 — shared library operations
 
 - **Committed, entry 10.** Projects, patches and sequences share Rename, Copy, Delete confirmation, case-insensitive import conflicts and export handling. Library operations block other app interaction until they finish.

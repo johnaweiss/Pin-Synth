@@ -8,10 +8,6 @@ Record new development tasks assigned in chat here and track them through the sa
 
 - **28.** Keep list panel actions inside the panel at every size the panel allows. In v129, with the step panel resized to 400 px, both of its lists collapse and its add-group button lies outside the panel, below its bottom edge. Unverified claim moved from CHANGELOG.md (v129): "actions … track the panel bottom". Note: the list component generally required continued refinement.
 
-### Export current
-
-- **45.** Review Export current for unsaved projects, patches and sequences. The shared PowerList disables Export current for an unsaved project, while patches and sequences can export their current drafts. Determine whether unsaved projects should also support Export current.
-
 ## Saving
 
 ### Patch save
