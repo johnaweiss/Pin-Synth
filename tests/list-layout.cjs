@@ -125,9 +125,17 @@ async function run(){
    if(panel.tagName==='DIALOG'){if(!panel.open)panel.show();}else panel.hidden=false;
    if(id==='step-pane')document.querySelector('#step-random-group-panel').hidden=false;
    panel.classList.add('popup-resized');panel.style.setProperty('--popup-height',height+'px');
-   const bounds=panel.getBoundingClientRect(),grip=panel.querySelector('.popup-resize-bottom').getBoundingClientRect();
+   const body=panel.querySelector('.popup-list-content');
+   const bounds=panel.getBoundingClientRect(),grip=panel.querySelector('.popup-resize-bottom').getBoundingClientRect(),scrollArea=body.getBoundingClientRect();
+   const outside=[...body.querySelectorAll('.library-list-actions button, .step-group-actions button')].filter(b=>b.offsetWidth).filter(button=>{
+    button.scrollIntoView({block:'nearest',inline:'nearest'});
+    const rect=button.getBoundingClientRect();
+    return rect.top<scrollArea.top-1||rect.bottom>scrollArea.bottom+1||rect.left<scrollArea.left-1||rect.right>scrollArea.right+1;
+   }).map(button=>button.textContent);
+   body.scrollTop=0;
    return {height:bounds.height,gap:bounds.bottom-grip.bottom,
     bottomInset:parseFloat(getComputedStyle(panel).paddingBottom)+parseFloat(getComputedStyle(panel).borderBottomWidth),
+    outside,
     lists:[...panel.querySelectorAll('synth-plist')].map(list=>({id:list.id,height:list.getBoundingClientRect().height,max:getComputedStyle(list).maxHeight}))};
   },{id,height});
   for(const id of ['saved-patch-pane','envelope-profile-dialog','sequence-more','step-pane']){
@@ -136,14 +144,64 @@ async function run(){
     await page.locator('#global-menu-toggle').click();
     await page.locator('[data-screen="sequencer-panel"]').click();
    }
-   for(const height of [500,700,550]){
+   for(const height of id==='step-pane'?[400,360,700,550]:[210,500,700,550]){
     const result=await measure(id,height);
     assert.ok(Math.abs(result.height-height)<2,id+' height');
     assert.ok(Math.abs(result.gap-result.bottomInset)<2,id+' resize grip must stay at bottom: '+JSON.stringify(result));
-    assert.ok(result.lists.every(l=>l.height>0&&l.max==='none'),id+' lists fill available space: '+JSON.stringify(result));
+    assert.ok(result.lists.every(l=>l.height>=38&&l.max==='none'),id+' lists keep a row: '+JSON.stringify(result));
+    assert.deepEqual(result.outside,[],id+' actions must scroll inside the panel at '+height+'px');
     console.log('PASS',id,height,result.lists.map(l=>l.id+': '+Math.round(l.height)+'px').join(', '));
    }
   }
+  await page.locator('#step-pane').evaluate(panel=>{
+   panel.hidden=true;panel.classList.remove('popup-resized');panel.style.removeProperty('--popup-height');
+  });
+  await page.locator('#global-menu-toggle').click();
+  await page.locator('[data-screen="projects-palette"]').click();await menu.locator('#global-menu-close').click();
+  await page.locator('#project-list').getByRole('option',{name:'Demo',exact:true}).click();
+  await page.waitForFunction(()=>!document.querySelector('#instrument').inert&&document.querySelector('#project-status').textContent.startsWith('Demo'));
+  await page.locator('#global-menu-toggle').click();
+  await page.locator('[data-screen="sequencer-panel"]').click();await menu.locator('#global-menu-close').click();
+  const step=page.locator('#step-pane'),stepGrip=step.locator('.popup-resize-bottom'),action=step.locator('#step-group-add');
+  const openRandomGroup=async()=>{
+   if(!(await step.isVisible()))await page.getByRole('button',{name:'Step 1 patch',exact:true}).click();
+   const random=page.locator('#step-random-patch');
+   if(await random.getAttribute('aria-pressed')!=='true')await random.click();
+   await page.locator('#step-random-group-panel').waitFor({state:'visible'});
+  };
+  const viewport=async size=>{
+   await page.setViewportSize(size);
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   await openRandomGroup();
+  };
+  await viewport({width:740,height:360});
+  await page.waitForFunction(()=>document.querySelector('#step-pane .popup-resize-bottom').getBoundingClientRect().bottom<innerHeight);
+  await viewport({width:1280,height:880});
+  const originalStep=await step.boundingBox(),originalGrip=await stepGrip.boundingBox();
+  await drag(stepGrip,null,originalGrip.y+originalGrip.height/2+400-originalStep.height);
+  assert.equal(Math.round((await step.boundingBox()).height),400);
+  const group=step.locator('#step-random-group');
+  const candidate=await step.evaluate(panel=>{
+   const assigned=new Set(Array.from(panel.querySelectorAll('#step-random-group button'),button=>button.value));
+   return [...panel.querySelectorAll('#step-patch-list button')].find(button=>!assigned.has(button.value))?.textContent;
+  });
+  assert.ok(candidate,'Demo should have a patch available to add');
+  await step.locator('#step-patch-list').getByRole('option',{name:candidate,exact:true}).click();
+  assert.ok(await action.isEnabled(),'Add must be enabled with a new patch selected');
+  await action.click();
+  await group.getByRole('option',{name:candidate,exact:true}).waitFor({state:'visible'});
+  for(const size of [{width:360,height:640},{width:740,height:360}]){
+   await viewport(size);
+   await action.scrollIntoViewIfNeeded();
+   const reachable=await action.evaluate(button=>{
+    const panel=button.closest('#step-pane'),body=panel.querySelector('.popup-list-content').getBoundingClientRect();
+    const rect=button.getBoundingClientRect(),grip=panel.querySelector('.popup-resize-bottom').getBoundingClientRect();
+    return rect.top>=body.top-1&&rect.bottom<=grip.top&&grip.bottom<=innerHeight&&
+     button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+   });
+   assert.ok(reachable,'Random Group Add must be reachable on a '+size.width+'x'+size.height+' viewport');
+  }
+  console.log('PASS live Random Group Add works at 400px, and the resize grip and actions remain reachable on narrow and short viewports');
  }finally{await browser.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());

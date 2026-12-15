@@ -1,9 +1,14 @@
 # Changelog
 
+## v167 — list panel sizing
+
+- **Committed, entry 28.** Resizable list panels reserve at least one row per list and scroll their contents when space runs out. The resize grip stays at the bottom.
+- Chromium verified all four list popups at their minimum heights and used Random Group Add after resizing the Step Pane to 400 px. Narrow and short viewport checks confirmed the actions and grips remain reachable.
+
 ## v166 — Export current
 
 - **Committed, entry 45.** Export current reads the active project, Matrix or Sequencer without a saved-status or catalog check. Exporting the active project leaves its catalog and stored archive as they are.
-- Chromium verified project draft export with an empty catalog, import as independent unnamed work, reload, and naming on Save. An aborted draft import preserves the previous workspace.
+- Chromium verified project draft export, import as independent unnamed work, reload, and naming on Save. An aborted draft import preserves the previous workspace.
 
 ## v165 — shared library operations
 

@@ -2,12 +2,6 @@
 
 Record new development tasks assigned in chat here and track them through the same status and completion process as existing entries.
 
-## PowerList
-
-### List-panel actions
-
-- **28.** Keep list panel actions inside the panel at every size the panel allows. In v129, with the step panel resized to 400 px, both of its lists collapse and its add-group button lies outside the panel, below its bottom edge. Unverified claim moved from CHANGELOG.md (v129): "actions … track the panel bottom". Note: the list component generally required continued refinement.
-
 ## Saving
 
 ### Patch save

@@ -73,7 +73,7 @@ html{scroll-behavior:auto;scroll-snap-type:none;scroll-padding:0}
 .step-pane-controls button[aria-pressed="true"]{color:var(--pin);border-color:var(--pin);background:var(--c-51441f,#51441f)}
 .step-volume-control{grid-column:1/-1}
 .step-pane .step-volume-control input[type=range]{margin:0}
-.step-pane-lists{flex:1;display:flex;gap:8px;min-height:0}
+.step-pane-lists{flex:1;display:flex;gap:8px;min-height:min-content}
 .step-list-column{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0;gap:5px}
 .step-list-column h4{font-size:.85rem;margin:0;color:var(--accent)}
 

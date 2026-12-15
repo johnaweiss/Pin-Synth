@@ -54,7 +54,9 @@ export function bindPopupPanel(panel,{close,closeButton,triggers=()=>[],modal=fa
  };
  function move(dx,dy){
   const r=panel.getBoundingClientRect();
-  const p=popupOffset(r,bounds(),dx,dy);x+=p.x;y+=p.y;
+  const p=popupOffset(r,bounds(),dx,dy);
+  if(!p.x&&!p.y)return;
+  x+=p.x;y+=p.y;
   panel.style.setProperty('--popup-offset',x+'px '+y+'px');
  }
  handle.addEventListener('pointerdown',e=>{
@@ -108,7 +110,7 @@ export function bindPopupPanel(panel,{close,closeButton,triggers=()=>[],modal=fa
  const recheck=()=>{
   if(!visible()||!panel.getBoundingClientRect().width)return;
   if(resizeContent&&requestedHeight!==null){const {min,max}=heightLimits();const next=Math.max(min,Math.min(max,requestedHeight));if(next!==requestedHeight)setHeight(next);}
-  if(x||y||requestedHeight!==null)move(0,0);
+  if(resizeBottom||x||y)move(0,0);
  };
  host?.addEventListener?.('resize',recheck);host?.visualViewport?.addEventListener?.('resize',recheck);
  if(typeof MutationObserver!=='undefined'){
