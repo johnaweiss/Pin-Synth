@@ -1,5 +1,10 @@
 # Changelog
 
+## v173 — Rounder soft clip
+
+- Widened the adaptive soft knee from 25% to 40% of full scale and increased how quickly it widens as peaks exceed full scale. Listening assessment remains pending.
+- Brightened the red CLIP light and removed its 100 ms hold. It turns off on the first audio block with no overload.
+
 ## v172 — Output volume and soft clipping
 
 - **Committed, entry 50.** Output volume adjusts the shared stereo mix after reverb and before soft clipping. The oscilloscope and speakers receive the resulting signal.

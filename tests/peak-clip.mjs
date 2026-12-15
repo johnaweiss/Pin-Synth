@@ -64,27 +64,28 @@ function renderStage(stage,input){
   else assert.equal(value,bound);
   assert.equal(rounded[1][i],input[1][i]);
  }
- assert.deepEqual(activity(stage),[true]);
- assert.deepEqual(activity(bypassed),[true]);
- send(stage,{type:'output-soft-clip',enabled:false});
- assert.deepEqual(activity(stage),[true]);
- globalThis.currentFrame=4500;
- stage.process([], [pair()]);
- assert.deepEqual(activity(stage),[true]);
- globalThis.currentFrame=5300;
- stage.process([], [pair()]);
  assert.deepEqual(activity(stage),[true,false]);
+ assert.deepEqual(activity(bypassed),[true,false]);
+ send(stage,{type:'output-soft-clip',enabled:false});
+ globalThis.currentFrame=512;
+ stage.process([pair().map(channel=>channel.fill(-1.1))],[pair()]);
+ assert.equal(activity(stage).at(-1),true);
+ globalThis.currentFrame=640;
+ stage.process([], [pair()]);
+ assert.equal(activity(stage).at(-1),false);
  console.log('PASS bounded output, rounded shoulders across block boundaries, isolated stereo channels, and CLIP in either switch position');
 }
 
 {
  const input=pair(512);
- input[0].set([.70,.80,.9,1,1.22,1.35,1.22,1,.9,.8,.70],120);
- const rounded=renderStage(new OutputStage(),input)[0];
- assert.ok(1-rounded[123]>.04,'soft clipping must materially round a driven corner');
+ input[0].set([.70,.80,.9,1,1.22,1.45,1.22,1,.9,.8,.70],120);
+ input[1].set(input[0].map(sample=>-sample));
+ const [rounded,negative]=renderStage(new OutputStage(),input);
+ assert.ok(1-rounded[123]>.075,'soft clipping must materially round a driven corner');
  assert.equal(rounded[125],1);
  assert.equal(rounded[120],input[0][120]);
  assert.equal(rounded[130],input[0][130]);
+ assert.ok(rounded.every((sample,i)=>sample===-negative[i]));
 }
 
 {
@@ -119,7 +120,7 @@ for(const factor of [1,2,4,8]){
   if(block>=60)for(let k=0;k<output.length;k++)for(let i=0;i<output[k].length;i++){
    const dry=i>=lookahead?mix[k][i-lookahead]:previousMix[k][128+i-lookahead];
    const played=output[k][i],enabled=block<120,bound=hardBound(dry);
-   correct&&=Math.abs(played)<=1&&(played===bound||enabled&&Math.abs(dry)>.75&&Math.sign(played)===Math.sign(dry)&&Math.abs(played)<Math.abs(bound));
+   correct&&=Math.abs(played)<=1&&(played===bound||enabled&&Math.abs(dry)>.6&&Math.sign(played)===Math.sign(dry)&&Math.abs(played)<Math.abs(bound));
    if(enabled&&played!==bound)roundedPeak=true;
    scopeMatches&&=matrixScope[k][i]===matrixOut[k][i]&&seqScope[k][i]===seqOut[k][i];
    peaks.matrix=Math.max(peaks.matrix,Math.abs(matrixOut[k][i]));

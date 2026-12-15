@@ -1663,7 +1663,8 @@ class PatchEngine extends AudioWorkletProcessor {
   this.port.postMessage({type:'diagnostic-render-timing',fields:['contextFrame','capturedFrames','renderMilliseconds','sourceRunning'],rows:this.diagnosticTiming});this.diagnosticTiming=[];
  }
 }
-const clipLookahead=OUTPUT_CLIP_LOOKAHEAD_FRAMES,clipWindowLength=2*clipLookahead+1,clipMaxKneeWidth=.25;
+const clipLookahead=OUTPUT_CLIP_LOOKAHEAD_FRAMES,clipWindowLength=2*clipLookahead+1,clipMaxKneeWidth=.4;
+const softKneeWidth=amplitude=>clamp(3*(amplitude-1),0,clipMaxKneeWidth);
 const clipShoulder=Array.from({length:clipLookahead+1},(_,distance)=>{
  const t=distance/clipLookahead;return 1-t*t*(3-2*t);
 });
@@ -1674,7 +1675,7 @@ class OutputStage extends AudioWorkletProcessor {
   this.enabled=processorOptions?.softClip!==false;
   this.windows=[new Float32Array(clipWindowLength),new Float32Array(clipWindowLength)];
   this.lastOverload=[-Infinity,-Infinity];this.cursor=0;
-  this.active=false;this.activeUntil=0;
+  this.active=false;
   this.port.onmessage=({data})=>{
    if(data.type!=='output-soft-clip')return;
    this.enabled=data.enabled;
@@ -1686,12 +1687,12 @@ class OutputStage extends AudioWorkletProcessor {
   const amplitude=Math.abs(value);
   if(amplitude<=1-clipMaxKneeWidth||amplitude>=1+clipMaxKneeWidth)return clamp(value,-1,1);
   const polarity=Math.sign(value);
-  let width=clamp(2*(amplitude-1),0,clipMaxKneeWidth);
+  let width=softKneeWidth(amplitude);
   for(let direction=-1;direction<=1;direction+=2){
    for(let distance=1;distance<clipLookahead;distance++){
     const nearby=polarity*window[(center+direction*distance+clipWindowLength)%clipWindowLength];
     if(nearby<=1-clipMaxKneeWidth)break;
-    const peakWidth=clamp(2*(nearby-1),0,clipMaxKneeWidth);
+    const peakWidth=softKneeWidth(nearby);
     width=Math.max(width,peakWidth*clipShoulder[distance]);
    }
   }
@@ -1724,9 +1725,7 @@ class OutputStage extends AudioWorkletProcessor {
    this.lastOverload[channel]=lastOverload;
   }
   this.cursor=(this.cursor+frames)%clipWindowLength;
-  // Hold a brief peak long enough to see the lamp, reporting changes only.
-  if(overloaded)this.activeUntil=start+frames+Math.round(sampleRate*.1);
-  this.report(start<this.activeUntil);
+  this.report(overloaded);
   return true;
  }
 }

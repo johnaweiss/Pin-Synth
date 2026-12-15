@@ -58,9 +58,9 @@ html,body{height:100%;max-height:100%;min-height:0;overflow:hidden;overscroll-be
 .output-clipping button{min-height:36px;padding:4px 8px;font-size:.8rem;font-weight:700}
 #output-clip-light{display:inline-flex;align-items:center;gap:5px;color:var(--muted);font-size:.75rem;font-weight:800}
 #output-clip-light::before{content:"";inline-size:9px;block-size:9px;border-radius:50%;background:currentColor;opacity:.5}
-#output-clip-light[data-active="true"]{color:#ff6464}
-:root[data-theme="light"] #output-clip-light[data-active="true"]{color:#a62323}
-#output-clip-light[data-active="true"]::before{opacity:1}
+#output-clip-light[data-active="true"]{color:#ff8585}
+:root[data-theme="light"] #output-clip-light[data-active="true"]{color:#b60000}
+#output-clip-light[data-active="true"]::before{opacity:1;background:#ff3030;box-shadow:0 0 6px #ff3030}
 .output-scroll #reverb-mode-description{padding:0 6px}
 .instrument .sequence-scroll{min-height:0;max-height:none;flex:1 1 0}
 .instrument .sequence-row-actions.has-selection{max-height:25%}
