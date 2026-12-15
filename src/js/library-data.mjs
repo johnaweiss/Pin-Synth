@@ -1,5 +1,7 @@
 /** Small pure helpers shared by patch and sequence libraries. */
 const canonical=s=>s.toLowerCase();
+export const newCodename=()=>crypto.randomUUID();
+export const patchVoice=patch=>'saved:'+patch._id;
 /** @template T @param {T[]} items @param {(item:T)=>string} getName @param {string} query */
 export function literalFilter(items,getName,query){
  const needle=canonical(query),parts=needle.split('*');
@@ -78,19 +80,4 @@ export function undoUnassignedSteps(current,before,after){
   return result;
  }):current.steps;
  return {...current,steps};
-}
-
-/** Rename the reference, not its sound or other step settings. */
-export function renamePatchReferences(a,oldName,newName){
- const before='saved:'+oldName,after='saved:'+newName;
- const voice=v=>v===before?after:v;
- let changed=false;
- const steps=a.steps.map(step=>{
-  const next={...step};
-  for(const k of ['patch','fixedPatch','resumePatch'])if(step[k]===before)next[k]=after;
-  if(step.randomGroup?.includes(before))next.randomGroup=step.randomGroup.map(voice);
-  if(Object.keys(next).every(k=>next[k]===step[k]))return step;
-  changed=true;return next;
- });
- return changed?{...a,steps}:a;
 }

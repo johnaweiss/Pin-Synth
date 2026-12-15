@@ -1,5 +1,10 @@
 # Changelog
 
+## v171 — Object codenames and Rename
+
+- **Committed, entry 9.** Projects, patches and sequences use space-free codenames internally and display friendly names. Their shared PowerList Rename changes catalog names without rewriting archives or sequence references. Standalone exports use friendly names for objects and their references.
+- Chromium verified Rename across all three types, stable archive pointers and step assignments, the visible names, and import and export. Upgrading from v170 blocked editing until Purge was clicked and restarted offline.
+
 ## v170 — Output oscilloscope
 
 - **Committed, entries 44 and 49.** The Output oscilloscope now shows the signal sent to the speakers after the shared Output stage.

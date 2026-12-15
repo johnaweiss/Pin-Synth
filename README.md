@@ -83,7 +83,7 @@ Entire app should share behavior and GUI code, panels, powerlist, and other comp
 ### Releases
 - The current version's code is always in `src/`. A new version raises the number in `src/js/version.mjs`, `version.json`, the `index.html` title and `data-version`, and the cache name in `sw.js`.
 - Until the first GitHub Release exists, development is committed directly to `main` (see `CLAUDE.md`).
-- When updating to the current version from a release before v164, Pin Synth shows **Purge** in place of the editor. Close any other Pin Synth tabs and windows, then click **Purge** to delete saved objects and unsaved work. Pin Synth restarts when the purge finishes, including offline.
+- When updating to the current version from a release before v171, Pin Synth shows **Purge** in place of the editor. Close any other Pin Synth tabs and windows, then click **Purge** to delete saved objects and unsaved work. Pin Synth restarts when the purge finishes, including offline.
 - If your installed v158 already stops at the incompatible-storage notice, close Pin Synth and run the [standalone purge page](https://johnaweiss.github.io/Pin-Synth/scripts/purge-prerelease-storage.html) in the same browser profile.
 
 ### Diagnostics
@@ -138,7 +138,7 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
 - Panels are popups with a move grip at the top, a close button (×) and a resize grip at the bottom. The main menu, Saved patches, Saved sequences and Step Panel stay open while you work in the console. When space is tight, scroll inside the Step Panel, Saved patches, Saved sequences or Envelope profiles to reach their actions. Dialogs (Settings, Duplicate, Import, Keyboard shortcuts, Envelope profiles) take focus until closed.
 - Every library (projects, patches, sequences, envelope profiles) uses the same list: a search field that accepts `*` wildcards, the list, and the actions Select (multi-select mode), Export All, Export current, Import and Delete. Choosing an item in the list acts on it immediately (load, play or assign).
 - Project, patch and sequence library operations block interaction with the rest of the app until they finish. The active operation's dialog remains available. Deleted items stay visible until storage confirms the deletion.
-- Renaming a saved patch updates the sequence steps assigned to it. Saving a patch under a new name creates a separate patch and leaves the original assignments in place.
+- Projects, patches and sequences use space-free codenames for internal references and show friendly names in the interface. Rename changes the friendly name in the catalog while keeping existing references and the archive file in place. Save As to a new name creates a separate object. Standalone exports use friendly names for objects and their references.
 - Export current works from the active project, Matrix or Sequencer, including unnamed drafts. Import opens a draft as unnamed work. Save generates a new name, and Save As lets you choose one.
 
 ### Main menu

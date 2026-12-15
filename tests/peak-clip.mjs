@@ -18,7 +18,7 @@ const Engine=processors['patch-matrix'],OutputStage=processors['patch-output-sta
 const topology=createTopology(2,0);
 const hold={delay:0,attack:0,sustain:0,startLevel:1,level:1,release:null,endLevel:1,enabled:false};
 const pins=[{source:0,pan:-1},{source:4,pan:1}].map(pin=>({...pin,row:topology.output,gain:1,ampEnv:hold}));
-const patch={name:'Output check',topology:topologyStamp(topology),frequency:[250,250],pins,masterEnv:hold,sourceEnvs:[hold,hold]};
+const patch={_id:'output-check',name:'Output check',topology:topologyStamp(topology),frequency:[250,250],pins,masterEnv:hold,sourceEnvs:[hold,hold]};
 const pair=(length=128)=>[new Float32Array(length),new Float32Array(length)];
 const send=(worklet,data)=>worklet.port.onmessage({data});
 const activity=worklet=>worklet.messages.filter(m=>m.type==='output-clip-activity').map(m=>m.active);
@@ -95,7 +95,7 @@ for(const factor of [1,2,4,8]){
  const matrix=engine(factor,.4),sequence=engine(factor,.31),stage=new OutputStage();
  send(matrix,{type:'matrix-start',patch,id:1});
  send(sequence,{type:'sequence-config',tempo:60,masterPitch:0,mode:'forward',playMode:'loop',
-  steps:[{patch:'saved:'+patch.name,pitch:0,volume:2}],patches:[patch]});
+  steps:[{patch:'saved:'+patch._id,pitch:0,volume:2}],patches:[patch]});
  send(sequence,{type:'sequence-start',id:2,startIndex:0});
  const peaks={matrix:0,sequence:0,mix:0,enabled:0,bypass:0};
  let correct=true,scopeMatches=true,roundedPeak=false,previousMix=pair();

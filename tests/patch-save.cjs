@@ -29,8 +29,12 @@ async function run(){
    const db=await read(indexedDB.open('pin-synth-storage-v2',1));
    try{
     const store=db.transaction('records','readonly').objectStore('records');
-    const [patches,editor]=await Promise.all([read(store.get('patch-matrix-presets-v1')),read(store.get('patch-matrix-state-v1'))]);
-    return {saved:decodeArchive(patches.value).find(p=>p.name===name),editor:decodeArchive(editor.value)};
+    const rows=await read(store.getAll());
+    const records=new Map(rows.map(row=>[row.key,decodeArchive(row.value)]));
+    const {active}=records.get('pin-synth-project-manifest-v2');
+    const {objects}=records.get('project-catalog:'+active);
+    const saved=records.get('patch-matrix-presets-v1').find(p=>objects[p._id]===name);
+    return {saved,editor:records.get('patch-matrix-state-v1')};
    }finally{db.close();}
   },name);
   await page.goto('http://127.0.0.1:'+server.address().port);await ready();
@@ -52,8 +56,9 @@ async function run(){
   await page.locator('#save').click();await ready();
   assert.equal(await picker.textContent(),name,'overwriting the patch must clear the unsaved indicator');
   const {saved,editor}=await snapshot();
-  assert.equal(editor.workingPresetName,name);
-  assert.deepEqual({...saved,name:'Draft patch'},editor.draftPatch);
+  const {_id,...settings}=saved;
+  assert.equal(editor.workingPresetId,_id);
+  assert.deepEqual({...settings,name:'Draft patch'},editor.draftPatch);
   assert.deepEqual(saved.pins.map(({source,row})=>[source,row]),[[0,8],[6,2],[7,2]]);
   assert.equal(saved.pins[0].pan,0);
 
@@ -65,7 +70,7 @@ async function run(){
   await page.locator('#saved-patch-list-actions').getByRole('button',{name:'Export current',exact:true}).click();
   const archive=decodeArchive(await readFile(await (await downloading).path()));
   assert.equal(archive.scope,'current');
-  assert.deepEqual(archive.patches,[saved],'the normalized Matrix patch must match the saved contents');
+  assert.deepEqual(archive.patches,[{...settings,name}],'the normalized Matrix patch must match the saved contents');
   console.log('PASS center-panned FM patch shows saved after both save actions, detects edits, and matches stored content after reload');
 
   const go=async id=>{

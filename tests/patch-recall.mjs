@@ -8,7 +8,7 @@ const code=readFileSync(appURL,'utf8').replace(/from\s+(['"])(\.\/[^'"]+)\1/g,(_
 export function test(p,c,t){
  config=c;reverbUnlocked=false;seqRunning=false;seqSelected=-1;
  const saved=normalizeNative(p);
- presets=[saved];workingPresetName=saved.name;
+ presets=[saved];workingPresetId=saved._id;
  const fitted=normalizePreset(saved,t);
  const matches=v=>sameSavedSound(saved,v);
  const changed=fn=>{const q=clone(fitted);fn(q);return !matches(q);};
@@ -20,7 +20,7 @@ export function test(p,c,t){
 }`);
 const app=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 const t=createTopology(2,0),hold=()=>({delay:0,attack:0,sustain:0,startLevel:1,level:1,release:null,endLevel:1,enabled:false});
-const p={name:'Stereo test',topology:topologyStamp(t),frequency:[250,250],pins:[{source:0,row:t.output,gain:1,pan:-1,ampEnv:hold()},{source:4,row:t.output,gain:1,pan:1,ampEnv:hold()}],sourceEnvs:[hold(),hold()],masterEnv:hold(),volume:1,wet:0,decay:1.2};
+const p={_id:'stereo-test',name:'Stereo test',topology:topologyStamp(t),frequency:[250,250],pins:[{source:0,row:t.output,gain:1,pan:-1,ampEnv:hold()},{source:4,row:t.output,gain:1,pan:1,ampEnv:hold()}],sourceEnvs:[hold(),hold()],masterEnv:hold(),volume:1,wet:0,decay:1.2};
 let checks=0;
 for(const [a,l] of [[2,0],[2,2],[3,2],[10,10],[1,0]]){
  configureModelTopology(a,l,cfg);

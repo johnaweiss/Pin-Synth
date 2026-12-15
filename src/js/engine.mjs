@@ -4,6 +4,7 @@ import { frameAtBeat, stepAtBeat, positionAtFrame, ShuffleBag } from './transpor
 import { topology, createTopology } from './topology-v103.mjs';
 import { clampEnvelopeTimes } from './envelope-time.mjs';
 import { effectiveAudioCenter } from './frequency-envelope.mjs';
+import { patchVoice } from './library-data.mjs';
 const __synth_module_diagnostic_state=(()=>{
 // Cloneable, identity-preserving DSP state checkpoints. The graph contains
 // the actual JS-number state plus typed delay/filter buffers. No derived
@@ -508,7 +509,7 @@ class PatchEngine extends AudioWorkletProcessor {
   this.decay=config.decay;
   this.tailProgress=0;this.tailSeconds=0;this.tailEnded=true;this.sourceId=0;
   this.smooth=1-Math.exp(-1/(sampleRate*.005));
-  this.sequence=null;this.sequenceByName=new Map();this.randomPatches=new ShuffleBag();this.groupBags=new Map();this.stepGroupBags=[];this.sequencePreviewVoice=undefined;this.sequenceLoop=null;this.pausedVoiceState=null;this.randomPitches=new ShuffleBag();this.randomOrderStartBeat=0;this.randomOrderFirstIndex=null;this.sequenceSeekIndex=null;this.sequenceSeekToken=null;
+  this.sequence=null;this.sequenceByVoice=new Map();this.randomPatches=new ShuffleBag();this.groupBags=new Map();this.stepGroupBags=[];this.sequencePreviewVoice=undefined;this.sequenceLoop=null;this.pausedVoiceState=null;this.randomPitches=new ShuffleBag();this.randomOrderStartBeat=0;this.randomOrderFirstIndex=null;this.sequenceSeekIndex=null;this.sequenceSeekToken=null;
   this.sequenceEditPreview=null;this.sentNotePatches=new WeakSet();this.sequenceVoice=null;this.sequenceSoundingIndex=-1;
   this.sequenceMuted=false;this.sequenceHeldPatch=null;this.sequenceSoundingSavedPatch=null;this.sequenceRunning=false;this.sequencePaused=false;this.sequenceResumePending=false;this.pauseRemaining=0;this.sequenceId=0;this.sequenceIndex=-1;this.sequenceRatio=1;this.sequenceNotePitch=0;this.sequenceRandomOffset=0;
   this.renderGaps=0;this.renderGapFrames=0;this.renderedFrames=0;this.nextBeatFrame=0;this.nextBeatSample=0;this.beatNumber=0;this.sequencePeriod=0;this.transportDirty=false;this.transportSegment=null;this.lastContextEnd=null;this.sequenceStartPending=false;
@@ -793,11 +794,11 @@ class PatchEngine extends AudioWorkletProcessor {
  // Audio-rate clock: all note changes and envelope retriggers share the same
  // sample boundary, without dependence on browser timers.
  replaceSequenceLibrary(patches){
-  this.sequenceByName=new Map(patches.map(p=>['saved:'+p.name,p]));
+  this.sequenceByVoice=new Map(patches.map(p=>[patchVoice(p),p]));
   // A deleted patch keeps no runtime edit, so its steps stay silent.
-  // Preserve the unused names on ordinary patch edits and reordering.
-  // The latest snapshot for the chosen name is looked up at the beat.
-  this.randomPatches.setOptions(this.sequenceByName.keys());
+  // Preserve the unused voices on ordinary patch edits and reordering.
+  // The latest snapshot for the chosen voice is looked up at the beat.
+  this.randomPatches.setOptions(this.sequenceByVoice.keys());
   this.prepareRandomGroups();
  }
  prepareRandomGroups(){
@@ -811,7 +812,7 @@ class PatchEngine extends AudioWorkletProcessor {
     return null;
    }
    if(step.patch!=='random'||!Array.isArray(step.randomGroup)||!step.randomGroup.length)return null;
-   const members=[...new Set(step.randomGroup.filter(k=>this.sequenceByName.has(k)))].sort();
+   const members=[...new Set(step.randomGroup.filter(k=>this.sequenceByVoice.has(k)))].sort();
    if(!members.length)return null;
    const key=JSON.stringify(members);
    let bag=next.get(key);
@@ -946,7 +947,7 @@ class PatchEngine extends AudioWorkletProcessor {
  // Frequency edits belong to the sounding voice, not a note number.
  // The worklet knows the actual current voice even if the UI is one beat behind.
  sequencePatchFor(voice){
-  return this.sequenceByName.get(voice);
+  return this.sequenceByVoice.get(voice);
  }
  stepPatchFor(index,voice){
   if(this.sequenceEditPreview&&this.sequenceEditPreview.voice===voice)return this.sequenceEditPreview.patch;
@@ -982,8 +983,8 @@ class PatchEngine extends AudioWorkletProcessor {
  applyPreset(selected,voice=undefined,boundary=false){
   this.frequencyTarget.set(selected.frequency);
   if(this.sequenceRunning){
-   const key='saved:'+selected.name;
-   this.sequenceVoice=voice===undefined?(this.sequenceByName.has(key)?key:null):voice;
+   const key=patchVoice(selected);
+   this.sequenceVoice=voice===undefined?(this.sequenceByVoice.has(key)?key:null):voice;
    // const edits=this.sequenceFrequencyEdits.get(this.sequenceVoice);
    // if(edits)for(const [index,value] of edits)this.frequencyTarget[index]=value;
   }
@@ -1429,7 +1430,7 @@ class PatchEngine extends AudioWorkletProcessor {
   if(this.soloSteps!==steps){this.soloSteps=steps;this.soloActive=steps.some(s=>s.playMode==='solo');}
   return this.soloActive&&step.playMode!=='solo'||step.patch==='mute'||step.patch==='none'||step.playMode==='mute'||
    (step.prepared?step.patch==='random'?!this.preparedRandom.get(step.preparedGroup)?.patch:step.patch.startsWith('saved:')&&!step.preparedPatch:
-    step.patch.startsWith('saved:')&&!this.sequencePatchFor(step.patch)||step.patch==='random'&&!this.sequenceByName.size);
+    step.patch.startsWith('saved:')&&!this.sequencePatchFor(step.patch)||step.patch==='random'&&!this.sequenceByVoice.size);
  }
  process(_,outputs){
   const outputStage=outputs[OutputStageOutput],synth=outputs[SynthOutput];

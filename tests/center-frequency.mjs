@@ -11,7 +11,7 @@ globalThis.registerProcessor=(name,cl)=>{if(name==='patch-matrix')Engine=cl;};
 await import('../src/js/engine.mjs');
 const t=createTopology(2,2),hold=(v=1)=>({delay:0,attack:0,sustain:0,startLevel:v,level:v,release:null,endLevel:v,enabled:true});
 const pins=[{source:0,row:t.output,gain:1,pan:-1,ampEnv:hold()},{source:4,row:t.output,gain:1,pan:1,ampEnv:hold()}];
-const patch={name:'Center limit',centerScalePercent:3,topology:topologyStamp(t),frequency:[250,250,.5,1.5],pins,sourceEnvs:t.oscillators.map(()=>hold()),masterEnv:hold(),volume:.25,wet:0,decay:1.2};
+const patch={_id:'center-limit',name:'Center limit',centerScalePercent:3,topology:topologyStamp(t),frequency:[250,250,.5,1.5],pins,sourceEnvs:t.oscillators.map(()=>hold()),masterEnv:hold(),volume:.25,wet:0,decay:1.2};
 assert.equal(effectiveAudioCenter(250,.03),20);assert.equal(effectiveAudioCenter(250,.03,4),30);assert.equal(effectiveAudioCenter(250,1,.03),20);assert.equal(effectiveAudioCenter(250,1),250);
 function make(factor,changes={}){
  const p={...patch,...changes};globalThis.currentFrame=0;
@@ -24,7 +24,7 @@ const near=(a,b)=>Math.abs(a-b)<1e-7;
 for(const factor of [1,2,4,8]){
  const {e,send,tick,p}=make(factor);tick(80);let rate=e.step.map(v=>v*e.dspRate);
  assert.ok(near(rate[0],20)&&near(rate[1],20)&&near(rate[2],.5)&&near(rate[3],1.5));
- send({type:'sequence-config',tempo:3,masterPitch:-24,mode:'forward',playMode:'loop',pitchMin:-96,pitchMax:96,pitchStep:1,steps:[{patch:'saved:'+p.name,pitch:-12}],patches:[p]});
+ send({type:'sequence-config',tempo:3,masterPitch:-24,mode:'forward',playMode:'loop',pitchMin:-96,pitchMax:96,pitchStep:1,steps:[{patch:'saved:'+p._id,pitch:-12}],patches:[p]});
  send({type:'sequence-start',id:17,startIndex:0});tick(80);rate=e.step.map(v=>v*e.dspRate);
  assert.ok(near(rate[0],20)&&near(rate[1],20)&&near(rate[2],.5)&&near(rate[3],1.5));
  const env=make(factor,{sourceEnvs:[hold(.25),hold(),hold(),hold()]});env.tick(80);assert.ok(near(env.e.step[0]*env.e.dspRate,5));

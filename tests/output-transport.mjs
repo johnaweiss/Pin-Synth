@@ -6,22 +6,22 @@ const app=source.replace('const nameAllocator=createNameAllocator();','const nam
 export function exercise(){
  const els=new Map();const get=id=>{if(!els.has(id))els.set(id,{disabled:false,hidden:false,textContent:'',title:'',dataset:{},classList:{add(){},toggle(){}},setAttribute(k,v){this[k]=v},getAttribute(k){return this[k]},removeAttribute(k){delete this[k]}});return els.get(id)};
  globalThis.document={getElementById:get};
- lazyRendering=true;activePalette='output-palette';sequence={steps:[{patch:'random'},{patch:'saved:Other'},{patch:'mute'}],masterPitch:0};
- presets=[{name:'Resolved random'},{name:'Other'},{name:'Before edit'}];
+ lazyRendering=true;activePalette='output-palette';sequence={steps:[{patch:'random'},{patch:'saved:other'},{patch:'mute'}],masterPitch:0};
+ presets=[{_id:'resolved-random',name:'Resolved random'},{_id:'other',name:'Other'},{_id:'before-edit',name:'Before edit'},{_id:'standalone',name:'Standalone'}];
  seqStarting=false;seqRunning=false;seqPaused=false;busy=false;running=false;tailing=false;seqLastNote=null;seqId=77;seqLayoutRevision=1;seqSelected=1;seqActive=-1;
  const state=()=>({text:get('output-playback').textContent,icon:get('output-sequence-play')['data-icon'],label:get('output-sequence-play')['aria-label'],playDisabled:get('output-sequence-play').disabled,stopDisabled:get('output-sequence-stop').disabled});
  renderSequenceTransport();const stopped=state();
  seqStarting=true;renderSequenceTransport();const starting=state();
  seqStarting=false;running=true;seqRunning=true;
- sequenceNote({id:77,index:0,assignmentRevision:1,requested:'random',voice:'saved:Resolved random',patch:{name:'Resolved random',frequency:[250]},frequency:[250],pitch:0,queued:true});
+ sequenceNote({id:77,index:0,assignmentRevision:1,requested:'random',voice:'saved:resolved-random',patch:{name:'Resolved random',frequency:[250]},frequency:[250],pitch:0,queued:true});
  renderSequenceTransport();const playing=state();
  seqPaused=true;renderSequenceTransport();const paused=state();
  seqPaused=false;seqAwaitingResume=true;renderSequenceTransport();const resuming=state();seqAwaitingResume=false;
  sequenceNote({id:77,index:2,assignmentRevision:1,requested:'mute',muted:true,voice:null,pitch:0,queued:true});const muted=state();
- sequenceNote({id:77,index:1,assignmentRevision:0,requested:'saved:Before edit',voice:'saved:Before edit',patch:{name:'Before edit',frequency:[250]},pitch:0,queued:true});const stale=state();
+ sequenceNote({id:77,index:1,assignmentRevision:0,requested:'saved:before-edit',voice:'saved:before-edit',patch:{name:'Before edit',frequency:[250]},pitch:0,queued:true});const stale=state();
  activePalette='sequencer-panel';renderSequenceTransport();const sequencePlay=get('sequence-play')['data-icon'];
  activePalette='output-palette';renderSequenceTransport();const returned=state();
- seqRunning=false;seqLastNote=null;workingPresetName='Standalone';renderSequenceTransport();const standalone=state();
+ seqRunning=false;seqLastNote=null;workingPresetId='standalone';renderSequenceTransport();const standalone=state();
  running=false;tailing=true;renderSequenceTransport();const tail=state();
  tailing=false;sequence.steps=[];renderSequenceTransport();const empty=state();
  renderDeleteSteps(0);const deleteHidden=get('sequence-delete-steps').hidden;

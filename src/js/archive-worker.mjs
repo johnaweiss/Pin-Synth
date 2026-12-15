@@ -1,5 +1,6 @@
 import {encodeArchive,decodeArchive,equalArchive} from './archive-codec.mjs';
-import {decodeProjects} from './projects.mjs';
+import {decodeProjects,projectArchive} from './projects.mjs';
+import {newCodename} from './library-data.mjs';
 // OPFS access and all full-file codec work happen outside the editor thread.
 const projectDirectory='pin-synth-projects-v2';
 let directory;
@@ -20,19 +21,18 @@ async function run({op,value,file,verify=false}){
   case 'encodeRecords': return value.map(([key,record])=>[key,encodeArchive(record)]);
   case 'decodeRecords': return value.map(([key,bytes])=>[key,decodeArchive(bytes)]);
   case 'decode': return decodeArchive(await value.arrayBuffer());
-  case 'read': return decodeProjects(decodeArchive(await (await readFile(file)).arrayBuffer()))[0];
+  case 'read': return decodeArchive(await (await readFile(file)).arrayBuffer());
   case 'decodeProjects': return decodeProjects(decodeArchive(await value.arrayBuffer()));
-  case 'file': return readFile(file);
   case 'remove':
    try{await (await root()).removeEntry(validFile(file));}
    catch(e){if(e.name!=='NotFoundError')throw e;}
    return true;
   case 'store': {
-   const name=crypto.randomUUID()+'.msgpack',dir=await root(),handle=await dir.getFileHandle(name,{create:true});
+   const name=newCodename()+'.msgpack',dir=await root(),handle=await dir.getFileHandle(name,{create:true});
    try{
-    const bytes=encodeArchive(value),stream=await handle.createWritable();
+    const archive=projectArchive(value),bytes=encodeArchive(archive),stream=await handle.createWritable();
     try{await stream.write(bytes);await stream.close();}catch(e){await stream.abort().catch(()=>{});throw e;}
-    if(verify&&!equalArchive(value,decodeArchive(await (await handle.getFile()).arrayBuffer())))throw Error('Archive verification failed.');
+    if(verify&&!equalArchive(archive,decodeArchive(await (await handle.getFile()).arrayBuffer())))throw Error('Archive verification failed.');
     return {file:name,bytes:bytes.byteLength};
    }catch(e){await dir.removeEntry(name).catch(()=>{});throw e;}
   }

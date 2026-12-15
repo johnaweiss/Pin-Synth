@@ -22,7 +22,7 @@ async function run(){
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   page.on('console',async m=>{if(m.text().startsWith('Pin Synth project'))console.log(m.text(),await m.args().at(-1)?.jsonValue().catch(()=>null));});
   const {decodeArchive,encodeArchive}=await import('../src/js/archive-codec.mjs');
-  const {projectExport}=await import('../src/js/projects.mjs');
+  const {identifyProject,projectExport}=await import('../src/js/projects.mjs');
   const url='http://127.0.0.1:'+server.address().port;
   await page.goto(url+'/seed');
   await page.evaluate(async()=>{
@@ -44,6 +44,7 @@ async function run(){
   const waitReady=()=>page.waitForFunction(()=>!document.querySelector('#instrument').inert&&document.querySelector('#save-project')?.disabled===false&&document.querySelector('#project-status').textContent.includes('patches'));
   const status=()=>page.locator('#project-status').innerText();
   const projectOption=name=>page.locator('#project-list').getByRole('option',{name:new RegExp('^'+name+'(?: · unsaved)?$')});
+  const waitSequenceName=name=>page.waitForFunction(label=>document.querySelector('#sequence-more-toggle').textContent.trim().startsWith(label),name);
   await page.locator('[data-screen="projects-palette"]').click();await page.locator('#global-menu-close').click();await waitReady();
   assert.match(await status(),/^Unsaved/);assert.equal(await projectOption('Old Project').count(),0);
   const snapshot=()=>page.evaluate(async version=>{
@@ -58,7 +59,10 @@ async function run(){
    const manifest=header.projects?header:{version:header.version,active:active.name,projects:projectRecords.filter(record=>record.saved)};
    const dir=await (await navigator.storage.getDirectory()).getDirectoryHandle('pin-synth-projects-v2');
    const files={};for await(const [name,handle] of dir.entries()){const blob=await handle.getFile();files[name]={size:blob.size};}
-   return {manifest,projectRecords,records:raw,files,binary:records.every(x=>x.value instanceof Uint8Array)};
+   const editor={...raw};
+   for(const key of ['patch-matrix-presets-v1','patch-matrix-saved-sequences-v1'])if(active?.objects&&editor[key])
+    editor[key]=editor[key].map(item=>({...item,name:active.objects[item._id]}));
+   return {manifest,projectRecords,records:editor,raw,files,binary:records.every(x=>x.value instanceof Uint8Array)};
   },existsSync(resolve(servedRoot,'src/js/archive-codec.mjs'))?'src/js':'v145');
   const first=await snapshot();assert.ok(first.binary);assert.deepEqual(first.manifest.projects.map(p=>p.name),['Demo']);assert.equal(Object.keys(first.files).length,2);
   console.log('PASS fresh binary storage ignores old app data');
@@ -91,7 +95,7 @@ async function run(){
   await page.waitForFunction(()=>document.querySelector('#saved-patches').textContent.includes('Test Patch'));
   await go('sequencer-panel');assert.ok(await page.locator('#sequence-steps .seq-step').count());
   const draftSequenceFile=servedRoot===root?await exportCurrent('#sequence-more-toggle','#sequence-more','#sequence-more .popup-close'):null;
-  await saveAs('sequence','Test Sequence');await page.waitForFunction(()=>document.querySelector('#saved-sequences').value==='Test Sequence');
+  await saveAs('sequence','Test Sequence');await waitSequenceName('Test Sequence');
   await go('projects-palette');
   let draftProject;
   if(servedRoot===root){
@@ -100,7 +104,7 @@ async function run(){
    const exported=await exportCurrentProject();
    await page.locator('#project-search').clear();
    draftProject=exported.data;
-   assert.equal(exported.name,'Draft-project.project.msgpack');
+   assert.equal(exported.name,'Draft project.project.msgpack');
    assert.equal(draftProject.name,null);
    assert.deepEqual(draftProject.patches.map(p=>p.name),['Test Patch']);
    assert.deepEqual(draftProject.sequences.map(s=>s.name),['Test Sequence']);
@@ -141,8 +145,7 @@ async function run(){
    await search.fill('No match 80247');
    assert.equal(await options.count(),0);
    await search.fill(query);
-   const field=listId==='project-list'?'textContent':'value';
-   assert.deepEqual(await options.evaluateAll((rows,field)=>rows.map(row=>row[field]),field),[value]);
+   assert.deepEqual(await options.evaluateAll(rows=>rows.map(row=>row.textContent)),[value]);
    await toolbar.getByRole('button',{name:'Select',exact:true}).click();
    await options.first().click();
    assert.equal(await options.first().getAttribute('aria-selected'),'true');
@@ -152,7 +155,7 @@ async function run(){
   await verifyPowerList('project-list','project-search','tEsT*project','Test Project');
   await go('matrix-palette');
   await page.locator('#saved-patches').click();
-  await verifyPowerList('saved-patch-list','saved-patch-search','tEsT*patch','saved:Test Patch');
+  await verifyPowerList('saved-patch-list','saved-patch-search','tEsT*patch','Test Patch');
   await page.locator('#saved-patch-close').click();
   await go('sequencer-panel');
   await page.locator('#sequence-more-toggle').click();
@@ -162,7 +165,7 @@ async function run(){
   console.log('PASS Projects, patches and sequences use the same PowerList element, wildcard search and selection');
 
   let saved=await snapshot();assert.ok(saved.binary);assert.equal(saved.manifest.active,'Test Project');assert.equal(saved.manifest.projects[0].file,first.manifest.projects[0].file);
-  assert.equal(saved.manifest.version,5);
+  assert.equal(saved.manifest.version,6);
   assert.equal(saved.manifest.projects.find(p=>p.name==='Test Project').hasDraftProject,false);
   const exportButton=page.locator('#project-list-actions button').filter({hasText:/^Export current$/i});
   const downloadPromise=page.waitForEvent('download');await exportButton.click();const download=await downloadPromise;
@@ -183,6 +186,14 @@ async function run(){
   assert.equal(await page.locator('#library-name-input').inputValue(),'Test Project');assert.equal(await page.locator('#library-name-input').evaluate(e=>e.selectionEnd-e.selectionStart),'Test Project'.length);
   await page.locator('#library-name-input').fill('Renamed Project');await page.locator('#library-name-input').press('Enter');
   await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Renamed Project'));
+  const renamed=await snapshot();
+  const originalProject=saved.projectRecords.find(row=>row.name==='Test Project');
+  assert.deepEqual(renamed.projectRecords.find(row=>row.id===originalProject.id),{...originalProject,name:'Renamed Project'});
+  assert.deepEqual(renamed.files,saved.files);
+  const renamedExport=await exportCurrentProject();
+  assert.equal(renamedExport.name,'Renamed Project.project.msgpack');
+  assert.equal(renamedExport.data.name,'Renamed Project');
+  for(const item of [...renamedExport.data.patches,...renamedExport.data.sequences])assert.equal(Object.hasOwn(item,'_id'),false);
   // Activate another project and switch back, without rebuilding either hidden editor.
   const hiddenRows=await page.locator('#sequence-steps .seq-step').count();
   await projectOption('Demo').click();await page.waitForFunction(()=>document.querySelector('#project-status').textContent.startsWith('Demo'));await waitReady();
@@ -200,7 +211,7 @@ async function run(){
   await go('matrix-palette');await saveAs('patch','Draft Project Patch');
   await page.waitForFunction(()=>document.querySelector('#saved-patches').textContent.includes('Draft Project Patch'));
   await go('sequencer-panel');await saveAs('sequence','Draft Project Sequence');
-  await page.waitForFunction(()=>document.querySelector('#saved-sequences').value==='Draft Project Sequence');
+  await waitSequenceName('Draft Project Sequence');
   await go('projects-palette');
   assert.match(await status(),/^Renamed Project · unsaved · 2 patches · 2 sequences/);
   await projectOption('Demo').click();
@@ -252,7 +263,7 @@ async function run(){
   await waitForUnnamedPatch();
   await page.reload();await waitForEditor();await waitForUnnamedPatch();
   const matrixBeforeSave=(await snapshot()).records;
-  assert.equal(matrixBeforeSave['patch-matrix-state-v1'].workingPresetName,null);
+  assert.equal(matrixBeforeSave['patch-matrix-state-v1'].workingPresetId,null);
   assert.deepEqual(matrixBeforeSave['patch-matrix-presets-v1'].map(p=>p.name),['Test Patch']);
   assert.equal(decodeArchive(await exportCurrent('#saved-patches','#saved-patch-pane','#saved-patch-close')).scope,'draft-patch');
   await page.locator('#save').click();
@@ -263,7 +274,7 @@ async function run(){
   console.log('PASS unnamed patches and sequences export, import, and reload without inheriting names, then receive new names on Save');
   if(process.env.LARGE_PROJECT_TEST){
    const {fixture}=await import('./project-fixture.mjs'),{encodeArchive}=await import('../src/js/archive-codec.mjs'),{projectExport}=await import('../src/js/projects.mjs');
-   const large=fixture('Large Project',2000,60,1000,12000),packed=encodeArchive(projectExport([large]));
+   const large=fixture('Large Project',2000,60,1000,12000),packed=encodeArchive(projectExport([identifyProject(large)]));
    console.log('Large project export bytes:',packed.byteLength);
    await go('projects-palette');
    await page.evaluate(()=>{window.longTasks=[];window.longTaskObserver=new PerformanceObserver(list=>window.longTasks.push(...list.getEntries().map(x=>x.duration)));window.longTaskObserver.observe({type:'longtask',buffered:false});});
@@ -389,7 +400,7 @@ async function run(){
   }
   assert.ok(!activeAfter.manifest.projects.some(row=>row.name==='Test Project'));
   const deletedProjectExport=await exportCurrentProject();
-  assert.equal(deletedProjectExport.name,'Test-Project.project.msgpack');assert.equal(deletedProjectExport.data.name,null);
+  assert.equal(deletedProjectExport.name,'Test Project.project.msgpack');assert.equal(deletedProjectExport.data.name,null);
   await page.reload();await waitReady();assert.match(await status(),/^Test Project · unsaved/);
   await page.locator('#save-project').click();await waitReady();
   assert.equal((await snapshot()).manifest.projects.find(row=>row.name==='Test Project').id,activeRecord.id);
@@ -407,7 +418,7 @@ async function run(){
    await modal.locator('[value="'+value+'"]').click();await waitReady();
   };
   const demoBefore=(await snapshot()).manifest.projects.find(row=>row.name==='Demo');
-  const batch=projectExport([{...exported,name:'TEST PROJECT'},{...exported,name:'demo'}]);
+  const batch=projectExport([{...exported,name:'TEST PROJECT'},{...exported,name:'demo'}].map(identifyProject));
   const userOutput=await page.evaluate(()=>{
    localStorage.setItem('pin-synth-output-level','0.37');
    localStorage.setItem('pin-synth-output-soft-clip','false');
@@ -449,12 +460,14 @@ async function run(){
   assert.equal(afterOverwrite.projectRecords.find(p=>p.id===demoBefore.id).name,'Demo');
   assert.notEqual(afterOverwrite.projectRecords.find(p=>p.id===demoBefore.id).file,demoBefore.file);
   assert.equal(afterOverwrite.projectRecords.length,afterCreate.length);
-  assert.deepEqual(afterOverwrite.records['patch-matrix-sequence-v1'].draftSequence,exported.workspace.draftSequence);
   assert.deepEqual(afterOverwrite.records['patch-matrix-state-v1'].draftPatch,exported.workspace.state.draftPatch);
+  const comparedWorkspace={state:afterOverwrite.records['patch-matrix-state-v1'],draftSequence:afterOverwrite.records['patch-matrix-sequence-v1'].draftSequence};
   for(const [kind,field] of [['patch','history'],['sequence','sequenceHistory']]){
    const history=Object.entries(afterOverwrite.records).filter(([key])=>key.startsWith('undo:'+kind+':')).flatMap(([,value])=>value);
-   assert.deepEqual(history.sort((a,b)=>a.undoOrder-b.undoOrder),exported.workspace[field]);
+   comparedWorkspace[field]=history.sort((a,b)=>a.undoOrder-b.undoOrder);
   }
+  const {workspace:comparison}=projectExport([{workspace:comparedWorkspace,_summary:importedActive}]);
+  for(const key of ['draftSequence','history','sequenceHistory'])assert.deepEqual(comparison[key],exported.workspace[key]);
   assert.deepEqual(await page.evaluate(()=>[localStorage.getItem('pin-synth-output-level'),localStorage.getItem('pin-synth-output-soft-clip')]),userOutput);
   await page.reload();await waitReady();
   assert.equal((await snapshot()).manifest.active,'Test Project');
@@ -465,28 +478,41 @@ async function run(){
    sequence:{...seqData.sequences[0].sequence,steps:[{pitch:0,patch:'saved:Test Patch'}]}};
   await go('sequencer-panel');
   await setArchive('sequence',{...seqData,scope:'current',patches:[],sequences:[editorSequence]});
-  await page.waitForFunction(()=>document.querySelector('#saved-sequences').value==='Workflow Sequence'&&!document.querySelector('#instrument').inert);
+  await waitSequenceName('Workflow Sequence');await waitForEditor();
   await go('matrix-palette');await page.locator('#saved-patches').click();
-  const patchRow=name=>page.locator('#saved-patch-list [value="saved:'+name+'"]');
+  const patchRow=name=>page.locator('#saved-patch-list').getByRole('option',{name,exact:true});
   const selectLibraryItem=async(actions,row)=>{
    const select=actions.getByRole('button',{name:'Select',exact:true});
    if(await select.isVisible())await select.click();
    if(await row.getAttribute('aria-selected')!=='true')await row.click();
   };
   const patchActions=page.locator('#saved-patch-list-actions');
+  const patchCodename=await patchRow('Test Patch').getAttribute('value');
+  const beforePatchRename=await snapshot();
   await selectLibraryItem(patchActions,patchRow('Test Patch'));
   await patchActions.getByRole('button',{name:'Rename',exact:true}).click();
   await page.locator('#library-name-input').fill('Renamed Patch');
   await page.locator('#library-name-input').press('Enter');
   await patchRow('Renamed Patch').waitFor({state:'visible'});await waitForEditor();
+  assert.equal(await patchRow('Renamed Patch').getAttribute('value'),patchCodename);
+  const afterPatchRename=await snapshot();
+  assert.deepEqual(afterPatchRename.files,beforePatchRename.files);
+  for(const key of ['patch-matrix-state-v1','patch-matrix-presets-v1','patch-matrix-saved-sequences-v1','patch-matrix-sequence-v1'])
+   assert.deepEqual(afterPatchRename.raw[key],beforePatchRename.raw[key]);
   const assignment=async()=>{const {records}=await snapshot();return [
    records['patch-matrix-sequence-v1'].draftSequence.steps[0].patch,
    records['patch-matrix-saved-sequences-v1'].find(s=>s.name===editorSequence.name).sequence.steps[0].patch
   ];};
-  assert.deepEqual(await assignment(),['saved:Renamed Patch','saved:Renamed Patch']);
+  assert.deepEqual(await assignment(),[patchCodename,patchCodename]);
   await page.locator('#saved-patch-close').click();
+  await go('sequencer-panel');
+  const stepPatch=page.locator('.seq-step .seq-patch').first();
+  assert.equal(await stepPatch.textContent(),'Renamed Patch');
+  await stepPatch.click();
+  assert.match(await page.locator('#step-pane-title').textContent(),/Renamed Patch$/);
+  await go('matrix-palette');
   await saveAs('patch','New Patch Name');await waitForEditor();
-  assert.deepEqual(await assignment(),['saved:Renamed Patch','saved:Renamed Patch']);
+  assert.deepEqual(await assignment(),[patchCodename,patchCodename]);
   await page.locator('#saved-patches').click();
 
   const testEditorDelete=async (kind,key,actions,row)=>{
@@ -526,7 +552,7 @@ async function run(){
   await page.locator('#saved-patch-close').click();
   await page.locator('#back').click();await page.locator('#saved-patches').click();
   await patchRow('Renamed Patch').waitFor({state:'visible'});
-  assert.deepEqual(await assignment(),['saved:Renamed Patch','saved:Renamed Patch']);
+  assert.deepEqual(await assignment(),[patchCodename,patchCodename]);
   await page.locator('#saved-patch-close').click();
   await page.locator('#redo').click();
   await page.locator('#saved-patches').click();
@@ -541,16 +567,31 @@ async function run(){
   const afterRedo=(await snapshot()).records['patch-matrix-presets-v1'];
   assert.ok(!afterRedo.some(p=>p.name==='Renamed Patch'));
   assert.ok(afterRedo.some(p=>p.name==='New Patch Name'));
-  assert.deepEqual(await assignment(),['saved:Renamed Patch','saved:Renamed Patch']);
+  assert.deepEqual(await assignment(),[patchCodename,patchCodename]);
   console.log('PASS Redo deletes the restored patch again immediately and after reload, preserving other patches and step assignments');
   await go('sequencer-panel');await page.locator('#sequence-more-toggle').click();
-  const seqRow=page.locator('#saved-sequence-list [value="Workflow Sequence"]');
-  await testEditorDelete('sequence','patch-matrix-saved-sequences-v1',page.locator('#saved-sequence-list-actions'),seqRow);
+  const sequenceActions=page.locator('#saved-sequence-list-actions');
+  const originalSequenceRow=page.locator('#saved-sequence-list').getByRole('option',{name:'Workflow Sequence',exact:true});
+  const sequenceCodename=await originalSequenceRow.getAttribute('value');
+  await selectLibraryItem(sequenceActions,originalSequenceRow);
+  await sequenceActions.getByRole('button',{name:'Rename',exact:true}).click();
+  await page.locator('#library-name-input').fill('Renamed Sequence');
+  await page.locator('#library-name-input').press('Enter');
+  const seqRow=page.locator('#saved-sequence-list').getByRole('option',{name:'Renamed Sequence',exact:true});
+  await seqRow.waitFor({state:'visible'});await waitSequenceName('Renamed Sequence');
+  assert.equal(await seqRow.getAttribute('value'),sequenceCodename);
+  await page.locator('#sequence-more .popup-close').click();
+  const portableSequence=await exportCurrent('#sequence-more-toggle','#sequence-more','#sequence-more .popup-close');
+  const decodedSequence=decodeArchive(portableSequence);
+  assert.equal(decodedSequence.sequences[0].name,'Renamed Sequence');
+  assert.equal(decodedSequence.sequences[0].sequence.steps[0].patch,'missing:Renamed Patch');
+  await page.locator('#sequence-more-toggle').click();
+  await testEditorDelete('sequence','patch-matrix-saved-sequences-v1',sequenceActions,seqRow);
   await page.locator('#sequence-undo').click();
   await seqRow.waitFor({state:'visible'});
   await page.reload();await waitForEditor();
-  assert.ok((await snapshot()).records['patch-matrix-saved-sequences-v1'].some(s=>s.name==='Workflow Sequence'));
-  console.log('PASS patch Rename changes both references, Save As preserves them, and both libraries retain deleted rows until commit and preserve undo');
+  assert.ok((await snapshot()).records['patch-matrix-saved-sequences-v1'].some(s=>s.name==='Renamed Sequence'));
+  console.log('PASS Patch and Sequence Rename and Save As preserve references, and both libraries retain deleted rows until commit and preserve undo');
 
   await go('projects-palette');await waitReady();
   const beforeDraftImport=await snapshot();

@@ -2,14 +2,11 @@
 
 Record new development tasks assigned in chat here and track them through the same status and completion process as existing entries.
 
+## Output
+
+- **50.** The Output oscilloscope appears to show soft clipping, but speaker playback sounds identical with Soft clip on and off. Investigate the audible result and fix any confirmed fault. Verify that the synth signal passes through the Output volume slider and then the soft knee, whose output feeds both the oscilloscope and the speakers.
+
 ## Saving
-
-### Project rename
-
-- **9.** Project Rename currently reads and rewrites the OPFS archive. Make it update only the display name in the IndexedDB catalog, keeping the project ID and archive file pointer fixed.
-
-  - Use the same PowerList Rename action and dialog for Patch, Sequence and Project. Put storage and reference updates in each type's adapter. When renaming the loaded object, update only its name.
-  - Use the catalog name when loading a project. Standalone project exports use friendly names for the project, patches, sequences and their references. The browser handles the download location.
 
 ### Project deletion and archive cleanup
 
@@ -41,7 +38,7 @@ Record new development tasks assigned in chat here and track them through the sa
 
 ## Work order
 
-- Optimize project name persistence in the project adapter (entry 9). Add native file extensions to the shared import flow (entry 13). Establish startup and new-project behavior (entry 11) before deciding on change tracking (entry 12).
+- Add native file extensions to the shared import flow (entry 13). Establish startup and new-project behavior (entry 11) before deciding on change tracking (entry 12).
 - Verify Matrix edits reach the engine during Sequencer playback (entry 14) before changing live instrument adds (entry 15). Review Frequency Offset and Randomize Settings together where both touch frequency controls (entries 16–17). The Random Connections rename and generator optimization (entries 18–19) concern the same generator.
 - Implement sequence version checks and sequence-owned transport together (entries 23–24). Batch shared step insertion behavior (entries 25–26) with verification of the selection controls and list-panel actions (entries 27–28). Implement Next Step (entry 29) after sequence playback order (entry 24), and group later Output transport work with the shared transport markup.
 - For future oscillator work, define source types and default outputs (entries 31–32) before the Add New controls and the unused-output filtering (entries 33–34).
