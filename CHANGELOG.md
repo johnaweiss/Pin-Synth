@@ -1,5 +1,9 @@
 # Changelog
 
+## v178 — Copy oscilloscope window
+
+- Freeze holds the CLIP light and playback information with the waveform. Copy window copies the scope settings, playback position, clipping status, and aligned pre-knee and post-knee amplitudes for each channel as JSON.
+
 ## v177 — Oscilloscope playback position
 
 - The Output oscilloscope shows the patch name and estimated elapsed playback position for the start of each trace. Freeze holds that information with the waveform.

@@ -11,6 +11,28 @@ export const scopeResolution=Object.freeze([960,300]);
 export const scopeResolutions=Object.freeze({'960x300':scopeResolution,native:null});
 const presentations=['direct','buffer','clear','opaque','black','overlay'];
 export const scopeRefreshRates=Object.freeze([...Array.from({length:22},(_,i)=>i+3),25,30,36,40,48,50,60,72,90,100,120,144,165,180,240]);
+
+const captureSize=32768,captureMask=captureSize-1;
+class ScopeSamples {
+ constructor(id){this.id=id;this.history=Array.from({length:5},()=>new Float32Array(captureSize));this.endFrame=null;this.count=0;this.side=[];}
+ append({frame,count,clipped,samples}){
+  if(frame!==this.endFrame)this.count=0;
+  for(let i=0;i<count;i++){
+   const slot=(frame+i)&captureMask;
+   for(let c=0;c<5;c++)this.history[c][slot]=samples[5*i+c];
+  }
+  this.endFrame=frame+count;this.count=Math.min(captureSize,this.count+count);this.clipped=clipped;
+ }
+ read(output){
+  const size=output[0].length;
+  if(this.count<size)return null;
+  if(this.side[0]?.length!==size)this.side=Array.from({length:3},()=>new Float32Array(size));
+  const frame=this.endFrame-size,begin=frame&captureMask,first=Math.min(size,captureSize-begin);
+  const tracks=[this.side[0],this.side[1],...output,this.side[2]];
+  tracks.forEach((track,c)=>{track.set(this.history[c].subarray(begin,begin+first));track.set(this.history[c].subarray(0,size-first),first);});
+  return {frame,tracks,clipped:this.clipped};
+ }
+}
 export const scopeColors=['#36e88b','#76a8ff'];
 // Change only stroke RGB. Below 100% dim toward black; above it lighten
 // toward white while retaining a distinct tint for both stereo channels.
@@ -53,14 +75,15 @@ export class ScopeBlackOverlay{
  }
 }
 export class ScopeComparison{
- constructor({modeSelect,refreshSelect,resolutionSelect,presentationSelect,cyclesSelect,blackDuration,blackDurationValue,blackOverlay,brightness,brightnessValue,lineWidthSelect,canvas,freeze,windowSelect,rangeSelect,edgeSelect,independent,rangeLabel,status,diagnosticTiming,diagnosticChannels,playbackLabel,getPlaybackInfo,onAutoActive=()=>{},backingResolution=undefined}){
-  Object.assign(this,{modeSelect,refreshSelect,resolutionSelect,presentationSelect,cyclesSelect,blackDuration,blackDurationValue,blackOverlay,brightness,brightnessValue,lineWidthSelect,canvas,freeze,windowSelect,rangeSelect,edgeSelect,independent,rangeLabel,status,diagnosticTiming,diagnosticChannels,playbackLabel,getPlaybackInfo,onAutoActive,backingResolution});
+ constructor({modeSelect,refreshSelect,resolutionSelect,presentationSelect,cyclesSelect,blackDuration,blackDurationValue,blackOverlay,brightness,brightnessValue,lineWidthSelect,canvas,freeze,copyWindow,windowSelect,rangeSelect,edgeSelect,independent,rangeLabel,status,diagnosticTiming,diagnosticChannels,playbackLabel,getPlaybackInfo,onFreeze=()=>{},onCopyError=()=>{},onAutoActive=()=>{},backingResolution=undefined}){
+  Object.assign(this,{modeSelect,refreshSelect,resolutionSelect,presentationSelect,cyclesSelect,blackDuration,blackDurationValue,blackOverlay,brightness,brightnessValue,lineWidthSelect,canvas,freeze,copyWindow,windowSelect,rangeSelect,edgeSelect,independent,rangeLabel,status,diagnosticTiming,diagnosticChannels,playbackLabel,getPlaybackInfo,onFreeze,onCopyError,onAutoActive,backingResolution});
   this.resolution=Object.hasOwn(scopeResolutions,resolutionSelect?.value)?resolutionSelect.value:'960x300';
   this.refreshRate=scopeRefreshRates.includes(Number(refreshSelect?.value))?Number(refreshSelect.value):20;
   this.presentation=presentations.includes(presentationSelect?.value)?presentationSelect.value:'direct';this.backBuffer=null;this.backContext=null;
   this.blackVisible=false;this.blackStarted=null;this.lastRaf=null;this.displayInterval=null;this.overlay=new ScopeBlackOverlay(blackOverlay);
   this.mode=scopeModes.includes(modeSelect.value)?modeSelect.value:'original';this.audio=null;this.source=null;this.sourceOutput=0;
   this.visible=false;this.frozen=false;this.autoActive=false;this.implementation=null;this.frame=null;this.last=-Infinity;this.frequencies=[];this.triggerChannel=0;this.resetFrameMeter();
+  this.captureSerial=0;
   this.g=canvas.getContext('2d',{alpha:false});
   modeSelect.addEventListener('change',()=>this.select(modeSelect.value));
   refreshSelect?.addEventListener('change',()=>{const fps=Number(refreshSelect.value);if(scopeRefreshRates.includes(fps)&&fps!==this.refreshRate){this.refreshRate=fps;this.resetFrameMeter();this.updateSettingsControls();this.sync();}});
@@ -88,7 +111,20 @@ export class ScopeComparison{
    if(!this.frozen&&this.blackVisible&&!this.fullBlack()&&this.implementation){
     this.blackVisible=false;this.blackStarted=null;this.drawWaveform(performance.now(),false);
    }
-   this.frozen=!this.frozen;freeze.setAttribute('aria-pressed',String(this.frozen));freeze.textContent=this.frozen?'Frozen':'Freeze';if(!this.frozen){this.last=-Infinity;this.resetFrameMeter();this.lastRaf=null;this.resizeBuffers();}this.sync();});
+   this.frozen=!this.frozen;freeze.setAttribute('aria-pressed',String(this.frozen));freeze.textContent=this.frozen?'Frozen':'Freeze';
+   if(!this.frozen){this.clearCapture();this.last=-Infinity;this.resetFrameMeter();this.lastRaf=null;this.resizeBuffers();}
+   const clipLight=this.onFreeze();
+   if(this.frozen&&this.lastCapture)this.lastCapture.clipLight=clipLight;
+   this.sync();
+  });
+  copyWindow?.addEventListener('click',async()=>{
+   const trace=this.lastCapture;if(!trace)return;
+   try{
+    await navigator.clipboard.writeText(JSON.stringify(this.copyCapture(trace)));
+    copyWindow.textContent='Copied';clearTimeout(this.copyTimer);
+    this.copyTimer=setTimeout(()=>{copyWindow.textContent='Copy window';},1200);
+   }catch(error){this.onCopyError('Could not copy the scope window. '+error.message);}
+  });
   edgeSelect.addEventListener('change',()=>this.sync());
   independent.addEventListener('change',()=>this.sync());
   windowSelect.addEventListener('change',()=>{this.updateSettingsControls();if(!this.frozen)this.resizeBuffers();this.sync();});
@@ -105,7 +141,26 @@ export class ScopeComparison{
  get buffers(){return this.implementation?.buffers??[];}
  resetFrameMeter(){this.fpsStart=null;this.fpsFrames=0;this.drawFps=null;this.nextDraw=null;this.scheduledDraw=null;this.skippedDraws=0;this.lastResult=null;this.lastBlackDuration=null;this.omittedBlackFrames=0;this.overlay?.hide();}
  select(mode){if(!scopeModes.includes(mode)||mode===this.mode)return;this.detach();this.mode=mode;this.last=-Infinity;this.sync();}
- setGraph(audio,source,sourceOutput=0){this.detach();this.audio=audio;this.source=source;this.sourceOutput=sourceOutput;this.frequencies=[];this.triggerChannel=0;this.sync();}
+ setGraph(audio,source,sourceOutput=0,capture=false){this.detach();this.audio=audio;this.source=source;this.sourceOutput=sourceOutput;this.captureGraph=capture;this.frequencies=[];this.triggerChannel=0;this.sync();}
+ setCapture(active){
+  if(!this.captureGraph||!!this.capture===active)return;
+  this.capture=active?new ScopeSamples(++this.captureSerial):null;
+  this.source?.port.postMessage({type:'output-scope-capture',captureId:this.capture?.id??null});
+ }
+ acceptSamples(packet){if(this.capture&&this.capture.id===packet.captureId)this.capture.append(packet);}
+ clearCapture(){this.lastCapture=null;if(this.copyWindow)this.copyWindow.disabled=true;}
+ copyCapture({frame,tracks,clipped,clipLight,playback,windows,ranges,fresh,rate,settings}){
+  const channels=windows.map((window,c)=>({
+   channel:c?'R':'L',range:ranges[c],triggered:fresh[c],triggerLevel:window.level,triggerOffsetSamples:window.offset??0,
+   samples:Array.from({length:window.count},(_,i)=>{
+    const index=window.from+i,outputFrame=frame+index,before=tracks[c][index];
+    const position=Number.isFinite(playback.startedAt)?(outputFrame-playback.delayFrames)/rate-playback.startedAt:null;
+    return [outputFrame,position>=0?position:null,before,tracks[c+2][index],Math.abs(before)>1,tracks[4][index]===1];
+   })
+  }));
+  return {applicationVersion:playback.version,patch:playback.name,playbackClock:playback.clock,sampleRate:rate,clipLight,capturedBlockClipped:clipped,outputVolume:playback.volume,reverbWet:playback.wet,settings,
+   columns:['outputFrame','playbackSeconds','preKnee','postKnee','clipped','softClipEnabled'],channels};
+ }
  setFrequencies(frequencies,triggerChannel=0){this.frequencies=frequencies;this.triggerChannel=triggerChannel;if(!this.frozen)this.resizeBuffers();}
  cycles(){const n=Number(this.cyclesSelect?.value);return Number.isInteger(n)&&n>0?n:7;}
  windowMs(){return this.windowSelect.value==='auto'?autoScopeMilliseconds(this.frequencies,this.audio?.sampleRate,this.cycles()):Number(this.windowSelect.value)||5;}
@@ -144,6 +199,7 @@ export class ScopeComparison{
  detach(){
   if(this.frame!==null)cancelAnimationFrame(this.frame);this.frame=null;this.resetFrameMeter();
   this.implementation?.dispose();this.implementation=null;this.releaseBackBuffer();this.lastRaf=null;this.displayInterval=null;
+  this.setCapture(false);if(!this.frozen)this.clearCapture();
   if(this.autoActive){this.autoActive=false;this.onAutoActive(false);}
  }
  resizeBuffers(){this.implementation?.resize(this.windowMs());}
@@ -153,9 +209,10 @@ export class ScopeComparison{
    if(!this.frozen){if(!this.visible||document.hidden){if(this.canvas.width!==1)this.canvas.width=1;if(this.canvas.height!==1)this.canvas.height=1;}else{this.resize();this.clear();}}
    this.status.textContent=this.frozen?'Frozen':'';if(!this.frozen){this.rangeLabel.textContent='';this.writeDiag('','');}return;
   }
-  if(this.frozen){this.overlay?.hide();if(this.frame!==null)cancelAnimationFrame(this.frame);this.frame=null;if(this.autoActive){this.autoActive=false;this.onAutoActive(false);}this.status.textContent='Frozen';return;}
+  if(this.frozen){this.setCapture(false);this.overlay?.hide();if(this.frame!==null)cancelAnimationFrame(this.frame);this.frame=null;if(this.autoActive){this.autoActive=false;this.onAutoActive(false);}this.status.textContent='Frozen';return;}
   try{
    if(!this.implementation){this.resize();const Mode=implementations[this.mode];this.implementation=new Mode(this.audio,this.source,this.sourceOutput);this.resizeBuffers();this.last=-Infinity;}
+   this.setCapture(true);
    const auto=this.windowSelect.value==='auto'||(!this.independent.checked&&this.edgeSelect.value!=='free');if(auto!==this.autoActive){this.autoActive=auto;this.onAutoActive(auto);}
    if(this.frame===null)this.frame=requestAnimationFrame(t=>this.tick(t));
   }catch(err){this.detach();this.status.textContent='Scope unavailable: '+err.message;}
@@ -244,16 +301,29 @@ export class ScopeComparison{
  drawWaveform(time,scheduled=true){
   this.last=time;this.resize();
   const rate=this.audio.sampleRate,ms=this.windowMs(),edge=this.edgeSelect.value,independent=this.independent.checked;
-  const begin=performance.now(),result=this.lastResult=this.renderFrame({ms,edge,independent,triggerChannel:this.triggerChannel,range:this.rangeSelect.value,colors:this.traceColors??scopeColors,lineWidthMultiplier:Number(this.lineWidthSelect?.value)||1});
+  let captured;
+  if(this.capture){
+   this.implementation.resize(ms);captured=this.capture.read(this.buffers);
+   if(!captured)return;
+  }
+  const begin=performance.now(),result=this.lastResult=this.renderFrame({ms,edge,independent,triggerChannel:this.triggerChannel,range:this.rangeSelect.value,colors:this.traceColors??scopeColors,lineWidthMultiplier:Number(this.lineWidthSelect?.value)||1,captured:!!captured});
   const drawMs=performance.now()-begin,late=scheduled?Math.max(0,begin-this.scheduledDraw):0;
   const {windows,fresh,ranges,fftSize,trace}=result;
-  if(this.playbackLabel){
-   const playback=this.getPlaybackInfo();
+  const playback=this.getPlaybackInfo?.();
+  if(captured&&playback){
+   this.lastCapture={...captured,clipLight:playback.clipLight,playback,windows,ranges,fresh,rate,settings:{
+    windowMs:ms,edge,independent,mode:this.mode,resolution:this.resolution,range:this.rangeSelect.value,
+    frameMethod:this.presentation,refreshRate:this.refreshRate,canvasWidth:this.canvas.width,canvasHeight:this.canvas.height
+   }};
+   if(this.copyWindow)this.copyWindow.disabled=false;
+  }
+  if(this.playbackLabel&&playback){
    let name=playback.name;
    if(name&&Number.isFinite(playback.startedAt)){
     const positions=windows.map((w,c)=>{
-     const sampleAge=(this.buffers[c].length-w.from-(w.offset??0)+playback.delayFrames)/rate;
-     return (c?'R ':'L ')+Math.max(0,this.audio.currentTime-playback.startedAt-sampleAge).toFixed(3)+' s';
+     const frame=captured?captured.frame+w.from+(w.offset??0):this.audio.currentTime*rate-this.buffers[c].length+w.from+(w.offset??0);
+     const seconds=(frame-playback.delayFrames)/rate-playback.startedAt;
+     return (c?'R ':'L ')+(seconds<0?'before start':seconds.toFixed(3)+' s');
     });
     name+=' · '+positions.join(' · ');
    }

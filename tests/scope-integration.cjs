@@ -18,6 +18,7 @@ const server=createServer(async(req,res)=>{
  try{
   browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--autoplay-policy=no-user-gesture-required',...JSON.parse(process.env.CHROMIUM_ARGS||'[]')]});
   const page=await browser.newPage({viewport:{width:1440,height:920},deviceScaleFactor:1.5,serviceWorkers:'block'});
+  await page.context().grantPermissions(['clipboard-read','clipboard-write']);
   const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
   await page.addInitScript(()=>{
    window.scopeTestGraph=[];
@@ -60,6 +61,15 @@ const server=createServer(async(req,res)=>{
   await page.waitForFunction(()=>/Draft patch · L \d+\.\d{3} s · R \d+\.\d{3} s/.test(document.querySelector('#output-playback').textContent));
   await page.locator('#scope-freeze').click();
   const frozenLabel=await playbackLabel.textContent();
+  const frozenClip=await page.locator('#output-clip-light').getAttribute('data-active');
+  await page.locator('#scope-copy-window').click();
+  const copied=await page.evaluate(async()=>JSON.parse(await navigator.clipboard.readText()));
+  assert.equal(copied.patch,'Draft patch');
+  assert.equal(String(copied.clipLight),frozenClip);
+  for(const channel of copied.channels){
+   assert.ok(channel.samples.length>1);
+   assert.ok(channel.samples.every(([,seconds,before,after,clipped,softClip])=>Number.isFinite(seconds)&&Math.abs(after)<=1&&clipped===(Math.abs(before)>1)&&typeof softClip==='boolean'));
+  }
   await page.waitForTimeout(80);
   assert.equal(await playbackLabel.textContent(),frozenLabel);
   await page.locator('#scope-freeze').click();

@@ -75,7 +75,7 @@ export class VanillaScope {
  render(ctx,settings){
   this.resize(settings.ms);
   const {ms,edge,independent,triggerChannel,range,colors,lineWidthMultiplier=1}=settings,rate=this.audio.sampleRate,raw=this.buffers;
-  this.analysers[0].getFloatTimeDomainData(raw[0]);this.analysers[1].getFloatTimeDomainData(raw[1]);
+  if(!settings.captured){this.analysers[0].getFloatTimeDomainData(raw[0]);this.analysers[1].getFloatTimeDomainData(raw[1]);}
   const linked=independent||edge==='free'?null:vanillaWindow(raw[triggerChannel]||raw[0],rate,ms,edge);
   const windows=[],fresh=[],ranges=[];
   this.clear(ctx);

@@ -1677,8 +1677,14 @@ class OutputStage extends AudioWorkletProcessor {
   this.windows=[new Float32Array(clipWindowLength),new Float32Array(clipWindowLength)];
   this.curves=this.windows.map(()=>new Float32Array(clipWindowLength).fill(NaN));
   this.longCrests=[false,false];this.clipFrames=[0,0];this.cursor=0;
+  this.scopeCapture=null;this.scopePacket=null;this.scopeCount=0;
   this.active=false;
   this.port.onmessage=({data})=>{
+   if(data.type==='output-scope-capture'){
+    this.scopeCapture=data.captureId;
+    this.scopePacket=null;this.scopeCount=0;
+    return;
+   }
    if(data.type!=='output-soft-clip')return;
    if(this.enabled!==data.enabled){
     for(const curve of this.curves)curve.fill(NaN);
@@ -1727,9 +1733,19 @@ class OutputStage extends AudioWorkletProcessor {
   if(active===this.active)return;
   this.active=active;this.port.postMessage({type:'output-clip-activity',active});
  }
+ flushScopePacket(clipped){
+  const samples=this.scopePacket;
+  this.port.postMessage({type:'output-scope-samples',captureId:this.scopeCapture,frame:this.scopeStart,count:this.scopeCount,clipped,samples},[samples.buffer]);
+  this.scopePacket=null;this.scopeCount=0;
+ }
  process(inputs,outputs){
   const output=outputs[0],input=inputs[0],frames=output[0]?.length??0;
   let overloaded=false;
+  if(this.scopePacket&&(this.scopeCount+frames)*5>this.scopePacket.length)this.flushScopePacket(this.active);
+  if(this.scopeCapture&&!this.scopePacket){
+   this.scopePacket=new Float32Array(Math.max(512,frames)*5);this.scopeStart=currentFrame;
+  }
+  const packet=this.scopePacket,packetOffset=this.scopeCount;
   for(let channel=0;channel<output.length;channel++){
    const source=input?.[channel],destination=output[channel],window=this.windows[channel],curve=this.curves[channel];
    let cursor=this.cursor,longCrest=this.longCrests[channel],clipFrames=this.clipFrames[channel];
@@ -1749,17 +1765,25 @@ class OutputStage extends AudioWorkletProcessor {
      else if(current< -1&&previous>= -1)longCrest=this.scheduleCrest(window,curve,index,-1);
     }
     const center=(cursor-clipLookahead)&clipWindowMask;
+    const before=window[center];
     if(clipFrames){
      const rounded=curve[center];
-     destination[i]=this.enabled&&!Number.isNaN(rounded)?rounded:clamp(window[center],-1,1);
+     destination[i]=this.enabled&&!Number.isNaN(rounded)?rounded:clamp(before,-1,1);
      curve[center]=NaN;clipFrames--;
-    }else destination[i]=window[center];
+    }else destination[i]=before;
+    if(packet){
+     const slot=(packetOffset+i)*5;
+     packet[slot+channel]=before;packet[slot+2+channel]=destination[i];packet[slot+4]=Number(this.enabled);
+    }
     cursor=(cursor+1)&clipWindowMask;
    }
    this.longCrests[channel]=longCrest;
    this.clipFrames[channel]=clipFrames;
   }
   this.cursor=(this.cursor+frames)&clipWindowMask;
+  if(packet&&(this.scopeCount+=frames)>=384){
+   this.flushScopePacket(overloaded);
+  }
   this.report(overloaded);
   return true;
  }

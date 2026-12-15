@@ -160,10 +160,10 @@ export class MathiasScope {
   drawTrace (ctx, data, window, range, lineWidthMultiplier = 1) {
     this.libraries[0].drawWindow(ctx, 0, 0, ctx.canvas.width, ctx.canvas.height, window.from, window.count, range, data, window.offset, window.span, lineWidthMultiplier)
   }
-  render (ctx, { ms, edge, independent, triggerChannel, range, colors, lineWidthMultiplier = 1 }) {
+  render (ctx, { ms, edge, independent, triggerChannel, range, colors, lineWidthMultiplier = 1, captured = false }) {
     this.resize(ms)
     const rate = this.audio.sampleRate, libraries = this.libraries
-    for (const library of libraries) library.read()
+    if (!captured) for (const library of libraries) library.read()
     const linked = independent || edge === 'free' ? null : (libraries[triggerChannel] || libraries[0]).window(rate, ms, edge)
     const windows = [], fresh = [], ranges = []
     this.clear(ctx)

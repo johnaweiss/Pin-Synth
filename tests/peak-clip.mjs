@@ -40,6 +40,25 @@ function renderStage(stage,input){
 }
 
 {
+ const input=pair(1024);
+ input[0].set([.4,1.2,1.5,.3],85);input[1].set([-.6,-1.1,-2,-.4],91);
+ const capture=new OutputStage();send(capture,{type:'output-scope-capture',captureId:1});
+ const output=renderStage(capture,input);
+ assert.deepEqual(output,renderStage(new OutputStage(),input),'capturing does not alter speaker samples');
+ const packets=capture.messages.filter(message=>message.type==='output-scope-samples');
+ let found=0;
+ for(const {frame,count,samples} of packets)for(let i=0;i<count;i++){
+  const index=frame+i-lookahead;if(index<0||index>=input[0].length)continue;
+  for(let c=0;c<2;c++){
+   if(Math.abs(samples[i*5+c])>1)found++;
+   assert.equal(samples[i*5+c],input[c][index]);
+   assert.equal(samples[i*5+c+2],output[c][index]);
+  }
+ }
+ assert.equal(found,4,'the captured pre-knee samples identify individual overloaded points');
+}
+
+{
  const fullScale=Float32Array.from({length:400},(_,i)=>Math.sin(i*Math.PI/48));
  const input=[fullScale,fullScale.map(sample=>-sample)];
  const stage=new OutputStage();

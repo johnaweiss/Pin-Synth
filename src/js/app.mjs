@@ -104,6 +104,7 @@ function renderDSPSettings(){
 }
 // Output controls belong to this installation.
 const outputLevelKey='pin-synth-output-level',outputSoftClipKey='pin-synth-output-soft-clip';
+let frozenOutputClipActive=false;
 let outputSoftClip=true,outputClipActive=false;
 let centerScalePercent=100,randomDistributionEnabled={amp:true,freq:true};
 function setRandomDistributionEnabled(kind,enabled){randomDistributionEnabled={...randomDistributionEnabled,[kind]:!!enabled};persistState();}
@@ -1212,8 +1213,14 @@ function toggleReverb(){
 }
 function renderClipLight(){
  const lamp=$('output-clip-light');
- lamp.setAttribute('data-active',String(outputClipActive));
- lamp.setAttribute('aria-label',outputClipActive?'Output over full scale':'Output within full scale');
+ const active=outputScope?.frozen?frozenOutputClipActive:outputClipActive;
+ lamp.setAttribute('data-active',String(active));
+ lamp.setAttribute('aria-label',active?'Output over full scale':'Output within full scale');
+}
+function freezeOutputDiagnostics(){
+ if(outputScope?.frozen)frozenOutputClipActive=outputClipActive;
+ renderClipLight();
+ return outputClipActive;
 }
 function renderOutputSoftClip(){
  const button=$('output-soft-clip');
@@ -4781,7 +4788,9 @@ async function startPlayback(mode='matrix',audition=null){
     };
    const stage=outputStage=new AudioWorkletNode(audio,'patch-output-stage',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:'explicit',channelInterpretation:'discrete',processorOptions:{softClip:outputSoftClip}});
    stage.port.onmessage=({data:m})=>{
-    if(outputStage!==stage||acceptDiagnostic(capture,m))return;
+    if(outputStage!==stage)return;
+    if(m.type==='output-scope-samples'){outputScope?.acceptSamples(m);return;}
+    if(acceptDiagnostic(capture,m))return;
     if(m.type==='output-clip-activity'){outputClipActive=m.active;renderClipLight();}
    };
    stage.onprocessorerror=e=>{if(outputStage===stage)failSequenceAudio(e?.message??'Output stage processor error','processor-error');};
@@ -4792,7 +4801,7 @@ async function startPlayback(mode='matrix',audition=null){
     probe.onprocessorerror=()=>{capture.event({type:'probe-error',atMs:performance.now()});if(capture.finish)capture.finish('probe-error');else if(node===worklet)failSequenceAudio('Output recording processor failed','probe-error');};
     stage.connect(probe);probe.connect(audio.destination);
    }else stage.connect(audio.destination);
-   outputScope?.setGraph(audio,stage);
+   outputScope?.setGraph(audio,stage,0,true);
    // Keep the synth silent until the actual worklet clock has delivered
    // 0.75 s of contiguous render frames. Initial browser/device gaps
    // are logged separately rather than allowed to interrupt the new note.
@@ -4866,7 +4875,7 @@ async function boot(){
   setRange($('scope-black-duration'),config.scopeBlackDuration,config.scopeBlackDuration.default);
   setRange($('scope-trace-brightness'),config.scopeTraceBrightness,config.scopeTraceBrightness.default);
   readScopePreferences();try{editorSelectionPreference=JSON.parse(localStorage.getItem(editorSelectionKey));}catch{}
-  if(typeof IntersectionObserver==='function'){try{outputScope=new ScopeComparison({modeSelect:$('scope-implementation'),refreshSelect:$('scope-refresh-rate'),resolutionSelect:$('scope-resolution'),presentationSelect:$('scope-presentation'),cyclesSelect:$('scope-cycles'),blackDuration:$('scope-black-duration'),blackDurationValue:$('scope-black-duration-value'),blackOverlay:$('scope-black-overlay'),brightness:$('scope-trace-brightness'),brightnessValue:$('scope-trace-brightness-value'),lineWidthSelect:$('scope-line-width'),canvas:$('scope-canvas'),freeze:$('scope-freeze'),windowSelect:$('scope-window'),rangeSelect:$('scope-range'),edgeSelect:$('scope-edge'),independent:$('scope-independent'),rangeLabel:$('scope-range-label'),status:$('scope-status'),diagnosticTiming:$('scope-diag-timing'),diagnosticChannels:$('scope-diag-channels'),playbackLabel:$('output-playback'),getPlaybackInfo:()=>({name:outputPlaybackLabel(),startedAt:seqRunning?sequencePlaybackStartedAt:matrixPlaybackStartedAt,delayFrames:(activeDSPFactor>1?24:0)+outputClipLookaheadFrames(ctx.sampleRate)}),onAutoActive:enabled=>send('scope-active',{enabled})});}catch{$('scope-status').textContent='Scope unavailable';}}
+  if(typeof IntersectionObserver==='function'){try{outputScope=new ScopeComparison({modeSelect:$('scope-implementation'),refreshSelect:$('scope-refresh-rate'),resolutionSelect:$('scope-resolution'),presentationSelect:$('scope-presentation'),cyclesSelect:$('scope-cycles'),blackDuration:$('scope-black-duration'),blackDurationValue:$('scope-black-duration-value'),blackOverlay:$('scope-black-overlay'),brightness:$('scope-trace-brightness'),brightnessValue:$('scope-trace-brightness-value'),lineWidthSelect:$('scope-line-width'),canvas:$('scope-canvas'),freeze:$('scope-freeze'),copyWindow:$('scope-copy-window'),windowSelect:$('scope-window'),rangeSelect:$('scope-range'),edgeSelect:$('scope-edge'),independent:$('scope-independent'),rangeLabel:$('scope-range-label'),status:$('scope-status'),diagnosticTiming:$('scope-diag-timing'),diagnosticChannels:$('scope-diag-channels'),playbackLabel:$('output-playback'),getPlaybackInfo:()=>({version:APPLICATION_VERSION,volume,wet,clipLight:outputClipActive,clock:seqRunning?"sequence elapsed":"patch elapsed",name:outputPlaybackLabel(),startedAt:seqRunning?sequencePlaybackStartedAt:matrixPlaybackStartedAt,delayFrames:(activeDSPFactor>1?24:0)+outputClipLookaheadFrames(ctx.sampleRate)}),onFreeze:freezeOutputDiagnostics,onCopyError:error,onAutoActive:enabled=>send('scope-active',{enabled})});}catch{$('scope-status').textContent='Scope unavailable';}}
   // Load existing browser data before enabling editing or painting the matrix.
   archiveIO=createArchiveClient();
   let projectCatalog;

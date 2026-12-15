@@ -108,10 +108,10 @@ export class CurrentScope {
  }
  clear(g){drawOriginalGrid(g);}
  drawTrace(g,samples,window,range,lineWidthMultiplier=1){drawOriginalTrace(g,samples,window,range,lineWidthMultiplier);}
- render(g,{ms,edge,independent,triggerChannel,range,colors,lineWidthMultiplier=1}){
+ render(g,{ms,edge,independent,triggerChannel,range,colors,lineWidthMultiplier=1,captured=false}){
   this.resize(ms);
   const rate=this.audio.sampleRate;
-  for(let c=0;c<2;c++)this.analysers[c].getFloatTimeDomainData(this.buffers[c]);
+  if(!captured)for(let c=0;c<2;c++)this.analysers[c].getFloatTimeDomainData(this.buffers[c]);
   const windows=scopeWindows(this.buffers,rate,ms,edge,independent,triggerChannel),fresh=windows.map(w=>w.triggered);
   const display=this.buffers,ranges=display.map((b,c)=>scopeAmplitudeRange(b,windows[c],range));
   this.clear(g);
