@@ -1665,7 +1665,7 @@ class PatchEngine extends AudioWorkletProcessor {
 }
 const clipLookahead=OUTPUT_CLIP_LOOKAHEAD_FRAMES,clipSpan=2*clipLookahead+1;
 const clipWindowLength=2**Math.ceil(Math.log2(clipSpan)),clipWindowMask=clipWindowLength-1;
-const clipCornerRadius=8,clipCornerDelay=clipCornerRadius,clipCornerDepth=.18;
+const clipRoundRadius=12,clipRoundStart=.5,clipRoundFull=.8;
 // The only clip stage, fed by the combined post-reverb stereo mix.
 class OutputStage extends AudioWorkletProcessor {
  constructor({processorOptions}={}){
@@ -1681,39 +1681,25 @@ class OutputStage extends AudioWorkletProcessor {
    this.port.postMessage({type:'diagnostic-output-soft-clip',enabled:this.enabled,frame:currentFrame});
   };
  }
- // Schedule a quadratic fillet once per boundary. Its endpoint slopes
- // match the local crossing slope and the flat clipped segment.
- roundCorner(window,rounding,afterIndex,before,after,polarity){
-  const entering=after>1,step=entering?1:-1;
-  let peak=entering?after:before,index=entering?afterIndex:afterIndex-1;
-  for(let offset=1;offset<=clipCornerDelay&&peak<1+clipCornerDepth;offset++){
-   const value=polarity*window[(index+step*offset)&clipWindowMask];
-   if(value<=1)break;
-   peak=Math.max(peak,value);
-  }
-  // A shallow notch in the plateau only has room for a shallow fillet.
-  index=entering?afterIndex-1:afterIndex;
-  let headroom=1-(entering?before:after);
-  for(let offset=1;offset<=clipCornerDelay&&headroom<clipCornerDepth;offset++){
-   const value=polarity*window[(index-step*offset)&clipWindowMask];
-   if(value>=1)break;
-   headroom=Math.max(headroom,1-value);
-  }
-  const depth=Math.min(clipCornerDepth,peak-1,headroom);
-  if(depth===0)return;
-  const slope=Math.abs(after-before);
-  const radius=Math.min(clipCornerRadius,4*depth/slope);
-  const crossing=(1-before)/(after-before)-1;
-  const factor=slope/(4*radius);
-  const right=Math.ceil(crossing);
+ // A fixed triangular filter rounds each clipped shoulder. It uses only
+ // bounded samples and stops at zero so each half-wave stays independent.
+ softPeak(sample,window,center){
+  const bounded=clamp(sample,-1,1),amplitude=Math.abs(bounded);
+  if(amplitude<=clipRoundStart)return bounded;
+  const polarity=Math.sign(bounded),centerWeight=clipRoundRadius+1;
+  let weight=centerWeight,total=amplitude*centerWeight,overloaded=Math.abs(sample)>1;
   for(let direction=-1;direction<=1;direction+=2){
-   let offset=direction<0?right-1:right;
-   for(let distance=radius-Math.abs(offset-crossing);distance>0;offset+=direction,distance--){
-    const slot=(afterIndex+offset)&clipWindowMask;
-    if(polarity*window[slot]<=0)break;
-    rounding[slot]+=factor*distance*distance;
+   for(let offset=1;offset<=clipRoundRadius;offset++){
+    const neighbor=polarity*window[(center+direction*offset)&clipWindowMask];
+    if(neighbor<=0)break;
+    const tap=centerWeight-offset;
+    if(neighbor>1)overloaded=true;
+    total+=tap*Math.min(neighbor,1);weight+=tap;
    }
   }
+  if(!overloaded)return bounded;
+  const t=Math.min(1,(amplitude-clipRoundStart)/(clipRoundFull-clipRoundStart));
+  return polarity*(amplitude+t*t*(3-2*t)*Math.min(0,total/weight-amplitude));
  }
  report(active){
   if(active===this.active)return;
@@ -1734,16 +1720,7 @@ class OutputStage extends AudioWorkletProcessor {
     const center=(cursor-clipLookahead)&clipWindowMask;
     const sample=window[center];
     if(cornerFrames>0){
-     if(this.enabled){
-      const index=(cursor-clipCornerDelay)&clipWindowMask;
-      const before=window[(index-1)&clipWindowMask],after=window[index];
-      if((before>1)!==(after>1))this.roundCorner(window,positive,index,before,after,1);
-      if((before< -1)!==(after< -1))this.roundCorner(window,negative,index,-before,-after,-1);
-     }
-     const correction=sample<0?negative[center]:positive[center];
-     destination[i]=this.enabled&&correction>0
-       ?Math.sign(sample)*Math.max(0,Math.min(1,Math.abs(sample))-correction):clamp(sample,-1,1);
-     positive[center]=negative[center]=0;
+     destination[i]=this.enabled?this.softPeak(sample,window,center):clamp(sample,-1,1);
      cornerFrames--;
     }else destination[i]=sample;
     cursor=(cursor+1)&clipWindowMask;

@@ -1,5 +1,9 @@
 # Changelog
 
+## v175 — Fixed soft-clipping curve
+
+- Soft clip rounds the bounded waveform with fixed weights based on sample distance. The amount above full scale does not change the rounding. The listening assessment remains open.
+
 ## v174 — Rounded clipping corners
 
 - Soft clip uses a quadratic curve at the entry and exit of overloaded peaks of either polarity. It rounds the joins in the shared speaker and oscilloscope signal and keeps unclipped passages intact.
