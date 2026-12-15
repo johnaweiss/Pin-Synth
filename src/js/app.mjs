@@ -15,7 +15,7 @@ import { clampEnvelopeTimes } from './envelope-time.mjs';
 import { registerEnvelopeGraph, shiftEnvelopeLevels, shiftFrequencyEnvelope } from './envelope-graph.mjs';
 import {builtinProfiles,builtinNames,isBuiltinProfile,profileBundle,decodeProfileBundle} from './envelope-profiles.mjs';
 import { ScopeComparison } from './scope-comparison.mjs';
-import { OutputStageOutput, SynthOutput, OUTPUT_CLIP_LOOKAHEAD_FRAMES } from './engine-outputs.mjs';
+import { OutputStageOutput, OUTPUT_CLIP_LOOKAHEAD_FRAMES } from './engine-outputs.mjs';
 import {PinScope} from './pin-scope.mjs';
 import { bindNumberSpinner, octaveSemitoneText, mountEnvelopeEditors, mountConsoleToolbar, mountSaveControl, mountLibraryNameDialog, bindConsoleDropdown, renderRepeatButton, setTransportIcon, followScrollTarget } from './ui-components.mjs';
 import { createPersistentStore } from './storage.mjs';
@@ -66,7 +66,7 @@ let lazyRendering=false,matrixDirty=false,sequenceRowsDirty=false;
 const visibleConsole=id=>!lazyRendering||activePalette===id;
 let hoverQuiet=false,outputScope=null;
 let config,masterEnv,sourceEnvs=[],selectedMaster=false,pins=new Map(),selectedPin=null,selectedSource=null,frequency=[],volume,wet,decay,ctx,node,running=false,tailing=false,busy=false,sourceId=0;
-let matrixNode,matrixPlaying=false,matrixSourceId=0,scopeInput,sequencePlaybackTopology;
+let matrixNode,matrixPlaying=false,matrixSourceId=0,sequencePlaybackTopology;
 const tailSources=new Set();
 const matrixCommands=new Set(['matrix-start','patch','frequency','apply-preset','trigger-envelopes','pin-solo','pin-meter-active','pin-scope-active','step-preview-volume','feedback-trace-start','feedback-trace-stop']);
 const outputCommands=new Set(['volume','wet','decay','reverb-unlock','scope-active']);
@@ -4456,10 +4456,10 @@ function closeAudioOutput(reason='graph-closed'){
  if(feedbackTraceState==='recording'||feedbackTraceState==='waiting'){feedbackTraceState='idle';feedbackTraceReport=null;renderFeedbackTrace();}
  // Disconnect the native graph even if the worklet has stopped responding.
  // Clear references first so delayed messages cannot close a new context.
- cancelTailWatchdog();outputScope?.setGraph(null,null);const audio=ctx,worklet=node,matrix=matrixNode,safety=outputSafetyGain,stage=outputStage,scope=scopeInput,session=diagnosticSession;ctx=null;node=null;matrixNode=null;matrixPlaying=false;scopeInput=null;sequencePlaybackTopology=null;fittedSequencePatches=new WeakMap();outputSafetyGain=null;outputStage=null;tailing=false;emergencyStopping=false;diagnosticSession=null;tailSources.clear();
+ cancelTailWatchdog();outputScope?.setGraph(null,null);const audio=ctx,worklet=node,matrix=matrixNode,safety=outputSafetyGain,stage=outputStage,session=diagnosticSession;ctx=null;node=null;matrixNode=null;matrixPlaying=false;sequencePlaybackTopology=null;fittedSequencePatches=new WeakMap();outputSafetyGain=null;outputStage=null;tailing=false;emergencyStopping=false;diagnosticSession=null;tailSources.clear();
  outputClipActive=false;renderClipLight();
  if(session){try{session.worklet?.port.postMessage({type:'diagnostic-flush',flushId:'disconnect'});}catch{}}
- try{worklet?.disconnect?.();matrix?.disconnect?.();scope?.disconnect?.();safety?.disconnect?.();stage?.disconnect?.();}catch{}
+ try{worklet?.disconnect?.();matrix?.disconnect?.();safety?.disconnect?.();stage?.disconnect?.();}catch{}
  if(session)finishDiagnostic(session,audio,session.worklet,reason);
  else if(audio?.state!=='closed'){
   // Let already rendered fade-out samples reach the device before closing
@@ -4704,11 +4704,10 @@ async function startPlayback(mode='matrix',audition=null){
     if(capture&&m.type==='sequence-note')capture.lastRenderedSequenceNote={name:m.voice?.startsWith('saved:')?m.voice.slice(6):m.patch?.name??draftPatchName,voice:m.voice??null,muted:!!m.muted,step:m.index,contextFrame:m.contextFrame,patchId:m.patchId};
     if(acceptDiagnostic(capture,m))return;if(capture&&['source-stopped','tailEnded','render-gap','sequence-note','sequence-complete','sequence-transport','matrix-signal'].includes(m.type))capture.event({type:'worklet-event',atMs:performance.now(),contextSeconds:audio.currentTime,message:m});if(node!==worklet)return;if(m.type==='source-stopped'){if(m.id===sourceId&&tailing){audioGapSummary='Stop acknowledged · wet '+Math.round(m.wet*100)+'% · reverb '+(m.reverbActive?'active':'empty')+' ('+m.reverbFrames.toLocaleString()+' tank samples)';logSync('matrix-stop-ack',m);renderAudioDiagnostics();}return;}if(m.type==='feedback-trace'){receiveFeedbackTrace(m);return;}if(m.type==='matrix-signal'){acceptMatrixSignal(m);return;}if(m.type==='sequence-paused'){if(seqRunning&&m.id===seqId)logSync('paused-confirmed',m);return;}if(m.type==='render-gap'||m.type==='sequence-skipped'){if(seqRunning&&m.id===seqId)logSync(m.type,m);return;}if(m.type==='sequence-transport'){acceptTransport(m);return;}if(m.type==='sequence-complete'){if(seqRunning&&m.id===seqId){logSync('sequence-complete',m);stopSequencePlayback();}return;}if(m.type==='sequence-note'){queueSequenceNote(m);return;}if(m.type==='tailEnded'&&!busy)finishSourceTail(worklet,m.id);};
     const safety=outputSafetyGain=audio.createGain();safety.gain.value=1;node.connect(safety,OutputStageOutput);
-    scopeInput=audio.createGain();node.connect(scopeInput,SynthOutput);
     matrixNode=new AudioWorkletNode(audio,'patch-matrix',{numberOfInputs:0,numberOfOutputs:2,outputChannelCount:[2,2],processorOptions:{diagnosticCapture:mode==='matrix'&&capture?capture.info.diagnosticMode:false,centerScale:centerScalePercent/100,oversampling:activeDSPFactor,topology:topologyStamp(topology),frequencies:frequency,volume,wet,decay,reverbUnlocked,pins:pinArray(),masterEnv,sourceEnvs,modulation:config.modulation}});
     const matrix=matrixNode;
     if(capture&&mode==='matrix')capture.worklet=matrix;
-    matrix.connect(safety,OutputStageOutput);matrix.connect(scopeInput,SynthOutput);
+    matrix.connect(safety,OutputStageOutput);
     matrix.onprocessorerror=e=>{if(matrixNode===matrix)failSequenceAudio(e?.message??'Matrix processor error','processor-error');};
     matrix.port.onmessage=({data:m})=>{
      if(acceptDiagnostic(capture,m)||matrixNode!==matrix)return;
@@ -4733,7 +4732,7 @@ async function startPlayback(mode='matrix',audition=null){
     probe.onprocessorerror=()=>{capture.event({type:'probe-error',atMs:performance.now()});if(capture.finish)capture.finish('probe-error');else if(node===worklet)failSequenceAudio('Output recording processor failed','probe-error');};
     stage.connect(probe);probe.connect(audio.destination);
    }else stage.connect(audio.destination);
-    outputScope?.setGraph(audio,scopeInput);
+   outputScope?.setGraph(audio,stage);
    // Keep the synth silent until the actual worklet clock has delivered
    // 0.75 s of contiguous render frames. Initial browser/device gaps
    // are logged separately rather than allowed to interrupt the new note.

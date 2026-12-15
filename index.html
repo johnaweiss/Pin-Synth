@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en" data-version="169">
+<html lang="en" data-version="170">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#15191c">
-<title>Pin Synth v169</title>
+<title>Pin Synth v170</title>
 <link rel="manifest" href="/Pin-Synth/manifest.webmanifest?v=4">
 <link rel="apple-touch-icon" href="./src/images/icon-192.png">
 <link rel="icon" href="./src/images/icon-192.png" type="image/png">
@@ -175,7 +175,7 @@
 <strong class="scope-playback" id="output-playback" aria-live="off" hidden></strong>
   <div class="scope-controls"><span class="scope-legend"><span class="scope-left">L</span><span class="scope-right">R</span></span><div class="scope-trigger-controls"><label>Trigger <select id="scope-edge"><option value="rising">Rising edge</option><option value="falling">Falling edge</option><option value="free">Free run</option></select></label><label class="scope-independent"><input type="checkbox" id="scope-independent" checked> Independent</label></div><label>Window <select id="scope-window" aria-label="Scope time window"><option value="auto" selected>Auto</option><option value="0.2">0.2 ms</option><option value="0.5">0.5 ms</option><option value="1">1 ms</option><option value="2">2 ms</option><option value="5">5 ms</option><option value="10">10 ms</option><option value="20">20 ms</option><option value="50">50 ms</option><option value="100">100 ms</option><option value="200">200 ms</option><option value="500">500 ms</option></select></label><label>Cycles <select id="scope-cycles" aria-label="Auto window cycles"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7" selected>7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="15">15</option><option value="16">16</option><option value="17">17</option><option value="18">18</option><option value="19">19</option><option value="20">20</option><option value="21">21</option><option value="22">22</option><option value="23">23</option><option value="24">24</option><option value="25">25</option><option value="26">26</option><option value="27">27</option><option value="28">28</option><option value="29">29</option><option value="30">30</option><option value="31">31</option><option value="32">32</option></select></label><label>Range <select id="scope-range" aria-label="Scope amplitude range"><option value="auto" selected>Auto</option><option value="1">±1</option><option value="0.5">±0.5</option><option value="0.2">±0.2</option><option value="0.1">±0.1</option><option value="0.05">±0.05</option></select></label></div>
   <div class="scope-heading scope-freeze-row"><output id="scope-diag-timing" class="scope-diagnostic"></output><button id="scope-freeze" type="button" class="save-button scope-freeze" aria-pressed="false">Freeze</button></div>
-  <div class="scope-plot"><canvas class="scope-canvas" id="scope-canvas" width="960" height="300" aria-label="Pre-effects stereo waveform"></canvas><div id="scope-black-overlay" class="scope-black-overlay" aria-hidden="true" hidden></div></div>
+  <div class="scope-plot"><canvas class="scope-canvas" id="scope-canvas" width="960" height="300" aria-label="Output stereo waveform"></canvas><div id="scope-black-overlay" class="scope-black-overlay" aria-hidden="true" hidden></div></div>
   <div class="scope-caption"><span id="scope-range-label">L ±1 · R ±1</span><output id="scope-status"></output></div>
   <output id="scope-diag-channels" class="scope-diagnostic" tabindex="0"></output>
   </div>

@@ -1,5 +1,10 @@
 # Changelog
 
+## v170 — Output oscilloscope
+
+- **Committed, entries 44 and 49.** The Output oscilloscope now shows the signal sent to the speakers after the shared Output stage.
+- The supplied patch and project both peaked at 1.56 before limiting at 100% Output volume. The enabled Soft clip rounded the overloaded peaks and kept the speaker signal at or below 1.0. Chromium verified the new scope connection and all three scope modes.
+
 ## v169 — Undo and saved status
 
 - **Committed, entries 47 and 48.** Patch, Sequence and Project use separate edit histories and shared Undo and Redo code. Undo restores the saved indicator when it reverses the live edit that made the object unsaved.

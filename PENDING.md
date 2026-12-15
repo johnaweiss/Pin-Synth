@@ -6,7 +6,10 @@ Record new development tasks assigned in chat here and track them through the sa
 
 ### Project rename
 
-- **9.** Renaming a project must not recapture the entire project when only its name changed. Currently (v155 renameProject) a rename captures the active project's working session and re-encodes and rewrites the project's entire OPFS file, because the name is stored inside the file. Eliminate this unnecessary capture. Persist the project name with its full project file without reading or writing the entire file, e.g. as metadata or another externally editable property. Consider whether the file name and the project name can be identical, removing the need for separate project-name storage.
+- **9.** Project Rename currently reads and rewrites the OPFS archive. Make it update only the display name in the IndexedDB catalog, keeping the project ID and archive file pointer fixed.
+
+  - Use the same PowerList Rename action and dialog for Patch, Sequence and Project. Put storage and reference updates in each type's adapter. When renaming the loaded object, update only its name.
+  - Use the catalog name when loading a project. Standalone project exports use friendly names for the project, patches, sequences and their references. The browser handles the download location.
 
 ### Project deletion and archive cleanup
 
@@ -92,10 +95,6 @@ Record new development tasks assigned in chat here and track them through the sa
 ### Step selection
 
 - **27.** Make Delete steps visible whenever steps are selected. Its button sits in the row-actions area, which is shown only when a sequencer row is selected, so selecting steps alone leaves it hidden (found in v148; the same rule is still in v155 code). Unverified claim moved from CHANGELOG.md (v148): "Delete steps appears for selected steps".
-
-## Audio engine
-
-- **44.** Feed the Output oscilloscope from the signal after soft clipping. It currently observes the dry SynthOutput.
 
 ## Transport
 

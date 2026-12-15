@@ -184,7 +184,7 @@ for(let i=0;i<2;i++)for(const j of [1,3,5]){
 const comparison=new ScopeComparison({modeSelect,refreshSelect,resolutionSelect,lineWidthSelect,brightness,brightnessValue,canvas,freeze,windowSelect,rangeSelect:Object.assign(new El(),{value:'auto'}),edgeSelect:Object.assign(new El(),{value:'rising'}),independent:new El(),rangeLabel:new El(),status:new El(),onAutoActive:enabled=>active.push(enabled)});
 comparison.observer.callback([{isIntersecting:true}]);
 comparison.setGraph(a,source,1);
-check(source.connections.size===2&&source.lastConnectedOutput===1&&raf.size===1&&comparison.analysers.length===2,'scope attaches only one stereo pre-effects branch');
+check(source.connections.size===2&&source.lastConnectedOutput===1&&raf.size===1&&comparison.analysers.length===2,'scope attaches one stereo branch to the requested source output');
 check(active.at(-1)===true,'auto time requests existing instantaneous frequency data');
 comparison.setFrequencies([1000,200,750]);
 check(comparison.windowMs()===35,'auto time uses lowest included oscillator frequency');

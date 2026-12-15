@@ -574,7 +574,7 @@ function render(e,n,frame=0,probe=null){let energy=[0,0];for(let i=0;i<n;i++){gl
    }
   }
   check(identical&&wetDistinct&&dryEnergy>0&&stereo,factor+'x pre-effects tap matches exact dry stereo PCM; observation leaves speaker PCM bit-identical');
-  check(quietTap&&tailEnergy>0,factor+'x pre-effects scope goes silent while audible reverb tail continues');
+  check(quietTap&&tailEnergy>0,factor+'x dry SynthOutput goes silent while audible reverb tail continues');
  }
 }
 {

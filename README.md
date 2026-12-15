@@ -243,7 +243,7 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
 ![Output](docs/gui/output.png)
 - Header: Sequencer Play/Pause and Stop, and Output stop (stop audio after the reverb). Unlock/Unlocked makes the reverb settings and wet send independent of the amplitude envelopes.
 - Output volume, Reverb wet, Reverb tail, and audio device and playback measurements. **Soft clip** switches the shared output knee. The red **CLIP** light shows when the mixed signal exceeds full scale before limiting, in either switch position.
-- Oscilloscope with these settings: Version, Refresh rate, Resolution, Frame method, Trace width, Trace brightness, Black duration, Trigger, Independent, Window, Cycles and Range. Freeze holds the image. While the sequence plays, it shows the playing step and patch.
+- The Output oscilloscope shows the signal sent to the speakers after the shared Output stage. Settings include Version, Refresh rate, Resolution, Frame method, Trace width, Trace brightness, Black duration, Trigger, Independent, Window, Cycles and Range. Freeze holds the image. While the sequence plays, it shows the playing step and patch.
 
 ![Output while the sequence plays](docs/gui/output-playing.png)
 
