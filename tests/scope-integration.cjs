@@ -29,6 +29,11 @@ const server=createServer(async(req,res)=>{
    proto.stroke=function(...args){if(this.canvas.id==='scope-canvas'&&['#36e88b','#76a8ff'].includes(this.strokeStyle)){window.scopeTraceVertices.push(this._scopeVertices);const overlay=document.querySelector('#scope-black-overlay'),select=document.querySelector('#scope-presentation'),duration=document.querySelector('#scope-black-duration');if(select?.value==='overlay'&&Number(duration?.value)<100){window.scopeOverlayAtDraw.push(overlay.hidden);if(window.scopeOverlayAtDraw.length>100)window.scopeOverlayAtDraw.shift();}if(window.scopeTraceVertices.length>12)window.scopeTraceVertices.shift();}return stroke.apply(this,args);};
 
    const Native=AudioWorkletNode;
+   const gainConnect=GainNode.prototype.connect;
+   GainNode.prototype.connect=function(dest,...args){
+    if(dest.testName==='patch-output-stage')window.scopeTestOutputGain=this;
+    return gainConnect.call(this,dest,...args);
+   };
    window.AudioWorkletNode=class extends Native{
     constructor(ctx,name,options){super(ctx,name,options);this.testName=name;if(name==='patch-matrix')window.scopeTestNode=this;}
     connect(dest,output=0,...args){window.scopeTestGraph.push(['connect',this.testName,dest.constructor.name,output]);return super.connect(dest,output,...args);}
@@ -46,6 +51,9 @@ const server=createServer(async(req,res)=>{
   await page.waitForFunction(()=>window.scopeTestNode?.context.state==='running'&&document.querySelector('#play').getAttribute('data-icon')!=='play');
   console.log('Audio running');
   await go('output-palette');
+  const slider=page.locator('#output-volume');
+  await slider.evaluate(el=>{el.value='0.5';el.dispatchEvent(new Event('input',{bubbles:true}));});
+  await page.waitForFunction(()=>Math.abs(window.scopeTestOutputGain?.gain.value-0.5)<.001);
   await page.locator('#scope-canvas').scrollIntoViewIfNeeded();
   await page.waitForFunction(()=>document.querySelector('#scope-status').textContent.includes('samples'));
   const dims=()=>page.locator('#scope-canvas').evaluate(c=>({w:c.width,h:c.height,cw:c.clientWidth,ch:c.clientHeight,dpr:devicePixelRatio}));

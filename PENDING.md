@@ -2,10 +2,6 @@
 
 Record new development tasks assigned in chat here and track them through the same status and completion process as existing entries.
 
-## Output
-
-- **50.** The Output oscilloscope appears to show soft clipping, but speaker playback sounds identical with Soft clip on and off. Investigate the audible result and fix any confirmed fault. Verify that the synth signal passes through the Output volume slider and then the soft knee, whose output feeds both the oscilloscope and the speakers.
-
 ## Saving
 
 ### Project deletion and archive cleanup

@@ -1,5 +1,10 @@
 # Changelog
 
+## v172 — Output volume and soft clipping
+
+- **Committed, entry 50.** Output volume adjusts the shared stereo mix after reverb and before soft clipping. The oscilloscope and speakers receive the resulting signal.
+- Soft clip rounds a wider region at overloaded peaks. At full volume, the supplied patch and project showed a maximum enabled-versus-disabled sample difference of 0.060 on a full scale of 1.0. Signals that stay within full scale pass through unchanged.
+
 ## v171 — Object codenames and Rename
 
 - **Committed, entry 9.** Projects, patches and sequences use space-free codenames internally and display friendly names. Their shared PowerList Rename changes catalog names without rewriting archives or sequence references. Standalone exports use friendly names for objects and their references.

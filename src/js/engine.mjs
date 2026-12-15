@@ -1663,7 +1663,7 @@ class PatchEngine extends AudioWorkletProcessor {
   this.port.postMessage({type:'diagnostic-render-timing',fields:['contextFrame','capturedFrames','renderMilliseconds','sourceRunning'],rows:this.diagnosticTiming});this.diagnosticTiming=[];
  }
 }
-const clipLookahead=OUTPUT_CLIP_LOOKAHEAD_FRAMES,clipWindowLength=2*clipLookahead+1,clipMaxKneeWidth=.01;
+const clipLookahead=OUTPUT_CLIP_LOOKAHEAD_FRAMES,clipWindowLength=2*clipLookahead+1,clipMaxKneeWidth=.25;
 const clipShoulder=Array.from({length:clipLookahead+1},(_,distance)=>{
  const t=distance/clipLookahead;return 1-t*t*(3-2*t);
 });

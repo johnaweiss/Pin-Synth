@@ -57,7 +57,7 @@ function renderStage(stage,input){
  const stage=new OutputStage(),bypassed=clean();
  const rounded=renderStage(stage,input),bounded=renderStage(bypassed,input);
  assert.ok(bounded.every((channel,k)=>channel.every((sample,i)=>sample===hardBound(input[k][i]))));
- const shoulders=new Set([127,129,250,252]);
+ const shoulders=new Set([127,128,129,250,251,252]);
  for(let i=0;i<input[0].length;i++){
   const value=rounded[0][i],bound=bounded[0][i];
   if(shoulders.has(i))assert.ok(Math.sign(value)===Math.sign(bound)&&Math.abs(value)<Math.abs(bound));
@@ -75,6 +75,16 @@ function renderStage(stage,input){
  stage.process([], [pair()]);
  assert.deepEqual(activity(stage),[true,false]);
  console.log('PASS bounded output, rounded shoulders across block boundaries, isolated stereo channels, and CLIP in either switch position');
+}
+
+{
+ const input=pair(512);
+ input[0].set([.70,.80,.9,1,1.22,1.35,1.22,1,.9,.8,.70],120);
+ const rounded=renderStage(new OutputStage(),input)[0];
+ assert.ok(1-rounded[123]>.04,'soft clipping must materially round a driven corner');
+ assert.equal(rounded[125],1);
+ assert.equal(rounded[120],input[0][120]);
+ assert.equal(rounded[130],input[0][130]);
 }
 
 {
@@ -109,7 +119,7 @@ for(const factor of [1,2,4,8]){
   if(block>=60)for(let k=0;k<output.length;k++)for(let i=0;i<output[k].length;i++){
    const dry=i>=lookahead?mix[k][i-lookahead]:previousMix[k][128+i-lookahead];
    const played=output[k][i],enabled=block<120,bound=hardBound(dry);
-   correct&&=Math.abs(played)<=1&&((enabled&&Math.abs(dry)>.99)||played===bound);
+   correct&&=Math.abs(played)<=1&&(played===bound||enabled&&Math.abs(dry)>.75&&Math.sign(played)===Math.sign(dry)&&Math.abs(played)<Math.abs(bound));
    if(enabled&&played!==bound)roundedPeak=true;
    scopeMatches&&=matrixScope[k][i]===matrixOut[k][i]&&seqScope[k][i]===seqOut[k][i];
    peaks.matrix=Math.max(peaks.matrix,Math.abs(matrixOut[k][i]));
