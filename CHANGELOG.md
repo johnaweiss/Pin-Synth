@@ -1,5 +1,9 @@
 # Changelog
 
+## v179 — Soft clip joins between nearby peaks
+
+- Soft clip ends each shoulder at the first local minimum in magnitude so neighboring peaks preserve the dip between them.
+
 ## v178 — Copy oscilloscope window
 
 - Freeze holds the CLIP light and playback information with the waveform. Copy window copies the scope settings, playback position, clipping status, and aligned pre-knee and post-knee amplitudes for each channel as JSON.

@@ -40,6 +40,36 @@ function renderStage(stage,input){
 }
 
 {
+ // The second Shoe capture has a 9-sample dip between clipped crests.
+ const input=pair(512);
+ const dip=[.99749994,.93322194,.88631904,.85677153,.84436649,
+  .84940207,.87280148,.91647279,.98364902];
+ input[1].fill(1.25,115,127);
+ input[1].set(dip,127);
+ input[1].fill(1.25,136,201);
+ input[0].set(input[1].map(sample=>-sample));
+ const [left,right]=renderStage(new OutputStage(),input);
+ const valley=131;
+ assert.equal(right[valley],input[1][valley],'neighboring crests meet at the source valley');
+ assert.ok(Math.abs(right[valley+1]-right[valley])<.04,'the rising shoulder joins the valley smoothly');
+ assert.ok(Math.abs(right[valley-1]-right[valley])<.04,'the falling shoulder joins the valley smoothly');
+ assert.ok(left.every((sample,i)=>sample===-right[i]),'negative crests use the same curve');
+}
+
+{
+ const input=pair(512);
+ // Tail of the long subthreshold dip from the first Shoe capture.
+ const tail=[.34919313,.33273527,.31525373,.29671279,.27696353,.38370058,.85204315];
+ input[1].fill(1.25,0,150);
+ input[1].set(Float32Array.from({length:18},(_,i)=>.88-i*.028),150);
+ input[1].set(tail,168);
+ input[1].fill(1.25,175,182);
+ const [,right]=renderStage(new OutputStage(),input);
+ assert.equal(right[172],input[1][172],'the falling shoulder returns to the deep valley');
+ assert.ok(Math.abs(right[172]-right[171])<.04,'Soft clip does not introduce a drop at the valley');
+}
+
+{
  const input=pair(1024);
  input[0].set([.4,1.2,1.5,.3],85);input[1].set([-.6,-1.1,-2,-.4],91);
  const capture=new OutputStage();send(capture,{type:'output-scope-capture',captureId:1});

@@ -1694,17 +1694,19 @@ class OutputStage extends AudioWorkletProcessor {
    this.port.postMessage({type:'diagnostic-output-soft-clip',enabled:this.enabled,frame:currentFrame});
   };
  }
- // An anchor stays on its own half-cycle. Use the bounded waveform to
- // determine its slope, so the curve never depends on the overshoot height.
+ // Stop at the first local minimum so neighboring crests cannot replace
+ // each other's shoulders. Derive the slope from bounded samples.
  roundShoulder(window,curve,edge,direction,polarity,width,crest){
   let anchor=edge-direction;
+  let anchorValue=polarity*window[anchor&clipWindowMask];
   for(let distance=2;distance<=width;distance++){
    const candidate=edge-direction*distance;
    const value=polarity*window[candidate&clipWindowMask];
-   if(value<=0||value>=1)break;
+   if(value<=0||value>=anchorValue)break;
    anchor=candidate;
+   anchorValue=value;
   }
-  const start=clamp(polarity*window[anchor&clipWindowMask],0,1);
+  const start=clamp(anchorValue,0,1);
   const outside=clamp(polarity*window[(anchor-direction)&clipWindowMask],0,1);
   const length=direction*(crest-anchor);
   if(length<=0)return;
@@ -1713,7 +1715,7 @@ class OutputStage extends AudioWorkletProcessor {
    const t=offset/length,remaining=1-t;
    const slot=(anchor+direction*offset)&clipWindowMask;
    const magnitude=start+(1-start)*t*t*(3-2*t)+slope*t*remaining*remaining;
-   if(Number.isNaN(curve[slot])||Math.abs(curve[slot])>magnitude)curve[slot]=polarity*magnitude;
+   curve[slot]=polarity*magnitude;
   }
  }
  scheduleCrest(window,curve,index,polarity){
