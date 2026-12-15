@@ -16,7 +16,7 @@ import { clampEnvelopeTimes } from './envelope-time.mjs';
 import { registerEnvelopeGraph, shiftEnvelopeLevels, shiftFrequencyEnvelope } from './envelope-graph.mjs';
 import {builtinProfiles,builtinNames,isBuiltinProfile,profileBundle,decodeProfileBundle} from './envelope-profiles.mjs';
 import { ScopeComparison } from './scope-comparison.mjs';
-import { OutputStageOutput, OUTPUT_CLIP_LOOKAHEAD_FRAMES } from './engine-outputs.mjs';
+import { OutputStageOutput, outputClipLookaheadFrames } from './engine-outputs.mjs';
 import {PinScope} from './pin-scope.mjs';
 import { bindNumberSpinner, octaveSemitoneText, mountEnvelopeEditors, mountConsoleToolbar, mountSaveControl, mountLibraryNameDialog, bindConsoleDropdown, renderRepeatButton, setTransportIcon, followScrollTarget } from './ui-components.mjs';
 import { createPersistentStore } from './storage.mjs';
@@ -4286,7 +4286,7 @@ function presentSequenceNotes(){
  if(seqPaused||seqAwaitingResume)return;
  if(ctx&&seqTransportSegments.length){
   const now=performance.now(),diagnostics=deviceClockDiagnostics(ctx,now);
-  const processingDelayFrames=(activeDSPFactor>1?24:0)+OUTPUT_CLIP_LOOKAHEAD_FRAMES;
+  const processingDelayFrames=(activeDSPFactor>1?24:0)+outputClipLookaheadFrames(ctx.sampleRate);
   const clock=outputFrameAt({...diagnostics,sampleRate:ctx.sampleRate,previousFrame:seqDisplayFrame,processingDelayFrames});
   const frame=clock.frame;
   const renderFrame=renderFrameAt(ctx.currentTime,ctx.sampleRate);

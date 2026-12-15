@@ -1,5 +1,9 @@
 # Changelog
 
+## v176 — Crest-scaled soft clipping
+
+- Soft clip scales each channel’s rounding to the duration of the clipped crest. It uses smooth curves on the leading and trailing joins and ignores overshoot height. The Output delay is about 10.7 ms in both switch positions.
+
 ## v175 — Fixed soft-clipping curve
 
 - Soft clip rounds the bounded waveform with fixed weights based on sample distance. The amount above full scale does not change the rounding. The listening assessment remains open.

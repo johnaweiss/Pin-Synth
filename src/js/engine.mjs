@@ -1,5 +1,5 @@
 import { APPLICATION_VERSION } from './version.mjs';
-import { OutputStageOutput, SynthOutput, OUTPUT_CLIP_LOOKAHEAD_FRAMES } from './engine-outputs.mjs';
+import { OutputStageOutput, SynthOutput, outputClipLookaheadFrames } from './engine-outputs.mjs';
 import { frameAtBeat, stepAtBeat, positionAtFrame, ShuffleBag } from './transport.mjs';
 import { topology, createTopology } from './topology-v103.mjs';
 import { clampEnvelopeTimes } from './envelope-time.mjs';
@@ -1663,69 +1663,101 @@ class PatchEngine extends AudioWorkletProcessor {
   this.port.postMessage({type:'diagnostic-render-timing',fields:['contextFrame','capturedFrames','renderMilliseconds','sourceRunning'],rows:this.diagnosticTiming});this.diagnosticTiming=[];
  }
 }
-const clipLookahead=OUTPUT_CLIP_LOOKAHEAD_FRAMES,clipSpan=2*clipLookahead+1;
-const clipWindowLength=2**Math.ceil(Math.log2(clipSpan)),clipWindowMask=clipWindowLength-1;
-const clipRoundRadius=12,clipRoundStart=.5,clipRoundFull=.8;
-// The only clip stage, fed by the combined post-reverb stereo mix.
+const clipLookahead=outputClipLookaheadFrames(sampleRate);
+const clipSearchDelay=Math.floor(clipLookahead*416/512),clipMaximumCrest=Math.floor(clipLookahead*320/512);
+const clipMaximumShoulder=Math.floor(clipLookahead*80/512);
+const longShoulder=Math.floor(clipLookahead*32/512),longCrestOffset=Math.floor(clipLookahead*24/512);
+const clipWindowLength=2**Math.ceil(Math.log2(2*clipLookahead)),clipWindowMask=clipWindowLength-1;
+
+// Delay the output while completed overloads are shaped independently per side.
 class OutputStage extends AudioWorkletProcessor {
  constructor({processorOptions}={}){
   super();
   this.enabled=processorOptions?.softClip!==false;
   this.windows=[new Float32Array(clipWindowLength),new Float32Array(clipWindowLength)];
-  this.rounding=this.windows.map(()=>[new Float32Array(clipWindowLength),new Float32Array(clipWindowLength)]);
-  this.cornerFrames=[0,0];this.cursor=0;
+  this.curves=this.windows.map(()=>new Float32Array(clipWindowLength).fill(NaN));
+  this.longCrests=[false,false];this.clipFrames=[0,0];this.cursor=0;
   this.active=false;
   this.port.onmessage=({data})=>{
    if(data.type!=='output-soft-clip')return;
+   if(this.enabled!==data.enabled){
+    for(const curve of this.curves)curve.fill(NaN);
+    this.longCrests.fill(false);
+   }
    this.enabled=data.enabled;
    this.port.postMessage({type:'diagnostic-output-soft-clip',enabled:this.enabled,frame:currentFrame});
   };
  }
- // A fixed triangular filter rounds each clipped shoulder. It uses only
- // bounded samples and stops at zero so each half-wave stays independent.
- softPeak(sample,window,center){
-  const bounded=clamp(sample,-1,1),amplitude=Math.abs(bounded);
-  if(amplitude<=clipRoundStart)return bounded;
-  const polarity=Math.sign(bounded),centerWeight=clipRoundRadius+1;
-  let weight=centerWeight,total=amplitude*centerWeight,overloaded=Math.abs(sample)>1;
-  for(let direction=-1;direction<=1;direction+=2){
-   for(let offset=1;offset<=clipRoundRadius;offset++){
-    const neighbor=polarity*window[(center+direction*offset)&clipWindowMask];
-    if(neighbor<=0)break;
-    const tap=centerWeight-offset;
-    if(neighbor>1)overloaded=true;
-    total+=tap*Math.min(neighbor,1);weight+=tap;
-   }
+ // An anchor stays on its own half-cycle. Use the bounded waveform to
+ // determine its slope, so the curve never depends on the overshoot height.
+ roundShoulder(window,curve,edge,direction,polarity,width,crest){
+  let anchor=edge-direction;
+  for(let distance=2;distance<=width;distance++){
+   const candidate=edge-direction*distance;
+   const value=polarity*window[candidate&clipWindowMask];
+   if(value<=0||value>=1)break;
+   anchor=candidate;
   }
-  if(!overloaded)return bounded;
-  const t=Math.min(1,(amplitude-clipRoundStart)/(clipRoundFull-clipRoundStart));
-  return polarity*(amplitude+t*t*(3-2*t)*Math.min(0,total/weight-amplitude));
+  const start=clamp(polarity*window[anchor&clipWindowMask],0,1);
+  const outside=clamp(polarity*window[(anchor-direction)&clipWindowMask],0,1);
+  const length=direction*(crest-anchor);
+  if(length<=0)return;
+  const slope=Math.min(Math.max(0,start-outside)*length,3*(1-start));
+  for(let offset=1;offset<=length;offset++){
+   const t=offset/length,remaining=1-t;
+   const slot=(anchor+direction*offset)&clipWindowMask;
+   const magnitude=start+(1-start)*t*t*(3-2*t)+slope*t*remaining*remaining;
+   if(Number.isNaN(curve[slot])||Math.abs(curve[slot])>magnitude)curve[slot]=polarity*magnitude;
+  }
+ }
+ scheduleCrest(window,curve,index,polarity){
+  let length=1;
+  while(length<clipMaximumCrest&&polarity*window[(index+length)&clipWindowMask]>1)length++;
+  if(length===clipMaximumCrest){
+   this.roundShoulder(window,curve,index,1,polarity,longShoulder,index+longCrestOffset);
+   return true;
+  }
+  const width=Math.min(clipMaximumShoulder,Math.max(2,Math.ceil(length*.45)));
+  const crest=index+(length-1)/2;
+  this.roundShoulder(window,curve,index,1,polarity,width,crest);
+  this.roundShoulder(window,curve,index+length-1,-1,polarity,width,crest);
+  return false;
  }
  report(active){
   if(active===this.active)return;
   this.active=active;this.port.postMessage({type:'output-clip-activity',active});
  }
  process(inputs,outputs){
-  const output=outputs[0],input=inputs[0];
-  const frames=output[0]?.length??0;
+  const output=outputs[0],input=inputs[0],frames=output[0]?.length??0;
   let overloaded=false;
   for(let channel=0;channel<output.length;channel++){
-   const source=input?.[channel],destination=output[channel],window=this.windows[channel];
-   const [positive,negative]=this.rounding[channel];
-   let cursor=this.cursor,cornerFrames=this.cornerFrames[channel];
+   const source=input?.[channel],destination=output[channel],window=this.windows[channel],curve=this.curves[channel];
+   let cursor=this.cursor,longCrest=this.longCrests[channel],clipFrames=this.clipFrames[channel];
    for(let i=0;i<frames;i++){
     const incoming=source?.[i]??0;
-    if(Math.abs(incoming)>1){overloaded=true;cornerFrames=clipSpan;}
+    if(Math.abs(incoming)>1){overloaded=true;clipFrames=clipLookahead+clipMaximumShoulder+1;}
     window[cursor]=incoming;
+    if(this.enabled&&clipFrames){
+     const index=cursor-clipSearchDelay,current=window[index&clipWindowMask],previous=window[(index-1)&clipWindowMask];
+     // A prolonged overload exceeds the lookahead. Round its exit when
+     // the end arrives, after handling its entrance on the initial pass.
+     if(longCrest&&((previous>1&&current<=1)||(previous< -1&&current>= -1))){
+      this.roundShoulder(window,curve,index-1,-1,Math.sign(previous),longShoulder,index-1-longCrestOffset);
+      longCrest=false;
+     }
+     if(current>1&&previous<=1)longCrest=this.scheduleCrest(window,curve,index,1);
+     else if(current< -1&&previous>= -1)longCrest=this.scheduleCrest(window,curve,index,-1);
+    }
     const center=(cursor-clipLookahead)&clipWindowMask;
-    const sample=window[center];
-    if(cornerFrames>0){
-     destination[i]=this.enabled?this.softPeak(sample,window,center):clamp(sample,-1,1);
-     cornerFrames--;
-    }else destination[i]=sample;
+    if(clipFrames){
+     const rounded=curve[center];
+     destination[i]=this.enabled&&!Number.isNaN(rounded)?rounded:clamp(window[center],-1,1);
+     curve[center]=NaN;clipFrames--;
+    }else destination[i]=window[center];
     cursor=(cursor+1)&clipWindowMask;
    }
-   this.cornerFrames[channel]=cornerFrames;
+   this.longCrests[channel]=longCrest;
+   this.clipFrames[channel]=clipFrames;
   }
   this.cursor=(this.cursor+frames)&clipWindowMask;
   this.report(overloaded);

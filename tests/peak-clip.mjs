@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createTopology,topologyStamp} from '../src/js/topology-v103.mjs';
 import {parseIni} from '../src/js/model.mjs';
-import {OUTPUT_CLIP_LOOKAHEAD_FRAMES} from '../src/js/engine-outputs.mjs';
+import {outputClipLookaheadFrames} from '../src/js/engine-outputs.mjs';
 
 const config=parseIni(readFileSync(new URL('../src/config.ini',import.meta.url),'utf8'));
 globalThis.sampleRate=48000;
@@ -23,7 +23,7 @@ const pair=(length=128)=>[new Float32Array(length),new Float32Array(length)];
 const send=(worklet,data)=>worklet.port.onmessage({data});
 const activity=worklet=>worklet.messages.filter(m=>m.type==='output-clip-activity').map(m=>m.active);
 const hardBound=value=>Math.max(-1,Math.min(1,value));
-const lookahead=OUTPUT_CLIP_LOOKAHEAD_FRAMES;
+const lookahead=outputClipLookaheadFrames(sampleRate);
 function engine(factor=1,volume=1){
  return new Engine({processorOptions:{...patch,frequencies:patch.frequency,volume,wet:0,decay:1.2,
   oversampling:factor,modulation:config.modulation}});
@@ -57,11 +57,9 @@ function renderStage(stage,input){
  const stage=new OutputStage(),bypassed=clean();
  const rounded=renderStage(stage,input),bounded=renderStage(bypassed,input);
  assert.ok(bounded.every((channel,k)=>channel.every((sample,i)=>sample===hardBound(input[k][i]))));
- const shoulders=new Set([127,128,129,250,251,252]);
  for(let i=0;i<input[0].length;i++){
   const value=rounded[0][i],bound=bounded[0][i];
-  if(shoulders.has(i))assert.ok(Math.sign(value)===Math.sign(bound)&&Math.abs(value)<Math.abs(bound));
-  if(i<125||i>132&&i<248||i>255)assert.equal(value,bound);
+  if(i<113||i>143&&i<236||i>266)assert.equal(value,bound);
   assert.equal(rounded[1][i],input[1][i]);
  }
  assert.deepEqual(activity(stage),[true,false]);
@@ -79,7 +77,7 @@ function renderStage(stage,input){
 {
  const input=pair(512);
  input[0].set([.4,.55,.7,.85,1,1.15,1.3,1.45,1.45,1.45,1.3,1.15,1,.85,.7,.55,.4],120);
- input[0][119]=input[0][137]=.3;
+ input[0][109]=input[0][147]=.3;
  input[1].set(input[0].map(sample=>-sample));
  const [rounded,negative]=renderStage(new OutputStage(),input);
  const maxBend=(signal,start)=>Math.max(...Array.from({length:7},(_,i)=>{
@@ -90,9 +88,9 @@ function renderStage(stage,input){
   assert.ok(1-rounded[corner]>.09,'soft clipping must materially round a driven corner');
   assert.ok(maxBend(rounded,corner-3)<maxBend(hard,corner-3)*.75,'the slope must change gradually on both sides of the plateau');
  }
- assert.ok(rounded[128]>rounded[124]&&rounded[128]>rounded[132]);
- assert.equal(rounded[119],input[0][119]);
- assert.equal(rounded[137],input[0][137]);
+ assert.ok(rounded[128]>=rounded[124]&&rounded[128]>=rounded[132]);
+ assert.equal(rounded[109],input[0][109]);
+ assert.equal(rounded[147],input[0][147]);
  assert.ok(rounded.every((sample,i)=>sample===-negative[i]));
 }
 
@@ -103,7 +101,7 @@ function renderStage(stage,input){
  const [rounded,negative]=renderStage(new OutputStage(),input);
  const peak=80;
  assert.ok(input[0][peak-3]>1&&input[0][peak+3]>1);
- assert.ok(rounded[peak]<1&&rounded[peak]>rounded[peak-3]&&rounded[peak]>rounded[peak+3]);
+ assert.ok(rounded[peak]<=1&&rounded[peak]>rounded[peak-3]&&rounded[peak]>rounded[peak+3]);
  assert.ok(rounded.every((sample,i)=>sample===-negative[i]));
  const greaterOverload=input.map(channel=>channel.map(sample=>Math.abs(sample)>1?sample*10:sample));
  assert.deepEqual(renderStage(new OutputStage(),greaterOverload),[rounded,negative]);
@@ -111,10 +109,29 @@ function renderStage(stage,input){
 
 {
  const input=pair(128);
- input[0].set([.52,-.50,.99,1.17,1.4,1.1,.9],60);
+ input[0].set([.52,-.50],60);
+ input[0].set([.99,1.17,1.4,1.1,.9],79);
  const [rounded]=renderStage(new OutputStage(),input);
- assert.equal(rounded[60],input[0][60],'rounding stops at a zero crossing');
+ assert.equal(rounded[60],input[0][60],'rounding stays near the overload');
  assert.equal(rounded[61],input[0][61]);
+}
+
+for(const frequency of [100,10000]){
+ const input=pair(4800);
+ input[0].set(Float32Array.from({length:4800},(_,i)=>1.5*Math.sin(2*Math.PI*frequency*i/sampleRate)));
+ input[1].set(input[0].map(sample=>-sample));
+ const [rounded,negative]=renderStage(new OutputStage(),input);
+ // No multi-sample flat cap in either the slow or fast periodic signal.
+ assert.ok(rounded.every((sample,i)=>Math.abs(sample)!==1||rounded[i+1]!==sample));
+ assert.ok(rounded.every((sample,i)=>sample===-negative[i]));
+ assert.ok(rounded.some((sample,i)=>sample!==hardBound(input[0][i])));
+}
+
+{
+ const input=pair(128);
+ input[0].set([.4,.55,.7,.9,1.2,1.2,1.2,1.2,.9,.7,.55,.4],40);
+ const [rounded]=renderStage(new OutputStage(),input);
+ for(let i=0;i<6;i++)assert.equal(rounded[40+i],rounded[51-i]);
 }
 
 {
@@ -122,7 +139,7 @@ function renderStage(stage,input){
  input[0].fill(1.4,25,75);input[0][50]=.99;
  const [rounded]=renderStage(new OutputStage(),input);
  assert.ok(rounded[49]-rounded[50]<.15,'the curve preserves a shallow notch without a deep dip');
- assert.equal(rounded[49],rounded[51]);
+ assert.ok(Math.abs(rounded[49]-rounded[51])<.001);
 }
 
 {
@@ -146,18 +163,18 @@ for(const factor of [1,2,4,8]){
   steps:[{patch:'saved:'+patch._id,pitch:0,volume:2}],patches:[patch]});
  send(sequence,{type:'sequence-start',id:2,startIndex:0});
  const peaks={matrix:0,sequence:0,mix:0,enabled:0,bypass:0};
- let correct=true,scopeMatches=true,roundedPeak=false,previousMix=pair();
+ let correct=true,scopeMatches=true,roundedPeak=false;const mixes=[];
  for(let block=0;block<180;block++){
   globalThis.currentFrame=block*128;
   if(block===120)send(stage,{type:'output-soft-clip',enabled:false});
   const matrixOut=pair(),matrixScope=pair(),seqOut=pair(),seqScope=pair();
   matrix.process([], [matrixOut,matrixScope]);sequence.process([], [seqOut,seqScope]);
   const mix=matrixOut.map((channel,k)=>channel.map((sample,i)=>sample+seqOut[k][i]));
-  const output=pair();stage.process([mix], [output]);
+  const output=pair();stage.process([mix], [output]);mixes.push(mix);
   if(block>=60)for(let k=0;k<output.length;k++)for(let i=0;i<output[k].length;i++){
-   const dry=i>=lookahead?mix[k][i-lookahead]:previousMix[k][128+i-lookahead];
+   const sourceIndex=block*128+i-lookahead,dry=mixes[Math.floor(sourceIndex/128)][k][sourceIndex%128];
    const played=output[k][i],enabled=block<120,bound=hardBound(dry);
-   correct&&=Math.abs(played)<=1&&(played===bound||enabled&&played*dry>=0&&Math.abs(played)<=Math.abs(bound));
+   correct&&=Math.abs(played)<=1&&(enabled||played===bound);
    if(enabled&&played!==bound)roundedPeak=true;
    scopeMatches&&=matrixScope[k][i]===matrixOut[k][i]&&seqScope[k][i]===seqOut[k][i];
    peaks.matrix=Math.max(peaks.matrix,Math.abs(matrixOut[k][i]));
@@ -165,7 +182,6 @@ for(const factor of [1,2,4,8]){
    peaks.mix=Math.max(peaks.mix,Math.abs(dry));
    const mode=enabled?'enabled':'bypass';peaks[mode]=Math.max(peaks[mode],Math.abs(played));
   }
-  previousMix=mix;
  }
  assert.ok(correct&&scopeMatches&&roundedPeak);
  assert.ok(peaks.matrix<1&&peaks.sequence<1&&peaks.mix>1);
