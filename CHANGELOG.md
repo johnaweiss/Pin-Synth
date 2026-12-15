@@ -1,5 +1,10 @@
 # Changelog
 
+## v174 — Rounded clipping corners
+
+- Soft clip uses a quadratic curve at the entry and exit of overloaded peaks of either polarity. It rounds the joins in the shared speaker and oscilloscope signal and keeps unclipped passages intact.
+- The Output stage uses 17 frames of lookahead in both switch positions. Listening assessment remains pending.
+
 ## v173 — Rounder soft clip
 
 - Widened the adaptive soft knee from 25% to 40% of full scale and increased how quickly it widens as peaks exceed full scale. Listening assessment remains pending.

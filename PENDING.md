@@ -4,7 +4,7 @@ Record new development tasks assigned in chat here and track them through the sa
 
 ## Output
 
-- **50.** Listen to the rounder soft clipping in v173 with `no-knee.msgpack`. Compare speaker playback and the Output oscilloscope with Soft clip on and off while the red CLIP light is on. Keep this entry open until the owner confirms the result.
+- **50.** Check the rounded corners in v174 with `no-knee-patch.msgpack` at full Output volume. Compare speaker playback and the Output oscilloscope with Soft clip on and off. Keep this entry open until the owner confirms the result.
 
 ## Saving
 

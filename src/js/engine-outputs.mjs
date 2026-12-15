@@ -2,4 +2,4 @@
 export const OutputStageOutput = 0; // Speaker and diagnostic mix after reverb.
 export const SynthOutput = 1; // Dry observation signal.
 // The shared stage keeps this delay when bypassed to preserve sample alignment.
-export const OUTPUT_CLIP_LOOKAHEAD_FRAMES = 8;
+export const OUTPUT_CLIP_LOOKAHEAD_FRAMES = 17;

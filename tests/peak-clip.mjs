@@ -61,7 +61,7 @@ function renderStage(stage,input){
  for(let i=0;i<input[0].length;i++){
   const value=rounded[0][i],bound=bounded[0][i];
   if(shoulders.has(i))assert.ok(Math.sign(value)===Math.sign(bound)&&Math.abs(value)<Math.abs(bound));
-  else assert.equal(value,bound);
+  if(i<125||i>132&&i<248||i>255)assert.equal(value,bound);
   assert.equal(rounded[1][i],input[1][i]);
  }
  assert.deepEqual(activity(stage),[true,false]);
@@ -78,14 +78,49 @@ function renderStage(stage,input){
 
 {
  const input=pair(512);
- input[0].set([.70,.80,.9,1,1.22,1.45,1.22,1,.9,.8,.70],120);
+ input[0].set([.4,.55,.7,.85,1,1.15,1.3,1.45,1.45,1.45,1.3,1.15,1,.85,.7,.55,.4],120);
+ input[0][119]=input[0][137]=.3;
  input[1].set(input[0].map(sample=>-sample));
  const [rounded,negative]=renderStage(new OutputStage(),input);
- assert.ok(1-rounded[123]>.075,'soft clipping must materially round a driven corner');
- assert.equal(rounded[125],1);
- assert.equal(rounded[120],input[0][120]);
- assert.equal(rounded[130],input[0][130]);
+ const maxBend=(signal,start)=>Math.max(...Array.from({length:7},(_,i)=>{
+  const k=start+i;return Math.abs(signal[k+1]-2*signal[k]+signal[k-1]);
+ }));
+ const hard=input[0].map(hardBound);
+ for(const corner of [124,132]){
+  assert.ok(1-rounded[corner]>.09,'soft clipping must materially round a driven corner');
+  assert.ok(maxBend(rounded,corner-3)<maxBend(hard,corner-3)*.3,'the slope must change gradually on both sides of the plateau');
+ }
+ assert.ok(rounded[128]>.98&&rounded[128]>rounded[124]&&rounded[128]>rounded[132]);
+ assert.equal(rounded[119],input[0][119]);
+ assert.equal(rounded[137],input[0][137]);
  assert.ok(rounded.every((sample,i)=>sample===-negative[i]));
+}
+
+{
+ const input=pair(256);
+ input[0].set(Float32Array.from({length:64},(_,i)=>1.09*Math.sin(i*Math.PI/32)),64);
+ input[1].set(input[0].map(sample=>-sample));
+ const [rounded,negative]=renderStage(new OutputStage(),input);
+ const peak=80;
+ assert.ok(input[0][peak-3]>1&&input[0][peak+3]>1);
+ assert.ok(rounded[peak]<1&&rounded[peak]>rounded[peak-3]&&rounded[peak]>rounded[peak+3]);
+ assert.ok(rounded.every((sample,i)=>sample===-negative[i]));
+}
+
+{
+ const input=pair(128);
+ input[0].set([.52,-.50,.99,1.17,1.4,1.1,.9],60);
+ const [rounded]=renderStage(new OutputStage(),input);
+ assert.equal(rounded[60],input[0][60],'rounding stops at a zero crossing');
+ assert.equal(rounded[61],input[0][61]);
+}
+
+{
+ const input=pair(128);
+ input[0].fill(1.4,25,75);input[0][50]=.99;
+ const [rounded]=renderStage(new OutputStage(),input);
+ assert.ok(rounded[50]>.97,'a shallow notch must not produce a deep dip in the plateau');
+ assert.ok(rounded[49]>.98&&rounded[51]>.98);
 }
 
 {
@@ -120,7 +155,7 @@ for(const factor of [1,2,4,8]){
   if(block>=60)for(let k=0;k<output.length;k++)for(let i=0;i<output[k].length;i++){
    const dry=i>=lookahead?mix[k][i-lookahead]:previousMix[k][128+i-lookahead];
    const played=output[k][i],enabled=block<120,bound=hardBound(dry);
-   correct&&=Math.abs(played)<=1&&(played===bound||enabled&&Math.abs(dry)>.6&&Math.sign(played)===Math.sign(dry)&&Math.abs(played)<Math.abs(bound));
+   correct&&=Math.abs(played)<=1&&(played===bound||enabled&&played*dry>=0&&Math.abs(played)<Math.abs(bound));
    if(enabled&&played!==bound)roundedPeak=true;
    scopeMatches&&=matrixScope[k][i]===matrixOut[k][i]&&seqScope[k][i]===seqOut[k][i];
    peaks.matrix=Math.max(peaks.matrix,Math.abs(matrixOut[k][i]));

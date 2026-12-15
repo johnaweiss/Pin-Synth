@@ -1663,18 +1663,17 @@ class PatchEngine extends AudioWorkletProcessor {
   this.port.postMessage({type:'diagnostic-render-timing',fields:['contextFrame','capturedFrames','renderMilliseconds','sourceRunning'],rows:this.diagnosticTiming});this.diagnosticTiming=[];
  }
 }
-const clipLookahead=OUTPUT_CLIP_LOOKAHEAD_FRAMES,clipWindowLength=2*clipLookahead+1,clipMaxKneeWidth=.4;
-const softKneeWidth=amplitude=>clamp(3*(amplitude-1),0,clipMaxKneeWidth);
-const clipShoulder=Array.from({length:clipLookahead+1},(_,distance)=>{
- const t=distance/clipLookahead;return 1-t*t*(3-2*t);
-});
+const clipLookahead=OUTPUT_CLIP_LOOKAHEAD_FRAMES,clipSpan=2*clipLookahead+1;
+const clipWindowLength=2**Math.ceil(Math.log2(clipSpan)),clipWindowMask=clipWindowLength-1;
+const clipCornerRadius=8,clipCornerDelay=clipCornerRadius,clipCornerDepth=.18;
 // The only clip stage, fed by the combined post-reverb stereo mix.
 class OutputStage extends AudioWorkletProcessor {
  constructor({processorOptions}={}){
   super();
   this.enabled=processorOptions?.softClip!==false;
   this.windows=[new Float32Array(clipWindowLength),new Float32Array(clipWindowLength)];
-  this.lastOverload=[-Infinity,-Infinity];this.cursor=0;
+  this.rounding=this.windows.map(()=>[new Float32Array(clipWindowLength),new Float32Array(clipWindowLength)]);
+  this.cornerFrames=[0,0];this.cursor=0;
   this.active=false;
   this.port.onmessage=({data})=>{
    if(data.type!=='output-soft-clip')return;
@@ -1682,23 +1681,39 @@ class OutputStage extends AudioWorkletProcessor {
    this.port.postMessage({type:'diagnostic-output-soft-clip',enabled:this.enabled,frame:currentFrame});
   };
  }
- // Round only the shoulders next to actual overloads on this channel.
- roundedPeak(value,window,center){
-  const amplitude=Math.abs(value);
-  if(amplitude<=1-clipMaxKneeWidth||amplitude>=1+clipMaxKneeWidth)return clamp(value,-1,1);
-  const polarity=Math.sign(value);
-  let width=softKneeWidth(amplitude);
+ // Schedule a quadratic fillet once per boundary. Its endpoint slopes
+ // match the local crossing slope and the flat clipped segment.
+ roundCorner(window,rounding,afterIndex,before,after,polarity){
+  const entering=after>1,step=entering?1:-1;
+  let peak=entering?after:before,index=entering?afterIndex:afterIndex-1;
+  for(let offset=1;offset<=clipCornerDelay&&peak<1+clipCornerDepth;offset++){
+   const value=polarity*window[(index+step*offset)&clipWindowMask];
+   if(value<=1)break;
+   peak=Math.max(peak,value);
+  }
+  // A shallow notch in the plateau only has room for a shallow fillet.
+  index=entering?afterIndex-1:afterIndex;
+  let headroom=1-(entering?before:after);
+  for(let offset=1;offset<=clipCornerDelay&&headroom<clipCornerDepth;offset++){
+   const value=polarity*window[(index-step*offset)&clipWindowMask];
+   if(value>=1)break;
+   headroom=Math.max(headroom,1-value);
+  }
+  const depth=Math.min(clipCornerDepth,peak-1,headroom);
+  if(depth===0)return;
+  const slope=Math.abs(after-before);
+  const radius=Math.min(clipCornerRadius,4*depth/slope);
+  const crossing=(1-before)/(after-before)-1;
+  const factor=slope/(4*radius);
+  const right=Math.ceil(crossing);
   for(let direction=-1;direction<=1;direction+=2){
-   for(let distance=1;distance<clipLookahead;distance++){
-    const nearby=polarity*window[(center+direction*distance+clipWindowLength)%clipWindowLength];
-    if(nearby<=1-clipMaxKneeWidth)break;
-    const peakWidth=softKneeWidth(nearby);
-    width=Math.max(width,peakWidth*clipShoulder[distance]);
+   let offset=direction<0?right-1:right;
+   for(let distance=radius-Math.abs(offset-crossing);distance>0;offset+=direction,distance--){
+    const slot=(afterIndex+offset)&clipWindowMask;
+    if(polarity*window[slot]<=0)break;
+    rounding[slot]+=factor*distance*distance;
    }
   }
-  const excess=amplitude-(1-width);
-  if(excess<=0||excess>=2*width)return clamp(value,-1,1);
-  return polarity*Math.min(1,amplitude-excess*excess/(4*width));
  }
  report(active){
   if(active===this.active)return;
@@ -1706,25 +1721,36 @@ class OutputStage extends AudioWorkletProcessor {
  }
  process(inputs,outputs){
   const output=outputs[0],input=inputs[0];
-  const frames=output[0]?.length??0,start=currentFrame;
+  const frames=output[0]?.length??0;
   let overloaded=false;
   for(let channel=0;channel<output.length;channel++){
    const source=input?.[channel],destination=output[channel],window=this.windows[channel];
-   let cursor=this.cursor,lastOverload=this.lastOverload[channel];
+   const [positive,negative]=this.rounding[channel];
+   let cursor=this.cursor,cornerFrames=this.cornerFrames[channel];
    for(let i=0;i<frames;i++){
     const incoming=source?.[i]??0;
-    const frame=start+i;
-    if(Math.abs(incoming)>1){overloaded=true;lastOverload=frame;}
+    if(Math.abs(incoming)>1){overloaded=true;cornerFrames=clipSpan;}
     window[cursor]=incoming;
-    const center=(cursor+clipWindowLength-clipLookahead)%clipWindowLength;
+    const center=(cursor-clipLookahead)&clipWindowMask;
     const sample=window[center];
-    destination[i]=this.enabled&&frame-lastOverload<2*clipLookahead
-      ?this.roundedPeak(sample,window,center):clamp(sample,-1,1);
-    cursor=(cursor+1)%clipWindowLength;
+    if(cornerFrames>0){
+     if(this.enabled){
+      const index=(cursor-clipCornerDelay)&clipWindowMask;
+      const before=window[(index-1)&clipWindowMask],after=window[index];
+      if((before>1)!==(after>1))this.roundCorner(window,positive,index,before,after,1);
+      if((before< -1)!==(after< -1))this.roundCorner(window,negative,index,-before,-after,-1);
+     }
+     const correction=sample<0?negative[center]:positive[center];
+     destination[i]=this.enabled&&correction>0
+       ?Math.sign(sample)*Math.max(0,Math.min(1,Math.abs(sample))-correction):clamp(sample,-1,1);
+     positive[center]=negative[center]=0;
+     cornerFrames--;
+    }else destination[i]=sample;
+    cursor=(cursor+1)&clipWindowMask;
    }
-   this.lastOverload[channel]=lastOverload;
+   this.cornerFrames[channel]=cornerFrames;
   }
-  this.cursor=(this.cursor+frames)%clipWindowLength;
+  this.cursor=(this.cursor+frames)&clipWindowMask;
   this.report(overloaded);
   return true;
  }
