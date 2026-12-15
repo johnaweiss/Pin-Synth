@@ -1,5 +1,10 @@
 # Changelog
 
+## v168 — Matrix Save indicator
+
+- **Committed, entry 7.** The Saved patches picker compares patch values after normalization, independent of envelope field order.
+- Chromium reproduced the false unsaved label with a new center-panned FM patch on v167 and verified both save actions, edit detection, stored values and reload on v168.
+
 ## v167 — list panel sizing
 
 - **Committed, entry 28.** Resizable list panels reserve at least one row per list and scroll their contents when space runs out. The resize grip stays at the bottom.

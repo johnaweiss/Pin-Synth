@@ -10,7 +10,7 @@ export function test(p,c,t){
  const saved=normalizeNative(p);
  presets=[saved];workingPresetName=saved.name;
  const fitted=normalizePreset(saved,t);
- const matches=v=>sameSavedSound(saved,savedPatchSignature(v),patchTopology(v));
+ const matches=v=>sameSavedSound(saved,v);
  const changed=fn=>{const q=clone(fitted);fn(q);return !matches(q);};
  const recalled=matches(fitted),diagnostic=diagnosticPatchSnapshot(fitted).identity;
  const offset=changed(q=>q.centerScalePercent=25),pin=changed(q=>q.pins[0].gain=.5),pan=changed(q=>q.pins[0].pan=.5),freq=changed(q=>q.frequency[0]=500),env=changed(q=>q.pins[0].ampEnv.level=.5),master=changed(q=>q.masterEnv.level=.5);

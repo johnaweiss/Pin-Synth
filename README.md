@@ -132,7 +132,7 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
 ### Layout
 - The app shows one console at a time: Projects, Synthesizer, Sequencer or Output. Open a console from the main menu (☰, top right), or with Alt + arrow.
 - Each console has a header with the logo and its own toolbar. The Projects, Sequencer and Output headers also show the console name.
-- Panels are popups with a move grip at the top, a close button (×) and a resize grip at the bottom. Scroll inside a list panel to reach its actions when space is tight. Some panels stay open while you work in the console (main menu, saved patches, saved sequences, step pane). Dialogs (Settings, Duplicate, Import, Keyboard shortcuts, Envelope profiles) take focus until closed.
+- Panels are popups with a move grip at the top, a close button (×) and a resize grip at the bottom. The main menu, Saved patches, Saved sequences and Step Panel stay open while you work in the console. When space is tight, scroll inside the Step Panel, Saved patches, Saved sequences or Envelope profiles to reach their actions. Dialogs (Settings, Duplicate, Import, Keyboard shortcuts, Envelope profiles) take focus until closed.
 - Every library (projects, patches, sequences, envelope profiles) uses the same list: a search field that accepts `*` wildcards, the list, and the actions Select (multi-select mode), Export All, Export current, Import and Delete. Choosing an item in the list acts on it immediately (load, play or assign).
 - Project, patch and sequence library operations block interaction with the rest of the app until they finish. The active operation's dialog remains available. Deleted items stay visible until storage confirms the deletion.
 - Renaming a saved patch updates the sequence steps assigned to it. Saving a patch under a new name creates a separate patch and leaves the original assignments in place.
@@ -212,7 +212,7 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
 - **Steps:** each step card has three parts.
   - The step number: click to select; Ctrl-click to toggle; Shift-click for a range. Drag it to move steps; Ctrl-drag copies; Ctrl+Shift-drag inserts.
   - A pitch slider, in semitones.
-  - The patch button: shows the step's patch and opens the step pane.
+  - The patch name at the bottom of a step opens the Step Panel.
 - **Rows:** the checkbox at the right of a row selects the row. Row actions then appear above the steps: Duplicate, Delete steps, Delete rows, Clear Selected (reset the rows' step settings and unassign their patches; a step with no patch plays nothing), Copy and Move. Copy and Move ask for a target, with End and Cancel.
 - The footer shows the selection and playback status.
 
@@ -221,8 +221,8 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
 ![Saved sequences panel](docs/gui/sequencer-saved-sequences.png)
 ![Sequence Save options](docs/gui/sequencer-save-options.png)
 
-#### Step pane
-![Step pane](docs/gui/step-pane.png)
+#### Step Panel
+![Step Panel](docs/gui/step-pane.png)
 - It opens from a step's patch button. Its title is "Step N · patch name"; clicking the title closes it.
 - Edit patch: open this step's saved patch in the Matrix and enable Step Preview. For a Random step its tooltip says "Turn off Random Patch to edit this step".
 - Duplicate: opens the Duplicate dialog (number of copies, inserted after the selection).
@@ -233,7 +233,7 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
 - Step volume up to 200%.
 - All patches list (every saved patch): choosing one assigns it to the step. Random steps also show the Random Group list, with Add and Remove.
 
-![Step pane of a Random step](docs/gui/step-pane-random-group.png)
+![Step Panel for a random step](docs/gui/step-pane-random-group.png)
 ![Duplicate dialog](docs/gui/duplicate-dialog.png)
 
 ### Output console
@@ -258,7 +258,7 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
   - Set Tempo, Order and Pitch Offset, and Loop or Once.
   - Save names the sequence.
 - **Editing a step's patch (Edit patch):**
-  - In the step pane, click Edit patch to load the saved patch into the Matrix.
+  - In the Step Panel, click Edit patch to load the saved patch into the Matrix.
   - With Step Preview on, the Sequencer uses unsaved Matrix edits for steps playing that patch. Turn Step Preview off to hear the saved patch.
   - Use Save to update the library and every step assigned to that patch. Save As to an existing name asks before overwriting it.
   - Loading another patch or clicking New offers Save, Discard or Cancel when the Matrix has unsaved changes. Closing the browser tab uses the browser's confirmation.

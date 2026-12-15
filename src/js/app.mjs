@@ -245,7 +245,7 @@ function moveHistoryEntry(from,to,inverse,redo){
  if(from===patchRedo||from===sequenceRedo||to===patchRedo||to===sequenceRedo)persistRedo();
  updateRedoButtons();
 }
-let savedSignatures=new WeakMap();
+let savedSoundStates=new WeakMap();
 const draftSequenceKey='patch-matrix-sequence-v1';
 const savedSequencesKey='patch-matrix-saved-sequences-v1';
 const selectedSequenceKey='pin-synth-selected-sequence';
@@ -358,7 +358,7 @@ function recordDiagnosticUI(e){
 function diagnosticPatchSnapshot(patch=currentPreset()){
  const named=activeNamedPatch();
  const name=named?.name??draftPatchName;
- return {patch:{...patch,name},identity:{name,saved:!!named,modified:!!named&&!sameSavedSound(named,savedPatchSignature(patch),patchTopology(patch))}};
+ return {patch:{...patch,name},identity:{name,saved:!!named,modified:!!named&&!sameSavedSound(named,patch)}};
 }
 function diagnosticFilename(info){
  // Keep the full name in the manifest; remove only filename-unsafe
@@ -1277,15 +1277,15 @@ function selectPreset(p,play=true){
 }
 // Match the played patch, not its name or the note currently transposing
 // it. Dormant pin memories do not make identical sounding patches duplicates.
-function savedPatchSignature(p){
- return JSON.stringify([topologyStamp(patchTopology(p)),p.frequency,patchCenterScale(p),p.sourceEnvs,p.masterEnv,[...p.pins].sort((a,b)=>a.source-b.source||a.row-b.row)]);
+function patchSoundState(p){
+ return [topologyStamp(patchTopology(p)),p.frequency,patchCenterScale(p),p.sourceEnvs,p.masterEnv,[...p.pins].sort((a,b)=>a.source-b.source||a.row-b.row)];
 }
 function activeNamedPatch(){
  return presets.find(p=>p.name===workingPresetName)??null;
 }
 function patchEditDirty(){
  const active=activeNamedPatch();
- if(active)return !sameSavedSound(active,savedPatchSignature(currentPreset()),topology);
+ if(active)return !sameSavedSound(active,currentPreset());
  return patchEditBaseline!==null&&patchEditBaseline!==patchSignature(currentPreset());
 }
 function finishPatchEdit(){
@@ -1314,18 +1314,18 @@ async function loadPatchForEditing(patch,fromStep=false){
  await selectPreset(presets.find(p=>p.name===patch.name)??patch,!fromStep);
  if(fromStep)setStepPreview(true);
 }
-function sameSavedSound(saved,signature,target){
- const native=patchTopology(saved);
+function sameSavedSound(saved,current){
+ const native=patchTopology(saved),target=patchTopology(current);
  // Fitting a smaller saved patch into existing editor capacity is not
  // an edit. Removing an original instrument is still an edit.
  if(native.audioCount>target.audioCount||native.lfoCount>target.lfoCount)return false;
- let cache=savedSignatures.get(saved);if(!cache){cache=new Map();savedSignatures.set(saved,cache);}
+ let cache=savedSoundStates.get(saved);if(!cache){cache=new Map();savedSoundStates.set(saved,cache);}
  const key=target.audioCount+':'+target.lfoCount;
  if(!cache.has(key)){
   const normalized=normalizePreset(saved,target);
-  cache.set(key,savedPatchSignature(normalized));
+  cache.set(key,patchSoundState(normalized));
  }
- return cache.get(key)===signature;
+ return sameData(cache.get(key),patchSoundState(current));
 }
 function updateSaveButton(){
  if(!visibleConsole('matrix-palette'))return;
@@ -1634,7 +1634,7 @@ function resizeWorkingTopology(audioCount,lfoCount,mapping=null){
  for(const [key,v] of memory){const next=remapKey(key,from,to,mapping);if(next!==null)pinMemory.set(next,v);}
  randomTemplates=remapTemplates(randomTemplates,from,to,mapping);
  configureModelTopology(audioCount,lfoCount,config);
- normalizedLibrary=new WeakMap();savedSignatures=new WeakMap();seqSentLibrary=null;seqRenderedPatches.clear();
+ normalizedLibrary=new WeakMap();savedSoundStates=new WeakMap();seqSentLibrary=null;seqRenderedPatches.clear();
  extraSelectedPins.clear();selectedPin=null;selectedSource=null;selectedMaster=false;matrixAllMode=false;envelopeSettings.clear();pins.clear();
  renderMatrix();renderInstrumentCommands();
 }
@@ -1803,7 +1803,7 @@ function restorePreset(p,track=true,sendAudio=true,persist=true,restoreReverb=!r
 // Pin memory holds route gain; pitch and its envelope belong only to the source.
 function rememberConnected(){for(const [key,gain] of pins)pinMemory.set(key,{gain,...(Number(key.split(':')[1])===topology.output?{pan:pinPan(key)}:modulationRatio(key,gain))})}
 function patchSignature(p){
- return JSON.stringify([topologyStamp(patchTopology(p)),p.frequency,patchCenterScale(p),p.sourceEnvs,p.masterEnv,[...p.pins].sort((a,b)=>a.source-b.source||a.row-b.row),p.envelopes]);
+ return JSON.stringify([...patchSoundState(p),p.envelopes]);
 }
 function patchUndoSnapshot(){
  return {editor:currentPreset('History'),workingPresetName,patchEditBaseline,memory:clone([...pinMemory]),globalFields:clone(globalEnvelopeFields)};

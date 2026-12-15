@@ -4,11 +4,6 @@ Record new development tasks assigned in chat here and track them through the sa
 
 ## Saving
 
-### Patch save
-
-- **7.** Patch save.
-  - Investigate Glob patch showing unsaved immediately after clicking Save; verify stored content, normalized equality/dirty indicator, and reload.
-
 ### Project rename
 
 - **9.** Renaming a project must not recapture the entire project when only its name changed. Currently (v155 renameProject) a rename captures the active project's working session and re-encodes and rewrites the project's entire OPFS file, because the name is stored inside the file. Eliminate this unnecessary capture. Persist the project name with its full project file without reading or writing the entire file, e.g. as metadata or another externally editable property. Consider whether the file name and the project name can be identical, removing the need for separate project-name storage.
@@ -43,7 +38,7 @@ Record new development tasks assigned in chat here and track them through the sa
 
 ## Work order
 
-- Review patch save (entry 7) against the shared library workflows. Optimize project name persistence in the project adapter (entry 9). Add native file extensions to the shared import flow (entry 13). Establish startup and new-project behavior (entry 11) before deciding on change tracking (entry 12).
+- Optimize project name persistence in the project adapter (entry 9). Add native file extensions to the shared import flow (entry 13). Establish startup and new-project behavior (entry 11) before deciding on change tracking (entry 12).
 - Verify Matrix edits reach the engine during Sequencer playback (entry 14) before changing live instrument adds (entry 15). Review Frequency Offset and Randomize Settings together where both touch frequency controls (entries 16–17). The Random Connections rename and generator optimization (entries 18–19) concern the same generator.
 - Implement sequence version checks and sequence-owned transport together (entries 23–24). Batch shared step insertion behavior (entries 25–26) with verification of the selection controls and list-panel actions (entries 27–28). Implement Next Step (entry 29) after sequence playback order (entry 24), and group later Output transport work with the shared transport markup.
 - For future oscillator work, define source types and default outputs (entries 31–32) before the Add New controls and the unused-output filtering (entries 33–34).
@@ -118,6 +113,10 @@ Record new development tasks assigned in chat here and track them through the sa
 - **30.** Make Output last in swipe navigation between screens. v131 has no swipe navigation. Unverified claim moved from CHANGELOG.md (v131): "Output is last in … swipe navigation". Note: a global mobile usability review is needed, since most dev has been done on desktop.
 
 ## Future version
+
+### Panel minimum height
+
+- **46.** The Step Panel currently scrolls to expose some controls at small heights. Set its minimum height so all its controls remain visible. Use a shared panel component and sizing code for all panels. Pass the bottommost control that must remain visible as the minimum-height parameter.
 
 ### Audio engine
 
