@@ -21,7 +21,6 @@ const pins=[{source:0,pan:-1},{source:4,pan:1}].map(pin=>({...pin,row:topology.o
 const patch={_id:'output-check',name:'Output check',topology:topologyStamp(topology),frequency:[250,250],pins,masterEnv:hold,sourceEnvs:[hold,hold]};
 const pair=(length=128)=>[new Float32Array(length),new Float32Array(length)];
 const send=(worklet,data)=>worklet.port.onmessage({data});
-const activity=worklet=>worklet.messages.filter(m=>m.type==='output-clip-activity').map(m=>m.active);
 const hardBound=value=>Math.max(-1,Math.min(1,value));
 const lookahead=outputClipLookaheadFrames(sampleRate);
 function engine(factor=1,volume=1){
@@ -94,8 +93,7 @@ function renderStage(stage,input){
  const stage=new OutputStage();
  const output=renderStage(stage,input);
  assert.ok(output.every((channel,k)=>channel.every((sample,i)=>sample===input[k][i])));
- assert.deepEqual(activity(stage),[]);
- console.log('PASS exact stereo waveform preservation and no CLIP light at a full-scale peak');
+ console.log('PASS exact stereo waveform preservation at full scale');
 }
 {
  const input=pair(384);
@@ -111,16 +109,14 @@ function renderStage(stage,input){
   if(i<113||i>143&&i<236||i>266)assert.equal(value,bound);
   assert.equal(rounded[1][i],input[1][i]);
  }
- assert.deepEqual(activity(stage),[true,false]);
- assert.deepEqual(activity(bypassed),[true,false]);
  send(stage,{type:'output-soft-clip',enabled:false});
  globalThis.currentFrame=512;
  stage.process([pair().map(channel=>channel.fill(-1.1))],[pair()]);
- assert.equal(activity(stage).at(-1),true);
+ assert.equal(stage.active,true);
  globalThis.currentFrame=640;
  stage.process([], [pair()]);
- assert.equal(activity(stage).at(-1),false);
- console.log('PASS bounded output, rounded shoulders across block boundaries, isolated stereo channels, and CLIP in either switch position');
+ assert.equal(stage.active,false);
+ console.log('PASS bounded output, rounded shoulders across block boundaries, isolated stereo channels, and overload detection with Soft clip off');
 }
 
 {
@@ -234,6 +230,5 @@ for(const factor of [1,2,4,8]){
  }
  assert.ok(correct&&scopeMatches&&roundedPeak);
  assert.ok(peaks.matrix<1&&peaks.sequence<1&&peaks.mix>1);
- assert.deepEqual(activity(stage),[true]);
  console.log('PASS '+factor+'× DSP: combined signal engages the output knee; one bypass applies to both sources',peaks);
 }

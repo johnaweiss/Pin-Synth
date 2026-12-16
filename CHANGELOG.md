@@ -1,5 +1,9 @@
 # Changelog
 
+## v180 — Oscilloscope CLIP timing
+
+- The Output CLIP light follows the displayed oscilloscope window. A single pre-knee sample above full scale in either channel lights it for that frame.
+
 ## v179 — Soft clip joins between nearby peaks
 
 - Soft clip ends each shoulder at the first local minimum in magnitude so neighboring peaks preserve the dip between them.

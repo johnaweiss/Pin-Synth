@@ -4,7 +4,7 @@ Record new development tasks assigned in chat here and track them through the sa
 
 ## Output
 
-- **50.** Check the remaining soft-clipping corners with `last patch.msgpack`. Compare speaker playback and the Output oscilloscope with Soft clip on and off. Use Freeze and Copy window to capture the patch, playback position, CLIP state, and pre-knee and post-knee samples. Keep the listening and waveform assessment open until the owner confirms the result. v179 fixes the overlapping curves identified in the Shoe captures.
+- **50.** Check the remaining soft-clipping corners with `last patch.msgpack`. Compare speaker playback and the Output oscilloscope with Soft clip on and off. Use Freeze and Copy window to capture the patch, playback position, CLIP state, and pre-knee and post-knee samples. Keep the listening and waveform assessment open until the owner confirms the result. v179 fixes the overlapping curves identified in the Shoe captures. v180 synchronizes the CLIP light with the displayed samples.
 
 ## Saving
 

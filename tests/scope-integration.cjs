@@ -44,6 +44,29 @@ const server=createServer(async(req,res)=>{
   console.log('Browser launched');
   await page.goto('http://127.0.0.1:'+server.address().port);
   await page.waitForFunction(()=>!document.querySelector('#random').disabled);
+  const clipStates=await page.evaluate(async()=>{
+   const {ScopeComparison}=await import('/src/js/scope-comparison.mjs');
+   const scope=Object.create(ScopeComparison.prototype),states=[];
+   const tracks=Array.from({length:5},()=>new Float32Array(8));
+   const windows=[{from:1,count:4,offset:.5,span:2},{from:3,count:3}];
+   Object.assign(scope,{
+    audio:{sampleRate:48000},canvas:{width:10,height:10},
+    windowSelect:{value:'5'},edgeSelect:{value:'rising'},independent:{checked:true},rangeSelect:{value:'auto'},
+    rangeLabel:{},status:{},overlay:{active:false},frequencies:[],resize(){},implementation:{resize(){},buffers:tracks.slice(2,4)},
+    capture:{read:()=>({frame:0,tracks,clipped:true})},getPlaybackInfo:()=>({}),
+    renderFrame:()=>({windows,fresh:[true,false],ranges:[1,1]}),
+    onClip:active=>states.push(active)
+   });
+   tracks[0][1]=1.1; // Before the fractional left boundary.
+   tracks[1][6]=-1.1; // After the right channel's final sample.
+   scope.drawWaveform(0,false);
+   tracks[1][5]=-1.1; // One displayed sample is sufficient.
+   scope.drawWaveform(1,false);
+   tracks[1][5]=-1; // Exactly full scale.
+   scope.drawWaveform(2,false);
+   return states;
+  });
+  assert.deepEqual(clipStates,[false,true,false]);
   console.log('App initialized');
   const go=async(id)=>{const m=page.locator('#global-menu');if(!(await m.isVisible()))await page.locator('#global-menu-toggle').click();await m.locator('[data-screen="'+id+'"]').click();await page.locator('#global-menu-close').click();await page.locator('#'+id).waitFor({state:'visible'});};
   await go('matrix-palette');
@@ -66,6 +89,10 @@ const server=createServer(async(req,res)=>{
   const copied=await page.evaluate(async()=>JSON.parse(await navigator.clipboard.readText()));
   assert.equal(copied.patch,'Draft patch');
   assert.equal(String(copied.clipLight),frozenClip);
+  assert.equal(copied.clipLight,copied.channels.some(channel=>channel.samples.some((sample,i)=>
+   i>=Math.ceil(channel.triggerOffsetSamples)
+   && i<=Math.floor(channel.triggerOffsetSamples+channel.samples.length-1-Number(channel.triggered))
+   && sample[4])));
   for(const channel of copied.channels){
    assert.ok(channel.samples.length>1);
    assert.ok(channel.samples.every(([,seconds,before,after,clipped,softClip])=>Number.isFinite(seconds)&&Math.abs(after)<=1&&clipped===(Math.abs(before)>1)&&typeof softClip==='boolean'));

@@ -75,8 +75,8 @@ export class ScopeBlackOverlay{
  }
 }
 export class ScopeComparison{
- constructor({modeSelect,refreshSelect,resolutionSelect,presentationSelect,cyclesSelect,blackDuration,blackDurationValue,blackOverlay,brightness,brightnessValue,lineWidthSelect,canvas,freeze,copyWindow,windowSelect,rangeSelect,edgeSelect,independent,rangeLabel,status,diagnosticTiming,diagnosticChannels,playbackLabel,getPlaybackInfo,onFreeze=()=>{},onCopyError=()=>{},onAutoActive=()=>{},backingResolution=undefined}){
-  Object.assign(this,{modeSelect,refreshSelect,resolutionSelect,presentationSelect,cyclesSelect,blackDuration,blackDurationValue,blackOverlay,brightness,brightnessValue,lineWidthSelect,canvas,freeze,copyWindow,windowSelect,rangeSelect,edgeSelect,independent,rangeLabel,status,diagnosticTiming,diagnosticChannels,playbackLabel,getPlaybackInfo,onFreeze,onCopyError,onAutoActive,backingResolution});
+ constructor({modeSelect,refreshSelect,resolutionSelect,presentationSelect,cyclesSelect,blackDuration,blackDurationValue,blackOverlay,brightness,brightnessValue,lineWidthSelect,canvas,freeze,copyWindow,windowSelect,rangeSelect,edgeSelect,independent,rangeLabel,status,diagnosticTiming,diagnosticChannels,playbackLabel,getPlaybackInfo,onClip=()=>{},onCopyError=()=>{},onAutoActive=()=>{},backingResolution=undefined}){
+  Object.assign(this,{modeSelect,refreshSelect,resolutionSelect,presentationSelect,cyclesSelect,blackDuration,blackDurationValue,blackOverlay,brightness,brightnessValue,lineWidthSelect,canvas,freeze,copyWindow,windowSelect,rangeSelect,edgeSelect,independent,rangeLabel,status,diagnosticTiming,diagnosticChannels,playbackLabel,getPlaybackInfo,onClip,onCopyError,onAutoActive,backingResolution});
   this.resolution=Object.hasOwn(scopeResolutions,resolutionSelect?.value)?resolutionSelect.value:'960x300';
   this.refreshRate=scopeRefreshRates.includes(Number(refreshSelect?.value))?Number(refreshSelect.value):20;
   this.presentation=presentations.includes(presentationSelect?.value)?presentationSelect.value:'direct';this.backBuffer=null;this.backContext=null;
@@ -113,9 +113,8 @@ export class ScopeComparison{
    }
    this.frozen=!this.frozen;freeze.setAttribute('aria-pressed',String(this.frozen));freeze.textContent=this.frozen?'Frozen':'Freeze';
    if(!this.frozen){this.clearCapture();this.last=-Infinity;this.resetFrameMeter();this.lastRaf=null;this.resizeBuffers();}
-   const clipLight=this.onFreeze();
-   if(this.frozen&&this.lastCapture)this.lastCapture.clipLight=clipLight;
    this.sync();
+   this.updateClipLight();
   });
   copyWindow?.addEventListener('click',async()=>{
    const trace=this.lastCapture;if(!trace)return;
@@ -148,8 +147,10 @@ export class ScopeComparison{
   this.source?.port.postMessage({type:'output-scope-capture',captureId:this.capture?.id??null});
  }
  acceptSamples(packet){if(this.capture&&this.capture.id===packet.captureId)this.capture.append(packet);}
- clearCapture(){this.lastCapture=null;if(this.copyWindow)this.copyWindow.disabled=true;}
- copyCapture({frame,tracks,clipped,clipLight,playback,windows,ranges,fresh,rate,settings}){
+ clearCapture(){this.lastCapture=null;if(this.copyWindow)this.copyWindow.disabled=true;this.updateClipLight();}
+ clipLight(){return !this.blackVisible&&!this.overlay.active&&this.lastCapture?.clippedInWindow===true;}
+ updateClipLight(){this.onClip(this.clipLight());}
+ copyCapture({frame,tracks,clipped,playback,windows,ranges,fresh,rate,settings}){
   const channels=windows.map((window,c)=>({
    channel:c?'R':'L',range:ranges[c],triggered:fresh[c],triggerLevel:window.level,triggerOffsetSamples:window.offset??0,
    samples:Array.from({length:window.count},(_,i)=>{
@@ -158,7 +159,7 @@ export class ScopeComparison{
     return [outputFrame,position>=0?position:null,before,tracks[c+2][index],Math.abs(before)>1,tracks[4][index]===1];
    })
   }));
-  return {applicationVersion:playback.version,patch:playback.name,playbackClock:playback.clock,sampleRate:rate,clipLight,capturedBlockClipped:clipped,outputVolume:playback.volume,reverbWet:playback.wet,settings,
+  return {applicationVersion:playback.version,patch:playback.name,playbackClock:playback.clock,sampleRate:rate,clipLight:this.clipLight(),capturedBlockClipped:clipped,outputVolume:playback.volume,reverbWet:playback.wet,settings,
    columns:['outputFrame','playbackSeconds','preKnee','postKnee','clipped','softClipEnabled'],channels};
  }
  setFrequencies(frequencies,triggerChannel=0){this.frequencies=frequencies;this.triggerChannel=triggerChannel;if(!this.frozen)this.resizeBuffers();}
@@ -184,15 +185,20 @@ export class ScopeComparison{
   }
  }
  syncOverlay(){
-  if(this.presentation!=='overlay'||this.frozen||!this.visible||document.hidden||!this.implementation){if(this.overlay?.active)this.overlay.hide();return;}
+  if(this.presentation!=='overlay'||this.frozen||!this.visible||document.hidden||!this.implementation){
+   if(this.overlay?.active){this.overlay.hide();this.updateClipLight();}
+   return;
+  }
   if(this.blackFraction()===1)this.overlay?.hold();
   else this.overlay?.hide();
+  this.updateClipLight();
  }
  paintBlack(time){
   const g=this.g;
   g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';
   g.fillStyle='#000';g.fillRect(0,0,this.canvas.width,this.canvas.height);
   this.blackVisible=true;this.blackStarted=time;
+  this.updateClipLight();
  }
  resize(){resizeScopeCanvas(this.canvas,undefined,this.backingResolution!==undefined?this.backingResolution:scopeResolutions[this.resolution]);}
  clear(){if(!this.visible||document.hidden)return;if(this.fullBlack()){this.paintBlack(performance.now());return;}this.blackVisible=false;this.blackStarted=null;if(this.implementation)this.implementation.clear(this.g);else if(this.mode==='original')drawOriginalGrid(this.g);else{this.g.fillStyle='#000';this.g.fillRect(0,0,this.canvas.width,this.canvas.height);}}
@@ -294,7 +300,7 @@ export class ScopeComparison{
   }else if(this.presentation==='overlay'&&this.blackFraction()>0&&this.blackFraction()<1&&this.lastResult&&!this.overlay?.active&&time+this.blackMilliseconds()+.25>=this.nextDraw){
    // Only use a genuinely spare callback. The pulse ends at the next
    // nominal deadline even if a later callback is stalled or dropped.
-   this.overlay?.pulse(Math.max(0,this.nextDraw-time),time);
+   if(this.overlay?.pulse(Math.max(0,this.nextDraw-time),time))this.updateClipLight();
   }
   if(this.implementation)this.frame=requestAnimationFrame(t=>this.tick(t));
  }
@@ -311,11 +317,19 @@ export class ScopeComparison{
   const {windows,fresh,ranges,fftSize,trace}=result;
   const playback=this.getPlaybackInfo?.();
   if(captured&&playback){
-   this.lastCapture={...captured,clipLight:playback.clipLight,playback,windows,ranges,fresh,rate,settings:{
+   const clippedInWindow=windows.some(({from,count,offset=0,span=count-1},channel)=>{
+    const before=captured.tracks[channel];
+    // Fractional triggers retain an extra sample for interpolation.
+    const first=from+Math.ceil(offset),last=from+Math.floor(offset+span);
+    for(let i=first;i<=last;i++)if(Math.abs(before[i])>1)return true;
+    return false;
+   });
+   this.lastCapture={...captured,clippedInWindow,playback,windows,ranges,fresh,rate,settings:{
     windowMs:ms,edge,independent,mode:this.mode,resolution:this.resolution,range:this.rangeSelect.value,
     frameMethod:this.presentation,refreshRate:this.refreshRate,canvasWidth:this.canvas.width,canvasHeight:this.canvas.height
    }};
    if(this.copyWindow)this.copyWindow.disabled=false;
+   this.updateClipLight();
   }
   if(this.playbackLabel&&playback){
    let name=playback.name;

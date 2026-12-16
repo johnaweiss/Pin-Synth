@@ -104,8 +104,7 @@ function renderDSPSettings(){
 }
 // Output controls belong to this installation.
 const outputLevelKey='pin-synth-output-level',outputSoftClipKey='pin-synth-output-soft-clip';
-let frozenOutputClipActive=false;
-let outputSoftClip=true,outputClipActive=false;
+let outputSoftClip=true;
 let centerScalePercent=100,randomDistributionEnabled={amp:true,freq:true};
 function setRandomDistributionEnabled(kind,enabled){randomDistributionEnabled={...randomDistributionEnabled,[kind]:!!enabled};persistState();}
 function readPerformancePreferences(){
@@ -1211,21 +1210,16 @@ function toggleReverb(){
  finishSliderEdit();const before=projectOutputSnapshot();reverbUnlocked=!reverbUnlocked;
  send('reverb-unlock',{value:reverbUnlocked});renderReverbMode();commitProjectOutput(before);
 }
-function renderClipLight(){
+function renderClipLight(active){
  const lamp=$('output-clip-light');
- const active=outputScope?.frozen?frozenOutputClipActive:outputClipActive;
+ if(lamp.dataset.active===String(active))return;
  lamp.setAttribute('data-active',String(active));
  lamp.setAttribute('aria-label',active?'Output over full scale':'Output within full scale');
-}
-function freezeOutputDiagnostics(){
- if(outputScope?.frozen)frozenOutputClipActive=outputClipActive;
- renderClipLight();
- return outputClipActive;
 }
 function renderOutputSoftClip(){
  const button=$('output-soft-clip');
  button.disabled=false;button.textContent=outputSoftClip?'Soft clip: ON':'Soft clip: OFF';
- button.setAttribute('aria-pressed',String(outputSoftClip));renderClipLight();
+ button.setAttribute('aria-pressed',String(outputSoftClip));
 }
 function toggleOutputSoftClip(){
  outputSoftClip=!outputSoftClip;
@@ -4524,7 +4518,6 @@ function closeAudioOutput(reason='graph-closed'){
  // Disconnect the native graph even if the worklet has stopped responding.
  // Clear references first so delayed messages cannot close a new context.
  cancelTailWatchdog();outputScope?.setGraph(null,null);const audio=ctx,worklet=node,matrix=matrixNode,gain=outputGain,stage=outputStage,session=diagnosticSession;ctx=null;node=null;matrixNode=null;matrixPlaying=false;sequencePlaybackTopology=null;fittedSequencePatches=new WeakMap();outputGain=null;outputStage=null;tailing=false;emergencyStopping=false;diagnosticSession=null;tailSources.clear();
- outputClipActive=false;renderClipLight();
  if(session){try{session.worklet?.port.postMessage({type:'diagnostic-flush',flushId:'disconnect'});}catch{}}
  try{worklet?.disconnect?.();matrix?.disconnect?.();gain?.disconnect?.();stage?.disconnect?.();}catch{}
  if(session)finishDiagnostic(session,audio,session.worklet,reason);
@@ -4791,7 +4784,6 @@ async function startPlayback(mode='matrix',audition=null){
     if(outputStage!==stage)return;
     if(m.type==='output-scope-samples'){outputScope?.acceptSamples(m);return;}
     if(acceptDiagnostic(capture,m))return;
-    if(m.type==='output-clip-activity'){outputClipActive=m.active;renderClipLight();}
    };
    stage.onprocessorerror=e=>{if(outputStage===stage)failSequenceAudio(e?.message??'Output stage processor error','processor-error');};
    gain.connect(stage);
@@ -4875,7 +4867,7 @@ async function boot(){
   setRange($('scope-black-duration'),config.scopeBlackDuration,config.scopeBlackDuration.default);
   setRange($('scope-trace-brightness'),config.scopeTraceBrightness,config.scopeTraceBrightness.default);
   readScopePreferences();try{editorSelectionPreference=JSON.parse(localStorage.getItem(editorSelectionKey));}catch{}
-  if(typeof IntersectionObserver==='function'){try{outputScope=new ScopeComparison({modeSelect:$('scope-implementation'),refreshSelect:$('scope-refresh-rate'),resolutionSelect:$('scope-resolution'),presentationSelect:$('scope-presentation'),cyclesSelect:$('scope-cycles'),blackDuration:$('scope-black-duration'),blackDurationValue:$('scope-black-duration-value'),blackOverlay:$('scope-black-overlay'),brightness:$('scope-trace-brightness'),brightnessValue:$('scope-trace-brightness-value'),lineWidthSelect:$('scope-line-width'),canvas:$('scope-canvas'),freeze:$('scope-freeze'),copyWindow:$('scope-copy-window'),windowSelect:$('scope-window'),rangeSelect:$('scope-range'),edgeSelect:$('scope-edge'),independent:$('scope-independent'),rangeLabel:$('scope-range-label'),status:$('scope-status'),diagnosticTiming:$('scope-diag-timing'),diagnosticChannels:$('scope-diag-channels'),playbackLabel:$('output-playback'),getPlaybackInfo:()=>({version:APPLICATION_VERSION,volume,wet,clipLight:outputClipActive,clock:seqRunning?"sequence elapsed":"patch elapsed",name:outputPlaybackLabel(),startedAt:seqRunning?sequencePlaybackStartedAt:matrixPlaybackStartedAt,delayFrames:(activeDSPFactor>1?24:0)+outputClipLookaheadFrames(ctx.sampleRate)}),onFreeze:freezeOutputDiagnostics,onCopyError:error,onAutoActive:enabled=>send('scope-active',{enabled})});}catch{$('scope-status').textContent='Scope unavailable';}}
+  if(typeof IntersectionObserver==='function'){try{outputScope=new ScopeComparison({modeSelect:$('scope-implementation'),refreshSelect:$('scope-refresh-rate'),resolutionSelect:$('scope-resolution'),presentationSelect:$('scope-presentation'),cyclesSelect:$('scope-cycles'),blackDuration:$('scope-black-duration'),blackDurationValue:$('scope-black-duration-value'),blackOverlay:$('scope-black-overlay'),brightness:$('scope-trace-brightness'),brightnessValue:$('scope-trace-brightness-value'),lineWidthSelect:$('scope-line-width'),canvas:$('scope-canvas'),freeze:$('scope-freeze'),copyWindow:$('scope-copy-window'),windowSelect:$('scope-window'),rangeSelect:$('scope-range'),edgeSelect:$('scope-edge'),independent:$('scope-independent'),rangeLabel:$('scope-range-label'),status:$('scope-status'),diagnosticTiming:$('scope-diag-timing'),diagnosticChannels:$('scope-diag-channels'),playbackLabel:$('output-playback'),getPlaybackInfo:()=>({version:APPLICATION_VERSION,volume,wet,clock:seqRunning?"sequence elapsed":"patch elapsed",name:outputPlaybackLabel(),startedAt:seqRunning?sequencePlaybackStartedAt:matrixPlaybackStartedAt,delayFrames:(activeDSPFactor>1?24:0)+outputClipLookaheadFrames(ctx.sampleRate)}),onClip:renderClipLight,onCopyError:error,onAutoActive:enabled=>send('scope-active',{enabled})});}catch{$('scope-status').textContent='Scope unavailable';}}
   // Load existing browser data before enabling editing or painting the matrix.
   archiveIO=createArchiveClient();
   let projectCatalog;

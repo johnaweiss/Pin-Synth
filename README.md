@@ -242,7 +242,7 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
 ### Output console
 ![Output](docs/gui/output.png)
 - Header: Sequencer Play/Pause and Stop, and Output stop (stop audio after the reverb). Unlock/Unlocked makes the reverb settings and wet send independent of the amplitude envelopes.
-- Output volume adjusts the mixed stereo signal after reverb and before the shared **Soft clip** knee. The red **CLIP** light shows when that signal exceeds full scale before limiting, in either switch position, and clears on the first audio block without clipping. Soft clip rounds the corners of overloaded peaks of either polarity. With Soft clip off, the Output stage clips those peaks at full scale.
+- Output volume adjusts the mixed stereo signal after reverb and before the shared **Soft clip** knee. The red **CLIP** light follows the displayed oscilloscope window in either switch position. A single pre-knee sample whose magnitude exceeds full scale lights it for that frame. Soft clip rounds the corners of overloaded peaks of either polarity. With Soft clip off, the Output stage clips those peaks at full scale.
 - The Output oscilloscope shows the signal sent to the speakers after the shared Output stage. Settings include Version, Refresh rate, Resolution, Frame method, Trace width, Trace brightness, Black duration, Trigger, Independent, Window, Cycles and Range. Freeze holds the waveform, patch name, playback position and CLIP light while audio plays on. Copy window puts the captured scope settings and samples on the clipboard as JSON, including each sample’s playback time, pre-knee and post-knee amplitude, and clipping status.
 
 ![Output while the sequence plays](docs/gui/output-playing.png)

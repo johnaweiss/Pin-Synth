@@ -1731,10 +1731,6 @@ class OutputStage extends AudioWorkletProcessor {
   this.roundShoulder(window,curve,index+length-1,-1,polarity,width,crest);
   return false;
  }
- report(active){
-  if(active===this.active)return;
-  this.active=active;this.port.postMessage({type:'output-clip-activity',active});
- }
  flushScopePacket(clipped){
   const samples=this.scopePacket;
   this.port.postMessage({type:'output-scope-samples',captureId:this.scopeCapture,frame:this.scopeStart,count:this.scopeCount,clipped,samples},[samples.buffer]);
@@ -1786,7 +1782,7 @@ class OutputStage extends AudioWorkletProcessor {
   if(packet&&(this.scopeCount+=frames)>=384){
    this.flushScopePacket(overloaded);
   }
-  this.report(overloaded);
+  this.active=overloaded;
   return true;
  }
 }
