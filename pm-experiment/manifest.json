@@ -1,8 +1,9 @@
 {
-  "name": "PM Experiment",
-  "short_name": "PM Synth",
-  "start_url": "./index.html",
-  "scope": "./",
+  "id": "/Pin-Synth/pm-experiment/",
+  "name": "PM Synth Experiment",
+  "short_name": "PM Experiment",
+  "start_url": "/Pin-Synth/pm-experiment/",
+  "scope": "/Pin-Synth/pm-experiment/",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#fafafa",
