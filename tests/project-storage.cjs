@@ -355,11 +355,25 @@ async function run(){
   const deleteKey='project-catalog:'+toDelete.id;
   await page.evaluate(key=>{
    const remove=IDBObjectStore.prototype.delete,put=IDBObjectStore.prototype.put;
+   const post=Worker.prototype.postMessage;
+   window.checkCloseWarning=()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true}));
    window.catalogWrites=[];
+   window.deleteCloseWarnings=[];
    window.abortDeleteKey=key;
+   Worker.prototype.postMessage=function(message,...args){
+    if(message.op==='remove'&&message.file===window.testDeleteFile){
+     deleteCloseWarnings.push(['archive',checkCloseWarning()]);
+     window.finishArchiveCleanup=()=>post.call(this,message,...args);
+     return;
+    }
+    return post.call(this,message,...args);
+   };
    IDBObjectStore.prototype.delete=function(key){
     const request=remove.call(this,key);
-    if(typeof key==='string'&&key.startsWith('project-catalog:'))catalogWrites.push(['delete',key]);
+    if(key===window.testDeleteKey){
+     catalogWrites.push(['delete',key]);
+     deleteCloseWarnings.push(['catalog',checkCloseWarning()]);
+    }
     if(key===abortDeleteKey){abortDeleteKey=null;this.transaction.abort();}
     return request;
    };
@@ -367,19 +381,36 @@ async function run(){
     if(record?.key?.startsWith('project-catalog:'))catalogWrites.push(['put',record.key]);
     return put.call(this,record,...args);
    };
+   window.testDeleteKey=key;
+   window.restoreWorkerPost=()=>{Worker.prototype.postMessage=post;};
   },deleteKey);
+  const idleCloseWarning=await page.evaluate(()=>checkCloseWarning());
+  assert.equal(idleCloseWarning,false);
   await deleteProject('Renamed Project');
   await page.waitForFunction(()=>document.querySelector('#error')?.textContent.includes('Could not commit project catalog'));
   assert.equal(await projectOption('Renamed Project').count(),1);
   assert.equal(await projectOption('Renamed Project').getAttribute('aria-selected'),'true');
   assert.deepEqual((await snapshot()).projectRecords,beforeDelete.projectRecords);
   assert.ok(Object.hasOwn((await snapshot()).files,toDelete.file));
+  assert.equal(await page.evaluate(()=>checkCloseWarning()),idleCloseWarning);
   await page.evaluate(async file=>{
    catalogWrites.length=0;
+   window.testDeleteFile=file;
    const dir=await (await navigator.storage.getDirectory()).getDirectoryHandle('pin-synth-projects-v2');
    await dir.removeEntry(file);
   },toDelete.file);
-  await deleteProject('Renamed Project');
+  const deleting=deleteProject('Renamed Project');
+  await page.waitForFunction(()=>window.finishArchiveCleanup);
+  assert.equal(await page.evaluate(()=>checkCloseWarning()),true);
+  const closing=page.waitForEvent('dialog');
+  await page.evaluate(()=>{setTimeout(()=>location.reload(),0);});
+  const warning=await closing;
+  assert.equal(warning.type(),'beforeunload');
+  await warning.dismiss();
+  await page.evaluate(()=>{restoreWorkerPost();finishArchiveCleanup();});
+  await deleting;
+  assert.equal(await page.evaluate(()=>checkCloseWarning()),idleCloseWarning);
+  assert.deepEqual(await page.evaluate(()=>deleteCloseWarnings),[['catalog',true],['catalog',true],['archive',true]]);
   await projectOption('Renamed Project').waitFor({state:'detached'});
   assert.deepEqual(await page.evaluate(()=>catalogWrites),[['delete',deleteKey]]);
   assert.deepEqual((await snapshot()).projectRecords,beforeDelete.projectRecords.filter(row=>row.id!==toDelete.id));

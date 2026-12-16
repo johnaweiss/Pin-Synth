@@ -313,7 +313,7 @@ let archiveIO=null;
 const projectTimings=[];
 let projects=[],activeProjectId=null,nextProjectOrder=0,projectsReady=false,projectSwitchBusy=false,projectSaveBusy=false;
 const approve=message=>globalThis.confirm?.(message)===true;
-let projectUiLocked=false,libraryActionBusy=false;
+let projectUiLocked=false,libraryActionBusy=false,projectDeletionPending=false;
 function syncAppLock(){
  for(const root of document.body.querySelectorAll(':scope > :not([data-library-dialog])'))root.inert=libraryActionBusy;
  for(const id of ['instrument','global-menu','global-menu-toggle'])$(id).inert=projectUiLocked||libraryActionBusy;
@@ -3600,8 +3600,11 @@ function projectDeletion(selected){
  const active=activeProjectWorkspace(),keepsOpen=selected.includes(active);
  return {detail:keepsOpen?'\n\n'+active.name+' will stay open as an unsaved project.':'',async remove(){
   const removed=selected.filter(p=>p!==active),draft=keepsOpen?{...active._summary,saved:false}:null;
-  if(draft){persistState();persistSequence(false);}
-  await commitProjectCatalog(draft?[[projectRowKey(active),draft]]:[],removed);
+  projectDeletionPending=true;
+  try{
+   if(draft){persistState();persistSequence(false);}
+   await commitProjectCatalog(draft?[[projectRowKey(active),draft]]:[],removed);
+  }finally{projectDeletionPending=false;}
   if(draft){active._saved=false;active._summary=draft;}
   const deleted=new Set(removed);
   projects=projects.filter(p=>!deleted.has(p));for(const p of removed)liveEditStatuses.delete(p._id);return true;
@@ -4915,7 +4918,7 @@ async function boot(){
   if(draftPatch)restorePreset(draftPatch,false,true,true,true);else{resetPatch();applyEditorSelection();updatePins();updateFrequencyUI();commitPatchChange(null);}
   patchEditBaseline??=patchSignature(currentPreset());
   $('matrix-step-preview').addEventListener('click',()=>setStepPreview(!stepPreviewEnabled));
-  window.addEventListener('beforeunload',event=>{if(!approvedReload&&patchEditDirty()){event.preventDefault();event.returnValue='';}});
+  window.addEventListener('beforeunload',event=>{if(projectDeletionPending||(!approvedReload&&patchEditDirty())){event.preventDefault();event.returnValue='';}});
   $('reverb-unlock').addEventListener('click',toggleReverb);
   $('output-soft-clip').addEventListener('click',toggleOutputSoftClip);
   const centerSlider=$('frequency');

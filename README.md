@@ -121,7 +121,7 @@ Entire app should share behavior and GUI code, panels, powerlist, and other comp
 ### Libraries and projects
 - **Libraries:** saved patches, sequences and envelope profiles, each with search, select, import, export and delete.
 - **Projects:** a project bundles its patches, sequences, draft patch, draft sequence, and undo history. A Demo project is pre-created.
-- Projects can be created, loaded, copied, renamed, deleted, imported and exported as a single MessagePack file. Deleting the open saved project keeps its name and editor open as an unsaved project.
+- Projects can be created, loaded, copied, renamed, deleted, imported and exported as a single MessagePack file. Deleting the open saved project keeps its name and editor open as an unsaved project. The browser asks for confirmation if you try to leave while project deletion or archive cleanup is in progress.
 - Settings can be exported and imported separately.
 
 ### App

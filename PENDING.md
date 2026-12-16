@@ -8,12 +8,6 @@ Record new development tasks assigned in chat here and track them through the sa
 
 ## Saving
 
-### Project deletion and archive cleanup
-
-- **43.** Warn before closing during project deletion.
-  - If the app closes after the catalog deletion commits and before archive cleanup finishes, the project stays deleted and its archive can remain.
-  - Warn the user when they try to close the app while project deletion or archive cleanup is in progress. Reuse the browser's unsaved-changes warning if it fits.
-
 ### App start and new project
 
 - **11.** App start and new project.

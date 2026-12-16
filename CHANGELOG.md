@@ -1,5 +1,9 @@
 # Changelog
 
+## v181 — Project deletion close warning
+
+- The browser warns before closing while a confirmed project deletion or its archive cleanup is in progress.
+
 ## v180 — Oscilloscope CLIP timing
 
 - The Output CLIP light follows the displayed oscilloscope window. A single pre-knee sample above full scale in either channel lights it for that frame.
