@@ -1,0 +1,10 @@
+{
+  "name": "PM Experiment",
+  "short_name": "PM Synth",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#fafafa",
+  "icons": []
+}
