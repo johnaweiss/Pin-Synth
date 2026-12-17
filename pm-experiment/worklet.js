@@ -204,11 +204,16 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
 
         for (let i = 0; i < len; i++) {
           smoothD += (targetD - smoothD) * slew;
+          if (Math.abs(smoothD - targetD) < 1e-6) smoothD = targetD;
+
           const dmVal = dmd > 0 ? lutSine(pmDepthModPhase) : 0;
           const effD = smoothD + dmVal * dmd;
-          const pmVal = (effD !== 0 || dmd !== 0) ? lutSine(pmPhase) : 0;
-          let pmNorm = phase + pmVal * effD;
-          pmNorm -= Math.floor(pmNorm);
+          let pmNorm = phase;
+          if (effD !== 0) {
+            const pmVal = lutSine(pmPhase);
+            pmNorm = phase + pmVal * effD;
+            pmNorm -= Math.floor(pmNorm);
+          }
 
           let sample;
           if (hd > 0) {
@@ -281,12 +286,17 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
           }
 
           smoothD += (targetD - smoothD) * slew;
+          if (Math.abs(smoothD - targetD) < 1e-6) smoothD = targetD;
+
           const dmVal = dmd > 0
             ? (useLut ? lutSine(pmDepthModPhase) : Math.sin(pmDepthModPhase * TWO_PI))
             : 0;
           const effD = smoothD + dmVal * dmd;
-          const pmVal = useLut ? lutSine(pmPhase) : Math.sin(pmPhase * TWO_PI);
-          const fundPhase = wrapPhase(phase + pmVal * effD, useFloor);
+          let fundPhase = phase;
+          if (effD !== 0) {
+            const pmVal = useLut ? lutSine(pmPhase) : Math.sin(pmPhase * TWO_PI);
+            fundPhase = wrapPhase(phase + pmVal * effD, useFloor);
+          }
 
           let sample;
           if (hd > 0 || !useEarlyStop) {

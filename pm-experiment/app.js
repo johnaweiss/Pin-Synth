@@ -7,6 +7,9 @@ const RENDER_DEBOUNCE_MS = 80;
 const MONITOR_INTERVAL_MS = 1000;
 const PM_DEPTH_RAMP_SEC = 0.015;
 
+const VOICE_MIN_HZ = 20;
+const VOICE_MULT = 1000; // 20 * 1000^t -> 20 Hz to 20,000 Hz
+
 const INV_HARM = new Float32Array(11);
 for (let h = 1; h <= 10; h++) {
   INV_HARM[h] = 1 / h;
@@ -89,6 +92,18 @@ const statusEl = document.getElementById('status');
 
 const sinCosPair = new Float32Array(2);
 
+function voiceSliderToHz() {
+  const t = Math.min(1, Math.max(0, parseFloat(freqSlider.value) * 0.001));
+  const hz = VOICE_MIN_HZ * Math.pow(VOICE_MULT, t);
+  return Math.round(hz * FREQ_SCALE) / FREQ_SCALE;
+}
+
+function setVoiceSliderHz(hz) {
+  const clamped = Math.min(VOICE_MIN_HZ * VOICE_MULT, Math.max(VOICE_MIN_HZ, hz));
+  const t = Math.log(clamped / VOICE_MIN_HZ) / Math.log(VOICE_MULT);
+  freqSlider.value = String(Math.round(t * 1000));
+}
+
 function formatHz(hz) {
   return hz >= 1000 ? `${(hz / 1000).toFixed(2)} kHz` : `${hz.toFixed(1)} Hz`;
 }
@@ -96,7 +111,7 @@ function formatHz(hz) {
 function readParams() {
   return {
     vol: parseFloat(volSlider.value),
-    freq: parseFloat(freqSlider.value),
+    freq: voiceSliderToHz(),
     pmDepth: parseFloat(pmDepthSlider.value),
     pmRate: parseFloat(pmRateSlider.value),
     pmDepthModDepth: parseFloat(pmDepthModDepthSlider.value),
@@ -530,9 +545,12 @@ function renderRepeatingBuffer() {
     for (let i = 0; i < count; i++) {
       const dmVal = dmd > 0 ? lutSine(dmrPhase) : 0;
       const effD = curD + dmVal * dmd;
-      const pmVal = (effD !== 0 || dmd !== 0) ? lutSine(pmPhase) : 0;
-      let pmNorm = phase + pmVal * effD;
-      pmNorm -= Math.floor(pmNorm);
+      let pmNorm = phase;
+      if (effD !== 0) {
+        const pmVal = lutSine(pmPhase);
+        pmNorm = phase + pmVal * effD;
+        pmNorm -= Math.floor(pmNorm);
+      }
 
       let sample;
       if (hd > 0) {
@@ -590,7 +608,7 @@ function renderRepeatingBuffer() {
     for (let i = 0; i < count; i++) {
       const dmVal = dmd > 0 ? Math.sin(dmrRad) : 0;
       const effRad = (curD * TWO_PI) + dmVal * dmdRad;
-      const rad = phaseRad + Math.sin(pmRadPhase) * effRad;
+      const rad = effRad !== 0 ? (phaseRad + Math.sin(pmRadPhase) * effRad) : phaseRad;
 
       let sample;
       if (hd > 0) {
@@ -657,7 +675,7 @@ async function ensureAudio() {
       if (!ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== 'function') {
         throw new Error('AudioWorklet requires a secure context (http://localhost or https://).');
       }
-      await ctx.audioWorklet.addModule('./worklet.js?v=10');
+      await ctx.audioWorklet.addModule('./worklet.js?v=11');
       workletReady = true;
     }
     if (ctx.state === 'suspended') {
@@ -711,7 +729,7 @@ async function togglePlay() {
 
 function applyDefaultsToControls() {
   volSlider.value = '0.5';
-  freqSlider.value = '110';
+  setVoiceSliderHz(110);
   pmDepthSlider.value = '0';
   pmRateSlider.value = '0.5';
   pmDepthModDepthSlider.value = '0';
