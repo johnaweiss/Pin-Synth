@@ -227,7 +227,7 @@
         const mQuad = mScaled | 0;
         const mFrac = mScaled - mQuad;
         const mPos = (mQuad & 1) ? (1 - mFrac) : mFrac;
-        const mIdx = ((mPos * qLen) | 0) & qMask;
+        const mIdx = Math.min((mPos * qLen) | 0, qMask);
         const mSign = (mQuad & 2) ? -1 : 1;
         const modVal = mSign * qSine[mIdx] * invMax16;
 
@@ -238,7 +238,7 @@
         const cQuad = cScaled | 0;
         const cFrac = cScaled - cQuad;
         const cPos = (cQuad & 1) ? (1 - cFrac) : cFrac;
-        const cIdx = ((cPos * qLen) | 0) & qMask;
+        const cIdx = Math.min((cPos * qLen) | 0, qMask);
         const cSign = (cQuad & 2) ? -1 : 1;
 
         data[i] = cSign * qSine[cIdx] * invMax16 * 0.5;

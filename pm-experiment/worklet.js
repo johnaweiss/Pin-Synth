@@ -60,7 +60,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
       const quad = scaled | 0;
       const frac = scaled - quad;
       const pos = (quad & 1) ? (1 - frac) : frac;
-      const idx = ((pos * qLen) | 0) & qMask;
+      const idx = Math.min((pos * qLen) | 0, qMask);
       const sign = (quad & 2) ? -1 : 1;
       return sign * qSine[idx] * invMax16;
     }
