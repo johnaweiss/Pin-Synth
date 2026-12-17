@@ -60,6 +60,7 @@ const monitor = {
 };
 
 const playBtn = document.getElementById('playBtn');
+const resetBtn = document.getElementById('resetBtn');
 const copyBtn = document.getElementById('copyBtn');
 const pasteBtn = document.getElementById('pasteBtn');
 const modeButtons = Array.from(document.querySelectorAll('#methodToggle button'));
@@ -915,6 +916,19 @@ async function pasteSettings() {
   flashButton(pasteBtn, 'Pasted', 'Paste');
 }
 
+function resetSliders() {
+  volSlider.value = '0.3';
+  freqSlider.value = '110';
+  pmDepthSlider.value = '0';
+  modFreqSlider.value = '0';
+  modAmpSlider.value = '0';
+  volValEl.textContent = '0.30';
+  if (gainNode && ctx) {
+    gainNode.gain.setTargetAtTime(0.3, ctx.currentTime, 0.01);
+  }
+  onParamInput();
+}
+
 for (let i = 0; i < modeButtons.length; i++) {
   const btn = modeButtons[i];
   btn.addEventListener('click', () => switchMode(btn.dataset.mode));
@@ -930,6 +944,7 @@ for (let i = 0; i < optCheckboxes.length; i++) {
 }
 
 playBtn.addEventListener('click', togglePlay);
+resetBtn.addEventListener('click', resetSliders);
 copyBtn.addEventListener('click', copySettings);
 pasteBtn.addEventListener('click', pasteSettings);
 
