@@ -55,6 +55,8 @@ let workletNode = null;
 let gainNode = null;
 let isPlaying = false;
 let currentMode = 'pure';
+let renderTimer = null;
+const RENDER_DEBOUNCE_MS = 80;
 
 const playBtn = document.getElementById('playBtn');
 const modeButtons = Array.from(document.querySelectorAll('#methodToggle button'));
@@ -143,13 +145,45 @@ function startWorklet() {
   workletNode = node;
 }
 
+function updateStatusText(elapsedMs = null) {
+  const sr = ctx ? ctx.sampleRate : 48000;
+  const freq = parseFloat(freqSlider.value);
+  const modFreq = parseFloat(modFreqSlider.value);
+  const pmDepth = parseFloat(pmDepthSlider.value);
+  const activeCount = optCheckboxes.filter((c) => c.checked).length;
+
+  if (currentMode === 'streaming') {
+    statusEl.textContent = `Per-Sample Mode (${activeCount}/${optCheckboxes.length} artifact-capable optimizations active)\nCarrier: ${freq} Hz | Modulator: ${modFreq.toFixed(1)} Hz | PM Depth: ${pmDepth.toFixed(2)} cycles`;
+    return;
+  }
+
+  const { samples: count, periodMs } = computeRepeatingSampleCount(sr, freq, modFreq, pmDepth);
+  const label = currentMode === 'pure' ? 'Pure Repeating Buffer' : 'Wavetable Pure (1/4-Wave LUT)';
+  const renderNote = elapsedMs !== null ? `rendered in ${elapsedMs} ms` : 'idle (renders on play)';
+  statusEl.textContent = `${label}: ${count.toLocaleString()} samples (${periodMs.toFixed(2)} ms @ ${sr} Hz) ${renderNote}\nCarrier: ${freq} Hz | Modulator: ${modFreq.toFixed(1)} Hz | PM Depth: ${pmDepth.toFixed(2)} cycles`;
+}
+
+function scheduleBufferRender() {
+  if (renderTimer) clearTimeout(renderTimer);
+  if (!isPlaying || currentMode === 'streaming') return;
+  renderTimer = setTimeout(() => {
+    renderTimer = null;
+    renderRepeatingBuffer();
+  }, RENDER_DEBOUNCE_MS);
+}
+
 function renderRepeatingBuffer() {
+  if (!isPlaying || currentMode === 'streaming') {
+    updateStatusText();
+    return;
+  }
+
   const sr = ctx ? ctx.sampleRate : 48000;
   const freq = parseFloat(freqSlider.value);
   const modFreq = parseFloat(modFreqSlider.value);
   const pmDepth = parseFloat(pmDepthSlider.value);
 
-  const { samples: count, periodMs } = computeRepeatingSampleCount(sr, freq, modFreq, pmDepth);
+  const { samples: count } = computeRepeatingSampleCount(sr, freq, modFreq, pmDepth);
 
   if (!audioBuffer || audioBuffer.sampleRate !== sr || audioBuffer.length !== count) {
     audioBuffer = ctx
@@ -178,17 +212,9 @@ function renderRepeatingBuffer() {
   }
 
   const elapsed = (performance.now() - t0).toFixed(2);
-  const activeCount = optCheckboxes.filter((c) => c.checked).length;
+  updateStatusText(elapsed);
 
-  if (currentMode === 'pure') {
-    statusEl.textContent = `Pure Repeating Buffer: ${count.toLocaleString()} samples (${periodMs.toFixed(2)} ms @ ${sr} Hz) rendered in ${elapsed} ms\nCarrier: ${freq} Hz | Modulator: ${modFreq.toFixed(1)} Hz | PM Depth: ${pmDepth.toFixed(2)} cycles`;
-  } else if (currentMode === 'wavetable-pure') {
-    statusEl.textContent = `Wavetable Pure (1/4-Wave LUT): ${count.toLocaleString()} samples (${periodMs.toFixed(2)} ms @ ${sr} Hz) rendered in ${elapsed} ms\nCarrier: ${freq} Hz | Modulator: ${modFreq.toFixed(1)} Hz | PM Depth: ${pmDepth.toFixed(2)} cycles`;
-  } else {
-    statusEl.textContent = `Per-Sample Mode (${activeCount}/${optCheckboxes.length} artifact-capable optimizations active)\nCarrier: ${freq} Hz | Modulator: ${modFreq.toFixed(1)} Hz | PM Depth: ${pmDepth.toFixed(2)} cycles`;
-  }
-
-  if (isPlaying && currentMode !== 'streaming' && ctx && ctx.state === 'running') {
+  if (ctx && ctx.state === 'running') {
     startBufferLoop();
   }
 }
@@ -207,7 +233,6 @@ async function ensureAudio() {
       }
       await ctx.audioWorklet.addModule('./worklet.js');
       workletReady = true;
-      renderRepeatingBuffer();
     }
     if (ctx.state === 'suspended') {
       await ctx.resume();
@@ -220,11 +245,22 @@ async function ensureAudio() {
 }
 
 function applyActiveAudioState() {
+  if (renderTimer) {
+    clearTimeout(renderTimer);
+    renderTimer = null;
+  }
   stopBufferSource();
   disconnectWorklet();
-  if (!isPlaying || !ctx || ctx.state !== 'running') return;
-  if (currentMode !== 'streaming') startBufferLoop();
-  else startWorklet();
+  if (!isPlaying || !ctx || ctx.state !== 'running') {
+    updateStatusText();
+    return;
+  }
+  if (currentMode !== 'streaming') {
+    renderRepeatingBuffer();
+  } else {
+    updateStatusText();
+    startWorklet();
+  }
 }
 
 async function togglePlay() {
@@ -239,6 +275,7 @@ async function togglePlay() {
     playBtn.textContent = 'Play Loop';
     stopBufferSource();
     disconnectWorklet();
+    updateStatusText();
   }
 }
 
@@ -252,7 +289,6 @@ for (const btn of modeButtons) {
       const ok = await ensureAudio();
       if (!ok) return;
     }
-    renderRepeatingBuffer();
     applyActiveAudioState();
   });
 }
@@ -262,7 +298,7 @@ for (const cb of optCheckboxes) {
     if (workletNode) {
       workletNode.port.postMessage({ opts: getSelectedOpts() });
     }
-    renderRepeatingBuffer();
+    updateStatusText();
   });
 }
 
@@ -292,7 +328,8 @@ function onParamInput() {
       workletNode.parameters.get('pmDepth').setTargetAtTime(d, ctx.currentTime, 0.01);
     }
   }
-  renderRepeatingBuffer();
+  updateStatusText();
+  scheduleBufferRender();
 }
 
 freqSlider.addEventListener('input', onParamInput);
@@ -306,4 +343,4 @@ if ('serviceWorker' in navigator) {
 }
 
 syncCheckboxState();
-renderRepeatingBuffer();
+updateStatusText();
