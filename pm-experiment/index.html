@@ -3,67 +3,64 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#fafafa">
+  <meta name="theme-color" content="#18202c">
   <link rel="manifest" href="./manifest.json">
   <title>Exact Repeating PM Cycle vs. Per-Sample Optimizations</title>
   <style>
-.segmented-pill { display: inline-flex; border: 1px solid #bbb; border-radius: 999px; overflow: hidden; background: #fff; }
-    .segmented-pill button { border: none; border-right: 1px solid #bbb; background: transparent; padding: 0.45rem 0.9rem; font-weight: bold; color: #333; border-radius: 0; }
+.segmented-pill { display: inline-flex; border: 1px solid #3c4f6b; border-radius: 999px; overflow: hidden; background: #1d2633; }
+    .segmented-pill button { border: none; border-right: 1px solid #3c4f6b; background: transparent; padding: 0.45rem 0.9rem; font-weight: bold; color: #c8d3e3; border-radius: 0; }
     .segmented-pill button:last-child { border-right: none; }
-    .segmented-pill button.active { background: #222; color: #fff; }
-        body { font-family: sans-serif; max-width: 680px; margin: 1.5rem auto; padding: 0 1rem; color: #222; }
-    h2 { margin: 0 0 0.75rem 0; font-size: 1.15rem; border-bottom: 1px solid #ddd; padding-bottom: 0.35rem; }
-    .controls { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-bottom: 1rem; background: #fafafa; padding: 1rem; border: 1px solid #e0e0e0; border-radius: 4px; }
+    .segmented-pill button.active { background: #3a5170; color: #fff; }
+        body { font-family: sans-serif; max-width: 680px; margin: 1.5rem auto; padding: 0 1rem; background: #18202c; color: #dde4ee; }
+    h2 { margin: 0 0 0.75rem 0; font-size: 1.15rem; border-bottom: 1px solid #2d3a4d; padding-bottom: 0.35rem; }
+    .controls { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-bottom: 1rem; background: #202a38; padding: 1rem; border: 1px solid #303f54; border-radius: 4px; }
     .btn-row { display: flex; flex-wrap: wrap; gap: 0.5rem; width: 100%; align-items: center; }
     .controls label { flex: 1 1 220px; font-size: 0.9rem; }
     input[type="range"] { width: 100%; display: block; margin-top: 0.25rem; }
-    button { padding: 0.5rem 1.1rem; cursor: pointer; font-weight: bold; }
-    .opt-panel { background: #fafafa; padding: 1rem; border: 1px solid #e0e0e0; border-radius: 4px; margin-bottom: 1rem; transition: opacity 0.2s ease; }
+    button { padding: 0.5rem 1.1rem; cursor: pointer; font-weight: bold; background: #283548; color: #dde4ee; border: 1px solid #3c4f6b; border-radius: 4px; }
+    .opt-panel { background: #202a38; padding: 1rem; border: 1px solid #303f54; border-radius: 4px; margin-bottom: 1rem; transition: opacity 0.2s ease; }
     .opt-panel.disabled { opacity: 0.45; }
     .opt-panel h3 { margin: 0 0 0.5rem 0; font-size: 0.95rem; }
     .opt-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.45rem 1rem; }
     .opt-list label { display: flex; align-items: center; gap: 0.45rem; font-size: 0.88rem; cursor: pointer; }
     .opt-panel.disabled label { cursor: not-allowed; }
-    pre { background: #eee; padding: 0.6rem; font-size: 0.82rem; margin: 0; white-space: pre-wrap; }
+    pre { background: #131a24; border: 1px solid #2d3a4d; color: #dde4ee; padding: 0.6rem; font-size: 0.82rem; margin: 0; white-space: pre-wrap; }
   </style>
 </head>
 <body>
   <h2>Exact Repeating PM Period vs. Per-Sample Optimized Synthesis</h2>
 
   <div class="controls">
-  
+
     <div class="btn-row">
       <button id="playBtn">Play Loop</button>
       <div class="segmented-pill" id="methodToggle" role="group" aria-label="Synthesis Method">
-        <button type="button" data-mode="pure" class="active">Pure</button>
+        <button type="button" data-mode="pure" class="active">Math Pure</button>
         <button type="button" data-mode="wavetable-pure">Wavetable Pure</button>
         <button type="button" data-mode="streaming">Streaming</button>
       </div>
-      
+      <button type="button" id="copyBtn">Copy</button>
+      <button type="button" id="pasteBtn">Paste</button>
     </div>
     <label>
       Volume: <span id="volVal">0.30</span>
       <input type="range" id="vol" min="0" max="1" step="0.01" value="0.3">
     </label>
     <label>
-      Carrier Freq: <span id="freqVal">110</span> Hz
+      Voice Freq: <span id="freqVal">110</span> Hz
       <input type="range" id="freq" min="20" max="1000" step="1" value="110">
     </label>
     <label>
-      Modulator Rate: <span id="modFreqVal">55.0</span> Hz
+      PM Depth: <span id="pmDepthVal">1.00</span> cycles
+      <input type="range" id="pmDepth" min="0" max="50" step="0.01" value="1.0">
+    </label>
+    <label>
+      PM Rate: <span id="modFreqVal">55.0</span> Hz
       <input type="range" id="modFreq" min="0.5" max="1000" step="0.1" value="55.0">
     </label>
     <label>
-      Modulator Amplitude (Harmonics): <span id="modAmpVal">0.00</span> harmonics
+      Harmonics: <span id="modAmpVal">0.00</span> harmonics
       <input type="range" id="modAmp" min="0" max="5" step="0.05" value="0">
-    </label>
-    <label>
-      Harmonic Mod Rate: <span id="harmFreqVal">5.0</span> Hz
-      <input type="range" id="harmFreq" min="0.5" max="1000" step="0.1" value="5.0">
-    </label>
-    <label>
-      PM Depth: <span id="pmDepthVal">1.00</span> cycles
-      <input type="range" id="pmDepth" min="0" max="4" step="0.01" value="1.0">
     </label>
   </div>
 
@@ -82,6 +79,6 @@
 
   <pre id="status">Ready.</pre>
 
-  <script src="./app.js?v=5"></script>
+  <script src="./app.js?v=7"></script>
 </body>
 </html>
