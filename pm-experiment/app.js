@@ -59,6 +59,9 @@ const modFreqSlider = document.getElementById('modFreq');
 const modAmpSlider = document.getElementById('modAmp');
 const pmDepthSlider = document.getElementById('pmDepth');
 const statusEl = document.getElementById('status');
+let selectingStatus = false;
+statusEl.addEventListener('pointerdown', () => { selectingStatus = true; });
+window.addEventListener('pointerup', () => { selectingStatus = false; });
 
 function ensureQuarterSine() {
   if (quarterSine) return;
@@ -172,6 +175,7 @@ function formatMonitorLines() {
 }
 
 function sampleMonitor() {
+  if (!isPlaying) return;
   const now = performance.now();
   const dtMs = Math.max(1, now - monitor.lastTickMs);
   monitor.lastTickMs = now;
@@ -214,7 +218,9 @@ function sampleMonitor() {
     };
   }
 
-  updateStatusText();
+  const sel = window.getSelection();
+  const hasSel = sel && !sel.isCollapsed && sel.containsNode(statusEl, true);
+  if (!selectingStatus && !hasSel) updateStatusText();;
 }
 
 function reportError(prefix, err) {
@@ -576,8 +582,8 @@ modAmpSlider.addEventListener('input', onParamInput);
 pmDepthSlider.addEventListener('input', onParamInput);
 
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  navigator.serviceWorker.getRegistrations().then((regs) => {
+    for (const r of regs) r.unregister();
   });
 }
 
