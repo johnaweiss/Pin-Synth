@@ -1,17 +1,9 @@
 const VOICE_COUNT = 10;
 const VOICE_GAIN = 0.5 / VOICE_COUNT;
 const Q_LEN = 1024;
-const Q_SCALE = Q_LEN * 4; // 4096
-const HALF_Q_SCALE = Q_LEN * 2; // 2048
-const TWO_PI = Math.PI * 2;
 const FREQ_SCALE = 10;
 const RENDER_DEBOUNCE_MS = 80;
 const MONITOR_INTERVAL_MS = 1000;
-
-const INV_HARM = new Float32Array(11);
-for (let h = 1; h <= 10; h++) {
-  INV_HARM[h] = 1 / h;
-}
 
 const MODE_LABELS = [
   ['pure', 'Math Pure'],
@@ -19,7 +11,255 @@ const MODE_LABELS = [
   ['streaming', 'Streaming']
 ];
 
+const WORKER_SRC = `
+const VOICE_COUNT = 10;
+const VOICE_GAIN = 0.5 / VOICE_COUNT;
+const Q_LEN = 1024;
+const Q_SCALE = Q_LEN * 4;
+const HALF_Q_SCALE = Q_LEN * 2;
+const TWO_PI = Math.PI * 2;
+
+const INV_HARM = new Float64Array(11);
+for (let h = 1; h <= 10; h++) INV_HARM[h] = 1 / h;
+
 let quarterSine = null;
+function ensureQuarterSine() {
+  if (quarterSine) return quarterSine;
+  const tbl = new Float32Array(Q_LEN + 3);
+  tbl[0] = 0.0;
+  for (let j = 0; j < Q_LEN; j++) {
+    tbl[j + 1] = Math.sin((j / Q_LEN) * Math.PI * 0.5);
+  }
+  tbl[Q_LEN + 1] = 1.0;
+  tbl[Q_LEN + 2] = 1.0;
+  quarterSine = tbl;
+  return tbl;
+}
+
+function unrolledHarmonics(s1, twoC, maxH, lastScale) {
+  const s2 = twoC * s1;
+  if (maxH === 2) return s1 + s2 * lastScale;
+  const s3 = twoC * s2 - s1;
+  if (maxH === 3) return s1 + s2 * 0.5 + s3 * lastScale;
+  const s4 = twoC * s3 - s2;
+  if (maxH === 4) return s1 + s2 * 0.5 + s3 * 0.3333333333333333 + s4 * lastScale;
+  const s5 = twoC * s4 - s3;
+  if (maxH === 5) return s1 + s2 * 0.5 + s3 * 0.3333333333333333 + s4 * 0.25 + s5 * lastScale;
+  const s6 = twoC * s5 - s4;
+  return s1 + s2 * 0.5 + s3 * 0.3333333333333333 + s4 * 0.25 + s5 * 0.2 + s6 * lastScale;
+}
+
+self.onmessage = (e) => {
+  const { id, mode, sr, count, voices } = e.data;
+  const t0 = performance.now();
+  const data = new Float32Array(count);
+  const invSr = 1 / sr;
+  let lutBytes = 0;
+
+  if (mode === 'wavetable-pure') {
+    const q = ensureQuarterSine();
+    lutBytes = q.byteLength;
+
+    for (let v = 0; v < VOICE_COUNT; v++) {
+      const vp = voices[v];
+      const pInc = vp.freq * invSr;
+      const mInc = vp.modFreq * invSr;
+      const pmDepth = vp.pmDepth;
+      const modAmp = vp.modAmp;
+      const first = v === 0;
+      let phase = 0;
+      let modPhase = 0;
+
+      if (pmDepth === 0 && modAmp === 0) {
+        for (let i = 0; i < count; i++) {
+          let u = phase * Q_SCALE;
+          let sign = 1;
+          if (u >= HALF_Q_SCALE) { u -= HALF_Q_SCALE; sign = -1; }
+          if (u > Q_LEN) u = HALF_Q_SCALE - u;
+          const idx = u | 0;
+          const sIdx = idx + 1;
+          const v0 = q[sIdx];
+          const val = sign * (v0 + (q[sIdx + 1] - v0) * (u - idx));
+          if (first) data[i] = val; else data[i] += val;
+          phase += pInc;
+          if (phase >= 1) phase -= 1;
+        }
+      } else if (modAmp === 0) {
+        for (let i = 0; i < count; i++) {
+          let mu = modPhase * Q_SCALE;
+          let mSign = 1;
+          if (mu >= HALF_Q_SCALE) { mu -= HALF_Q_SCALE; mSign = -1; }
+          if (mu > Q_LEN) mu = HALF_Q_SCALE - mu;
+          const mIdx = mu | 0;
+          const msIdx = mIdx + 1;
+          const mv0 = q[msIdx];
+          const modVal = mSign * (mv0 + (q[msIdx + 1] - mv0) * (mu - mIdx));
+
+          let pmNorm = phase + modVal * pmDepth;
+          pmNorm -= Math.floor(pmNorm);
+
+          let u = pmNorm * Q_SCALE;
+          let sign = 1;
+          if (u >= HALF_Q_SCALE) { u -= HALF_Q_SCALE; sign = -1; }
+          if (u > Q_LEN) u = HALF_Q_SCALE - u;
+          const idx = u | 0;
+          const sIdx = idx + 1;
+          const v0 = q[sIdx];
+          const val = sign * (v0 + (q[sIdx + 1] - v0) * (u - idx));
+          if (first) data[i] = val; else data[i] += val;
+
+          phase += pInc;
+          if (phase >= 1) phase -= 1;
+          modPhase += mInc;
+          if (modPhase >= 1) modPhase -= 1;
+        }
+      } else if (pmDepth === 0) {
+        const rawLevel = 1 + modAmp;
+        const level = rawLevel > 6 ? 6 : rawLevel;
+        const maxH = Math.ceil(level) | 0;
+        const rem = level - (maxH - 1);
+        const lastScale = (rem < 1 ? rem : 1) * INV_HARM[maxH];
+
+        for (let i = 0; i < count; i++) {
+          let u = phase * Q_SCALE;
+          let sinSign = 1;
+          let cosSign = 1;
+          if (u >= HALF_Q_SCALE) { u -= HALF_Q_SCALE; sinSign = -1; cosSign = -1; }
+          if (u > Q_LEN) { u = HALF_Q_SCALE - u; cosSign = -cosSign; }
+          const idx = u | 0;
+          const frac = u - idx;
+          const sIdx = idx + 1;
+          const cIdx = Q_LEN + 1 - idx;
+          const s0 = q[sIdx];
+          const c0 = q[cIdx];
+          const s1 = sinSign * (s0 + (q[sIdx + 1] - s0) * frac);
+          const twoC = 2 * cosSign * (c0 + (q[cIdx - 1] - c0) * frac);
+          const val = unrolledHarmonics(s1, twoC, maxH, lastScale);
+          if (first) data[i] = val; else data[i] += val;
+
+          phase += pInc;
+          if (phase >= 1) phase -= 1;
+        }
+      } else {
+        const rawLevel = 1 + modAmp;
+        const level = rawLevel > 6 ? 6 : rawLevel;
+        const maxH = Math.ceil(level) | 0;
+        const rem = level - (maxH - 1);
+        const lastScale = (rem < 1 ? rem : 1) * INV_HARM[maxH];
+
+        for (let i = 0; i < count; i++) {
+          let mu = modPhase * Q_SCALE;
+          let mSign = 1;
+          if (mu >= HALF_Q_SCALE) { mu -= HALF_Q_SCALE; mSign = -1; }
+          if (mu > Q_LEN) mu = HALF_Q_SCALE - mu;
+          const mIdx = mu | 0;
+          const msIdx = mIdx + 1;
+          const mv0 = q[msIdx];
+          const modVal = mSign * (mv0 + (q[msIdx + 1] - mv0) * (mu - mIdx));
+
+          let pmNorm = phase + modVal * pmDepth;
+          pmNorm -= Math.floor(pmNorm);
+
+          let u = pmNorm * Q_SCALE;
+          let sinSign = 1;
+          let cosSign = 1;
+          if (u >= HALF_Q_SCALE) { u -= HALF_Q_SCALE; sinSign = -1; cosSign = -1; }
+          if (u > Q_LEN) { u = HALF_Q_SCALE - u; cosSign = -cosSign; }
+          const idx = u | 0;
+          const frac = u - idx;
+          const sIdx = idx + 1;
+          const cIdx = Q_LEN + 1 - idx;
+          const s0 = q[sIdx];
+          const c0 = q[cIdx];
+          const s1 = sinSign * (s0 + (q[sIdx + 1] - s0) * frac);
+          const twoC = 2 * cosSign * (c0 + (q[cIdx - 1] - c0) * frac);
+          const val = unrolledHarmonics(s1, twoC, maxH, lastScale);
+          if (first) data[i] = val; else data[i] += val;
+
+          phase += pInc;
+          if (phase >= 1) phase -= 1;
+          modPhase += mInc;
+          if (modPhase >= 1) modPhase -= 1;
+        }
+      }
+    }
+  } else {
+    for (let v = 0; v < VOICE_COUNT; v++) {
+      const vp = voices[v];
+      const pIncRad = vp.freq * invSr * TWO_PI;
+      const mIncRad = vp.modFreq * invSr * TWO_PI;
+      const pmRad = vp.pmDepth * TWO_PI;
+      const modAmp = vp.modAmp;
+      const first = v === 0;
+      let phaseRad = 0;
+      let modRad = 0;
+
+      if (vp.pmDepth === 0 && modAmp === 0) {
+        for (let i = 0; i < count; i++) {
+          const val = Math.sin(phaseRad);
+          if (first) data[i] = val; else data[i] += val;
+          phaseRad += pIncRad;
+          if (phaseRad >= TWO_PI) phaseRad -= TWO_PI;
+        }
+      } else if (modAmp === 0) {
+        for (let i = 0; i < count; i++) {
+          const val = Math.sin(phaseRad + Math.sin(modRad) * pmRad);
+          if (first) data[i] = val; else data[i] += val;
+          phaseRad += pIncRad;
+          if (phaseRad >= TWO_PI) phaseRad -= TWO_PI;
+          modRad += mIncRad;
+          if (modRad >= TWO_PI) modRad -= TWO_PI;
+        }
+      } else if (vp.pmDepth === 0) {
+        const rawLevel = 1 + modAmp;
+        const level = rawLevel > 6 ? 6 : rawLevel;
+        const maxH = Math.ceil(level) | 0;
+        const rem = level - (maxH - 1);
+        const lastScale = (rem < 1 ? rem : 1) * INV_HARM[maxH];
+
+        for (let i = 0; i < count; i++) {
+          const s1 = Math.sin(phaseRad);
+          const twoC = 2 * Math.cos(phaseRad);
+          const val = unrolledHarmonics(s1, twoC, maxH, lastScale);
+          if (first) data[i] = val; else data[i] += val;
+          phaseRad += pIncRad;
+          if (phaseRad >= TWO_PI) phaseRad -= TWO_PI;
+        }
+      } else {
+        const rawLevel = 1 + modAmp;
+        const level = rawLevel > 6 ? 6 : rawLevel;
+        const maxH = Math.ceil(level) | 0;
+        const rem = level - (maxH - 1);
+        const lastScale = (rem < 1 ? rem : 1) * INV_HARM[maxH];
+
+        for (let i = 0; i < count; i++) {
+          const rad = phaseRad + Math.sin(modRad) * pmRad;
+          const s1 = Math.sin(rad);
+          const twoC = 2 * Math.cos(rad);
+          const val = unrolledHarmonics(s1, twoC, maxH, lastScale);
+          if (first) data[i] = val; else data[i] += val;
+          phaseRad += pIncRad;
+          if (phaseRad >= TWO_PI) phaseRad -= TWO_PI;
+          modRad += mIncRad;
+          if (modRad >= TWO_PI) modRad -= TWO_PI;
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < count; i++) {
+    data[i] *= VOICE_GAIN;
+  }
+
+  const elapsedMs = performance.now() - t0;
+  self.postMessage({ id, sr, count, elapsedMs, lutBytes, buffer: data.buffer }, [data.buffer]);
+};
+`;
+
+let renderWorker = null;
+let renderJobId = 0;
+let workerLutBytes = 0;
+
 let ctx = null;
 let workletReady = false;
 let audioBuffer = null;
@@ -32,9 +272,23 @@ let renderTimer = null;
 let monitorTimer = null;
 let modeEpoch = 0;
 
-// Cached period metadata (avoids re-running GCD every second)
-let cachedPeriodKey = '';
+// SharedArrayBuffer when crossOriginIsolated, otherwise null (uses postMessage fallback)
+const sharedBuf = (typeof SharedArrayBuffer !== 'undefined' && self.crossOriginIsolated)
+  ? new SharedArrayBuffer(VOICE_COUNT * 4 * 8)
+  : null;
+const sharedParams = sharedBuf ? new Float64Array(sharedBuf) : null;
+
+// Period cache with dirty flag
+let periodDirty = true;
+let cachedPeriodSr = 0;
 let cachedPeriod = { samples: 0, periodMs: 0 };
+
+// Cached monitor text between 1-second ticks
+let cachedMonitorText = '';
+
+// rAF coalescing for slider inputs
+let rafPending = false;
+const dirtyVoices = new Uint8Array(VOICE_COUNT);
 
 const modeAverages = {
   pure: null,
@@ -68,14 +322,40 @@ const pasteBtn = document.getElementById('pasteBtn');
 const modeButtons = Array.from(document.querySelectorAll('#methodToggle button'));
 const optPanel = document.getElementById('optPanel');
 const optCheckboxes = Array.from(document.querySelectorAll('.opt-cb'));
-const audioParamCb = optCheckboxes.find((cb) => cb.dataset.opt === 'audioParam') || null;
 const volSlider = document.getElementById('vol');
 const volValEl = document.getElementById('volVal');
 const voicesRow = document.getElementById('voicesRow');
-const statusEl = document.getElementById('status');
+const stHeaderEl = document.getElementById('stHeader');
+const stSummaryEl = document.getElementById('stSummary');
+const stMonitorEl = document.getElementById('stMonitor');
 
-const sinCosPair = new Float32Array(2);
 const voiceControls = [];
+const voiceParams = new Array(VOICE_COUNT);
+
+function ensureRenderWorker() {
+  if (renderWorker) return renderWorker;
+  const blob = new Blob([WORKER_SRC], { type: 'application/javascript' });
+  const url = URL.createObjectURL(blob);
+  renderWorker = new Worker(url);
+  URL.revokeObjectURL(url);
+  renderWorker.onmessage = (e) => {
+    const { id, sr, count, elapsedMs, lutBytes, buffer } = e.data;
+    if (id !== renderJobId || !isPlaying || currentMode === 'streaming' || !ctx) return;
+    workerLutBytes = lutBytes;
+    if (!audioBuffer || audioBuffer.sampleRate !== sr || audioBuffer.length !== count) {
+      audioBuffer = ctx.createBuffer(1, count, sr);
+    }
+    audioBuffer.copyToChannel(new Float32Array(buffer), 0);
+    monitor.mainCpuMsWindow += elapsedMs;
+    monitor.lastRenderMs = elapsedMs.toFixed(2);
+    monitor.curSynthBytes = getTrackedSynthBytes();
+    updateStatusText();
+    if (ctx.state === 'running') {
+      startBufferLoop();
+    }
+  };
+  return renderWorker;
+}
 
 function buildVoiceControls() {
   const frag = document.createDocumentFragment();
@@ -86,22 +366,20 @@ function buildVoiceControls() {
     col.innerHTML =
       `<h4>Voice ${n}</h4>` +
       `<label>Voice Frequency: <span id="freqVal${n}">110</span> Hz` +
-      `<input type="range" id="freq${n}" min="20" max="1000" step="1" value="110"></label>` +
+      `<input type="range" id="freq${n}" data-voice="${i}" data-param="freq" min="20" max="1000" step="1" value="110"></label>` +
       `<label>PM Depth: <span id="pmDepthVal${n}">0.00</span> cycles` +
-      `<input type="range" id="pmDepth${n}" min="0" max="50" step="0.01" value="0"></label>` +
+      `<input type="range" id="pmDepth${n}" data-voice="${i}" data-param="pmDepth" min="0" max="50" step="0.01" value="0"></label>` +
       `<label>PM Rate: <span id="modFreqVal${n}">0.0</span> Hz` +
-      `<input type="range" id="modFreq${n}" min="0" max="1000" step="0.1" value="0"></label>` +
+      `<input type="range" id="modFreq${n}" data-voice="${i}" data-param="modFreq" min="0" max="1000" step="0.1" value="0"></label>` +
       `<label>Harmonics: <span id="modAmpVal${n}">0.00</span> harmonics` +
-      `<input type="range" id="modAmp${n}" min="0" max="5" step="0.05" value="0"></label>`;
+      `<input type="range" id="modAmp${n}" data-voice="${i}" data-param="modAmp" min="0" max="5" step="0.05" value="0"></label>`;
     frag.appendChild(col);
   }
   voicesRow.appendChild(frag);
 
   for (let i = 0; i < VOICE_COUNT; i++) {
     const n = i + 1;
-    const vc = {
-      index: i,
-      num: n,
+    voiceControls.push({
       freqSlider: document.getElementById(`freq${n}`),
       pmDepthSlider: document.getElementById(`pmDepth${n}`),
       modFreqSlider: document.getElementById(`modFreq${n}`),
@@ -110,90 +388,71 @@ function buildVoiceControls() {
       pmDepthValEl: document.getElementById(`pmDepthVal${n}`),
       modFreqValEl: document.getElementById(`modFreqVal${n}`),
       modAmpValEl: document.getElementById(`modAmpVal${n}`)
-    };
-    const handler = () => onVoiceInput(i);
-    vc.freqSlider.addEventListener('input', handler);
-    vc.pmDepthSlider.addEventListener('input', handler);
-    vc.modFreqSlider.addEventListener('input', handler);
-    vc.modAmpSlider.addEventListener('input', handler);
-    voiceControls.push(vc);
+    });
+    voiceParams[i] = { freq: 110, pmDepth: 0, modFreq: 0, modAmp: 0 };
+    writeSharedVoice(i);
   }
+
+  // Single delegated listener for all 40 voice sliders
+  voicesRow.addEventListener('input', (e) => {
+    const el = e.target;
+    if (!el || el.tagName !== 'INPUT') return;
+    const v = parseInt(el.dataset.voice, 10);
+    if (Number.isNaN(v)) return;
+    const param = el.dataset.param;
+    const val = parseFloat(el.value);
+    voiceParams[v][param] = val;
+    if (param !== 'modAmp') periodDirty = true;
+    dirtyVoices[v] = 1;
+    if (!rafPending) {
+      rafPending = true;
+      requestAnimationFrame(flushDirtyVoices);
+    }
+  });
 }
 
-function readVoiceParams(i) {
+function writeSharedVoice(i) {
+  if (!sharedParams) return;
+  const vp = voiceParams[i];
+  const base = i * 4;
+  sharedParams[base] = vp.freq;
+  sharedParams[base + 1] = vp.pmDepth;
+  sharedParams[base + 2] = vp.modFreq;
+  sharedParams[base + 3] = vp.modAmp;
+}
+
+function updateVoiceLabels(i) {
   const vc = voiceControls[i];
-  return {
-    freq: parseFloat(vc.freqSlider.value),
-    pmDepth: parseFloat(vc.pmDepthSlider.value),
-    modFreq: parseFloat(vc.modFreqSlider.value),
-    modAmp: parseFloat(vc.modAmpSlider.value)
-  };
-}
-
-function readAllVoiceParams() {
-  const list = new Array(VOICE_COUNT);
-  for (let i = 0; i < VOICE_COUNT; i++) {
-    list[i] = readVoiceParams(i);
-  }
-  return list;
-}
-
-function updateVoiceLabels(i, vp) {
-  const vc = voiceControls[i];
+  const vp = voiceParams[i];
   vc.freqValEl.textContent = vp.freq;
   vc.pmDepthValEl.textContent = vp.pmDepth.toFixed(2);
   vc.modFreqValEl.textContent = vp.modFreq.toFixed(1);
   vc.modAmpValEl.textContent = vp.modAmp.toFixed(2);
 }
 
-function ensureQuarterSine() {
-  if (quarterSine) return;
+function flushDirtyVoices() {
+  rafPending = false;
   const t0 = performance.now();
-  const tbl = new Float32Array(Q_LEN + 2);
-  for (let j = 0; j < Q_LEN; j++) {
-    tbl[j] = Math.sin((j / Q_LEN) * Math.PI * 0.5);
+  for (let i = 0; i < VOICE_COUNT; i++) {
+    if (!dirtyVoices[i]) continue;
+    dirtyVoices[i] = 0;
+    updateVoiceLabels(i);
+    if (sharedParams) {
+      writeSharedVoice(i);
+    } else if (workletNode) {
+      const vp = voiceParams[i];
+      workletNode.port.postMessage({
+        voice: i,
+        freq: vp.freq,
+        modFreq: vp.modFreq,
+        modAmp: vp.modAmp,
+        pmDepth: vp.pmDepth
+      });
+    }
   }
-  tbl[Q_LEN] = 1.0;
-  tbl[Q_LEN + 1] = 1.0;
-  quarterSine = tbl;
   monitor.mainCpuMsWindow += (performance.now() - t0);
-}
-
-function lutSine(t) {
-  let u = t * Q_SCALE;
-  let sign = 1;
-  if (u >= HALF_Q_SCALE) {
-    u -= HALF_Q_SCALE;
-    sign = -1;
-  }
-  if (u > Q_LEN) {
-    u = HALF_Q_SCALE - u;
-  }
-  const idx = u | 0;
-  const v0 = quarterSine[idx];
-  return sign * (v0 + (quarterSine[idx + 1] - v0) * (u - idx));
-}
-
-function lutSinCos(t, outPair) {
-  let u = t * Q_SCALE;
-  let sinSign = 1;
-  let cosSign = 1;
-  if (u >= HALF_Q_SCALE) {
-    u -= HALF_Q_SCALE;
-    sinSign = -1;
-    cosSign = -1;
-  }
-  if (u > Q_LEN) {
-    u = HALF_Q_SCALE - u;
-    cosSign = -cosSign;
-  }
-  const idx = u | 0;
-  const frac = u - idx;
-  const s0 = quarterSine[idx];
-  const cIdx = Q_LEN - idx;
-  const c0 = quarterSine[cIdx];
-  outPair[0] = sinSign * (s0 + (quarterSine[idx + 1] - s0) * frac);
-  outPair[1] = cIdx > 0 ? cosSign * (c0 + (quarterSine[cIdx - 1] - c0) * frac) : 0;
+  updateStatusText();
+  scheduleBufferRender();
 }
 
 function gcdInt(a, b) {
@@ -207,18 +466,12 @@ function gcdInt(a, b) {
   return a || 1;
 }
 
-function computeRepeatingSampleCount(sr, voices) {
-  let key = `${sr}`;
-  for (let i = 0; i < VOICE_COUNT; i++) {
-    const vp = voices[i];
-    key += `|${vp.freq},${vp.pmDepth > 0 ? vp.modFreq : 0}`;
-  }
-  if (key === cachedPeriodKey) return cachedPeriod;
-
+function computeRepeatingSampleCount(sr) {
+  if (!periodDirty && sr === cachedPeriodSr) return cachedPeriod;
   const srScaled = Math.round(sr * FREQ_SCALE);
   let g = 0;
   for (let i = 0; i < VOICE_COUNT; i++) {
-    const vp = voices[i];
+    const vp = voiceParams[i];
     const fScaled = Math.round(vp.freq * FREQ_SCALE);
     g = g === 0 ? fScaled : gcdInt(g, fScaled);
     if (vp.pmDepth > 0 && vp.modFreq > 0) {
@@ -226,7 +479,8 @@ function computeRepeatingSampleCount(sr, voices) {
     }
   }
   const samples = srScaled / gcdInt(srScaled, g || 1);
-  cachedPeriodKey = key;
+  cachedPeriodSr = sr;
+  periodDirty = false;
   cachedPeriod = { samples, periodMs: (samples / sr) * 1000 };
   return cachedPeriod;
 }
@@ -242,7 +496,7 @@ function getTrackedSynthBytes() {
   const bufBytes = audioBuffer
     ? audioBuffer.length * audioBuffer.numberOfChannels * 4
     : 0;
-  const lutBytes = quarterSine ? quarterSine.byteLength : 0;
+  const lutBytes = currentMode === 'wavetable-pure' ? workerLutBytes : 0;
   const workletBytes = (currentMode === 'streaming' && workletNode) ? monitor.workletMemBytes : 0;
   return bufBytes + lutBytes + workletBytes;
 }
@@ -277,6 +531,7 @@ function resetMonitor() {
   monitor.sumWorkletCpuPct = 0;
   monitor.sumCpuPct = 0;
   monitor.lastRenderMs = null;
+  refreshMonitorText();
 }
 
 function resetMetrics() {
@@ -286,7 +541,7 @@ function resetMetrics() {
   resetMonitor();
 }
 
-function formatMonitorLines() {
+function refreshMonitorText() {
   const n = monitor.samples;
   const avgSynth = n > 0 ? monitor.sumSynthBytes / n : monitor.curSynthBytes;
   const avgCpu = n > 0 ? monitor.sumCpuPct / n : 0;
@@ -310,10 +565,10 @@ function formatMonitorLines() {
     return `  ${label}: ${formatBytes(avg.synthBytes)} synth | JS Heap: ${formatBytes(avg.heapBytes)} | CPU: ${avg.cpuPct.toFixed(2)}%`;
   });
 
-  return `${ramLine}\n${cpuLine}\nRecent Averages:\n${avgLines.join('\n')}`;
+  cachedMonitorText = `${ramLine}\n${cpuLine}\nRecent Averages:\n${avgLines.join('\n')}`;
+  stMonitorEl.textContent = cachedMonitorText;
 }
 
-// Only runs while playing (timer is stopped whenever playback stops)
 function sampleMonitor() {
   const now = performance.now();
   const dtMs = Math.max(1, now - monitor.lastTickMs);
@@ -355,12 +610,12 @@ function sampleMonitor() {
     cpuPct: monitor.sumCpuPct / monitor.samples
   };
 
-  updateStatusText();
+  refreshMonitorText();
 }
 
 function reportError(prefix, err) {
   const msg = err && err.message ? err.message : String(err);
-  statusEl.textContent = `${prefix}: ${msg}`;
+  stHeaderEl.textContent = `${prefix}: ${msg}`;
 }
 
 function getSelectedOpts() {
@@ -404,6 +659,7 @@ function disconnectWorklet() {
 
 async function resetModeResources() {
   stopMonitorTimer();
+  renderJobId++;
   if (renderTimer) {
     clearTimeout(renderTimer);
     renderTimer = null;
@@ -411,7 +667,7 @@ async function resetModeResources() {
   stopBufferSource();
   disconnectWorklet();
   audioBuffer = null;
-  quarterSine = null;
+  workerLutBytes = 0;
   workletReady = false;
   gainNode = null;
 
@@ -465,17 +721,12 @@ function startWorklet() {
         reportError('Worklet process() error', d.error);
       }
     };
-    const voices = readAllVoiceParams();
-    const t = ctx.currentTime;
-    for (let i = 0; i < VOICE_COUNT; i++) {
-      const n = i + 1;
-      const vp = voices[i];
-      node.parameters.get(`freq${n}`).setValueAtTime(vp.freq, t);
-      node.parameters.get(`modFreq${n}`).setValueAtTime(vp.modFreq, t);
-      node.parameters.get(`modAmp${n}`).setValueAtTime(vp.modAmp, t);
-      node.parameters.get(`pmDepth${n}`).setValueAtTime(vp.pmDepth, t);
+    if (sharedBuf) {
+      for (let i = 0; i < VOICE_COUNT; i++) writeSharedVoice(i);
+      node.port.postMessage({ opts: getSelectedOpts(), sharedBuf, voices: voiceParams, snap: true });
+    } else {
+      node.port.postMessage({ opts: getSelectedOpts(), voices: voiceParams, snap: true });
     }
-    node.port.postMessage({ opts: getSelectedOpts(), voices });
     node.connect(gainNode);
     workletNode = node;
   } catch (err) {
@@ -486,35 +737,27 @@ function startWorklet() {
 
 function updateStatusText() {
   const sr = ctx ? ctx.sampleRate : 48000;
-  const voices = readAllVoiceParams();
   let activePm = 0;
   let activeHarm = 0;
   for (let i = 0; i < VOICE_COUNT; i++) {
-    if (voices[i].pmDepth > 0) activePm++;
-    if (voices[i].modAmp > 0) activeHarm++;
+    if (voiceParams[i].pmDepth > 0) activePm++;
+    if (voiceParams[i].modAmp > 0) activeHarm++;
   }
-  const summaryLine = `Voices: ${VOICE_COUNT} | Active PM: ${activePm}/${VOICE_COUNT} | Active Harmonics: ${activeHarm}/${VOICE_COUNT}`;
-  const monLines = formatMonitorLines();
+  stSummaryEl.textContent = `Voices: ${VOICE_COUNT} | Active PM: ${activePm}/${VOICE_COUNT} | Active Harmonics: ${activeHarm}/${VOICE_COUNT}`;
 
   if (currentMode === 'streaming') {
     let activeCount = 0;
     for (let i = 0; i < optCheckboxes.length; i++) {
       if (optCheckboxes[i].checked) activeCount++;
     }
-    statusEl.textContent =
-      `Per-Sample Mode (${activeCount}/${optCheckboxes.length} artifact-capable optimizations active)\n` +
-      `${summaryLine}\n` +
-      monLines;
+    stHeaderEl.textContent = `Per-Sample Mode (${activeCount}/${optCheckboxes.length} artifact-capable optimizations active)`;
     return;
   }
 
-  const { samples: count, periodMs } = computeRepeatingSampleCount(sr, voices);
+  const { samples: count, periodMs } = computeRepeatingSampleCount(sr);
   const label = currentMode === 'pure' ? 'Math Pure Repeating Buffer' : 'Wavetable Pure (1/4-Wave LUT)';
   const renderNote = monitor.lastRenderMs !== null ? `rendered in ${monitor.lastRenderMs} ms` : 'idle (renders on play)';
-  statusEl.textContent =
-    `${label}: ${count.toLocaleString()} samples (${periodMs.toFixed(2)} ms @ ${sr} Hz) ${renderNote}\n` +
-    `${summaryLine}\n` +
-    monLines;
+  stHeaderEl.textContent = `${label}: ${count.toLocaleString()} samples (${periodMs.toFixed(2)} ms @ ${sr} Hz) ${renderNote}`;
 }
 
 function scheduleBufferRender() {
@@ -527,207 +770,17 @@ function scheduleBufferRender() {
 }
 
 function renderRepeatingBuffer() {
-  const t0 = performance.now();
   const sr = ctx.sampleRate;
-  const voices = readAllVoiceParams();
-  const { samples: count } = computeRepeatingSampleCount(sr, voices);
-
-  if (!audioBuffer || audioBuffer.sampleRate !== sr || audioBuffer.length !== count) {
-    audioBuffer = ctx.createBuffer(1, count, sr);
-  }
-
-  const data = audioBuffer.getChannelData(0);
-  data.fill(0);
-  const invSr = 1 / sr;
-
-  if (currentMode === 'wavetable-pure') {
-    ensureQuarterSine();
-
-    for (let v = 0; v < VOICE_COUNT; v++) {
-      const vp = voices[v];
-      const freq = vp.freq;
-      const modFreq = vp.modFreq;
-      const modAmp = vp.modAmp;
-      const pmDepth = vp.pmDepth;
-      const pInc = freq * invSr;
-      const mInc = modFreq * invSr;
-      let phase = 0;
-      let modPhase = 0;
-
-      if (pmDepth === 0 && modAmp === 0) {
-        for (let i = 0; i < count; i++) {
-          data[i] += lutSine(phase) * VOICE_GAIN;
-          phase += pInc;
-          if (phase >= 1) phase -= 1;
-        }
-      } else if (modAmp === 0) {
-        for (let i = 0; i < count; i++) {
-          const modVal = lutSine(modPhase);
-          let pmNorm = phase + modVal * pmDepth;
-          pmNorm -= Math.floor(pmNorm);
-          data[i] += lutSine(pmNorm) * VOICE_GAIN;
-          phase += pInc;
-          if (phase >= 1) phase -= 1;
-          modPhase += mInc;
-          if (modPhase >= 1) modPhase -= 1;
-        }
-      } else if (pmDepth === 0) {
-        const rawLevel = 1 + modAmp;
-        const level = rawLevel > 10 ? 10 : rawLevel;
-        const maxH = Math.ceil(level) | 0;
-        const rem = level - (maxH - 1);
-        const lastW = rem < 1 ? rem : 1;
-
-        for (let i = 0; i < count; i++) {
-          lutSinCos(phase, sinCosPair);
-          const s1 = sinCosPair[0];
-          const twoC = 2 * sinCosPair[1];
-          let prev2 = 0;
-          let prev1 = s1;
-          let sample = s1;
-
-          for (let h = 2; h < maxH; h++) {
-            const sH = twoC * prev1 - prev2;
-            prev2 = prev1;
-            prev1 = sH;
-            sample += sH * INV_HARM[h];
-          }
-          const sLast = twoC * prev1 - prev2;
-          sample += lastW * sLast * INV_HARM[maxH];
-
-          data[i] += sample * VOICE_GAIN;
-          phase += pInc;
-          if (phase >= 1) phase -= 1;
-        }
-      } else {
-        const rawLevel = 1 + modAmp;
-        const level = rawLevel > 10 ? 10 : rawLevel;
-        const maxH = Math.ceil(level) | 0;
-        const rem = level - (maxH - 1);
-        const lastW = rem < 1 ? rem : 1;
-
-        for (let i = 0; i < count; i++) {
-          const modVal = lutSine(modPhase);
-          let pmNorm = phase + modVal * pmDepth;
-          pmNorm -= Math.floor(pmNorm);
-
-          lutSinCos(pmNorm, sinCosPair);
-          const s1 = sinCosPair[0];
-          const twoC = 2 * sinCosPair[1];
-          let prev2 = 0;
-          let prev1 = s1;
-          let sample = s1;
-
-          for (let h = 2; h < maxH; h++) {
-            const sH = twoC * prev1 - prev2;
-            prev2 = prev1;
-            prev1 = sH;
-            sample += sH * INV_HARM[h];
-          }
-          const sLast = twoC * prev1 - prev2;
-          sample += lastW * sLast * INV_HARM[maxH];
-
-          data[i] += sample * VOICE_GAIN;
-          phase += pInc;
-          if (phase >= 1) phase -= 1;
-          modPhase += mInc;
-          if (modPhase >= 1) modPhase -= 1;
-        }
-      }
-    }
-  } else {
-    // Math Pure mode: pre-multiply by 2*pi to eliminate per-sample wrapping and * TWO_PI
-    for (let v = 0; v < VOICE_COUNT; v++) {
-      const vp = voices[v];
-      const freq = vp.freq;
-      const modFreq = vp.modFreq;
-      const modAmp = vp.modAmp;
-      const pmDepth = vp.pmDepth;
-      const pIncRad = freq * invSr * TWO_PI;
-      const mIncRad = modFreq * invSr * TWO_PI;
-      const pmRad = pmDepth * TWO_PI;
-      let phaseRad = 0;
-      let modRad = 0;
-
-      if (pmDepth === 0 && modAmp === 0) {
-        for (let i = 0; i < count; i++) {
-          data[i] += Math.sin(phaseRad) * VOICE_GAIN;
-          phaseRad += pIncRad;
-        }
-      } else if (modAmp === 0) {
-        for (let i = 0; i < count; i++) {
-          data[i] += Math.sin(phaseRad + Math.sin(modRad) * pmRad) * VOICE_GAIN;
-          phaseRad += pIncRad;
-          modRad += mIncRad;
-        }
-      } else if (pmDepth === 0) {
-        const rawLevel = 1 + modAmp;
-        const level = rawLevel > 10 ? 10 : rawLevel;
-        const maxH = Math.ceil(level) | 0;
-        const rem = level - (maxH - 1);
-        const lastW = rem < 1 ? rem : 1;
-
-        for (let i = 0; i < count; i++) {
-          const s1 = Math.sin(phaseRad);
-          const twoC = 2 * Math.cos(phaseRad);
-          let prev2 = 0;
-          let prev1 = s1;
-          let sample = s1;
-
-          for (let h = 2; h < maxH; h++) {
-            const sH = twoC * prev1 - prev2;
-            prev2 = prev1;
-            prev1 = sH;
-            sample += sH * INV_HARM[h];
-          }
-          const sLast = twoC * prev1 - prev2;
-          sample += lastW * sLast * INV_HARM[maxH];
-
-          data[i] += sample * VOICE_GAIN;
-          phaseRad += pIncRad;
-        }
-      } else {
-        const rawLevel = 1 + modAmp;
-        const level = rawLevel > 10 ? 10 : rawLevel;
-        const maxH = Math.ceil(level) | 0;
-        const rem = level - (maxH - 1);
-        const lastW = rem < 1 ? rem : 1;
-
-        for (let i = 0; i < count; i++) {
-          const modVal = Math.sin(modRad);
-          const rad = phaseRad + modVal * pmRad;
-          const s1 = Math.sin(rad);
-          const twoC = 2 * Math.cos(rad);
-          let prev2 = 0;
-          let prev1 = s1;
-          let sample = s1;
-
-          for (let h = 2; h < maxH; h++) {
-            const sH = twoC * prev1 - prev2;
-            prev2 = prev1;
-            prev1 = sH;
-            sample += sH * INV_HARM[h];
-          }
-          const sLast = twoC * prev1 - prev2;
-          sample += lastW * sLast * INV_HARM[maxH];
-
-          data[i] += sample * VOICE_GAIN;
-          phaseRad += pIncRad;
-          modRad += mIncRad;
-        }
-      }
-    }
-  }
-
-  const elapsedMs = performance.now() - t0;
-  monitor.mainCpuMsWindow += elapsedMs;
-  monitor.lastRenderMs = elapsedMs.toFixed(2);
-  monitor.curSynthBytes = getTrackedSynthBytes();
-  updateStatusText();
-
-  if (ctx.state === 'running') {
-    startBufferLoop();
-  }
+  const { samples: count } = computeRepeatingSampleCount(sr);
+  const worker = ensureRenderWorker();
+  const id = ++renderJobId;
+  worker.postMessage({
+    id,
+    mode: currentMode,
+    sr,
+    count,
+    voices: voiceParams
+  });
 }
 
 async function ensureAudio() {
@@ -744,7 +797,7 @@ async function ensureAudio() {
       if (!ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== 'function') {
         throw new Error('AudioWorklet requires a secure context (http://localhost or https://).');
       }
-      await ctx.audioWorklet.addModule('./worklet.js?v=9');
+      await ctx.audioWorklet.addModule('./worklet.js?v=11');
       workletReady = true;
     }
     if (ctx.state === 'suspended') {
@@ -787,6 +840,7 @@ async function togglePlay() {
     startMonitorTimer();
   } else {
     isPlaying = false;
+    renderJobId++;
     stopMonitorTimer();
     playBtn.textContent = 'Play Loop';
     stopBufferSource();
@@ -817,7 +871,7 @@ function formatTomlSettings() {
     `vol = ${parseFloat(volSlider.value).toFixed(2)}`
   ];
   for (let i = 0; i < VOICE_COUNT; i++) {
-    const vp = readVoiceParams(i);
+    const vp = voiceParams[i];
     lines.push(
       '',
       `[voice${i + 1}]`,
@@ -947,21 +1001,14 @@ async function copySettings() {
 }
 
 function syncAllVoicesToAudio(includeOpts) {
-  const voices = readAllVoiceParams();
-  if (workletNode && ctx) {
-    const msg = includeOpts ? { opts: getSelectedOpts(), voices } : { voices };
-    workletNode.port.postMessage(msg);
-    if (audioParamCb && audioParamCb.checked) {
-      const t = ctx.currentTime;
-      for (let i = 0; i < VOICE_COUNT; i++) {
-        const n = i + 1;
-        const vp = voices[i];
-        workletNode.parameters.get(`freq${n}`).setTargetAtTime(vp.freq, t, 0.01);
-        workletNode.parameters.get(`modFreq${n}`).setTargetAtTime(vp.modFreq, t, 0.01);
-        workletNode.parameters.get(`modAmp${n}`).setTargetAtTime(vp.modAmp, t, 0.01);
-        workletNode.parameters.get(`pmDepth${n}`).setTargetAtTime(vp.pmDepth, t, 0.01);
-      }
+  if (sharedParams) {
+    for (let i = 0; i < VOICE_COUNT; i++) writeSharedVoice(i);
+    if (includeOpts && workletNode) {
+      workletNode.port.postMessage({ opts: getSelectedOpts() });
     }
+  } else if (workletNode) {
+    const msg = includeOpts ? { opts: getSelectedOpts(), voices: voiceParams } : { voices: voiceParams };
+    workletNode.port.postMessage(msg);
   }
   updateStatusText();
   scheduleBufferRender();
@@ -990,24 +1037,32 @@ async function pasteSettings() {
     const pv = parsed.voices[i];
     if (!pv) continue;
     const vc = voiceControls[i];
+    const vp = voiceParams[i];
     if (typeof pv.freq === 'number') {
-      vc.freqSlider.value = String(clampSlider(vc.freqSlider, pv.freq));
+      vp.freq = clampSlider(vc.freqSlider, pv.freq);
+      vc.freqSlider.value = String(vp.freq);
     }
     if (typeof pv.pmDepth === 'number') {
-      vc.pmDepthSlider.value = String(clampSlider(vc.pmDepthSlider, pv.pmDepth));
+      vp.pmDepth = clampSlider(vc.pmDepthSlider, pv.pmDepth);
+      vc.pmDepthSlider.value = String(vp.pmDepth);
     }
     if (typeof pv.pmRate === 'number') {
-      vc.modFreqSlider.value = String(clampSlider(vc.modFreqSlider, pv.pmRate));
+      vp.modFreq = clampSlider(vc.modFreqSlider, pv.pmRate);
+      vc.modFreqSlider.value = String(vp.modFreq);
     } else if (typeof pv.modFreq === 'number') {
-      vc.modFreqSlider.value = String(clampSlider(vc.modFreqSlider, pv.modFreq));
+      vp.modFreq = clampSlider(vc.modFreqSlider, pv.modFreq);
+      vc.modFreqSlider.value = String(vp.modFreq);
     }
     if (typeof pv.harmonics === 'number') {
-      vc.modAmpSlider.value = String(clampSlider(vc.modAmpSlider, pv.harmonics));
+      vp.modAmp = clampSlider(vc.modAmpSlider, pv.harmonics);
+      vc.modAmpSlider.value = String(vp.modAmp);
     } else if (typeof pv.modAmp === 'number') {
-      vc.modAmpSlider.value = String(clampSlider(vc.modAmpSlider, pv.modAmp));
+      vp.modAmp = clampSlider(vc.modAmpSlider, pv.modAmp);
+      vc.modAmpSlider.value = String(vp.modAmp);
     }
-    updateVoiceLabels(i, readVoiceParams(i));
+    updateVoiceLabels(i);
   }
+  periodDirty = true;
 
   for (let i = 0; i < optCheckboxes.length; i++) {
     const cb = optCheckboxes[i];
@@ -1035,41 +1090,20 @@ function resetSliders() {
   }
   for (let i = 0; i < VOICE_COUNT; i++) {
     const vc = voiceControls[i];
+    const vp = voiceParams[i];
+    vp.freq = 110;
+    vp.pmDepth = 0;
+    vp.modFreq = 0;
+    vp.modAmp = 0;
     vc.freqSlider.value = '110';
     vc.pmDepthSlider.value = '0';
     vc.modFreqSlider.value = '0';
     vc.modAmpSlider.value = '0';
-    updateVoiceLabels(i, readVoiceParams(i));
+    updateVoiceLabels(i);
   }
+  periodDirty = true;
   syncAllVoicesToAudio(false);
   monitor.mainCpuMsWindow += (performance.now() - t0);
-}
-
-function onVoiceInput(i) {
-  const t0 = performance.now();
-  const vp = readVoiceParams(i);
-  updateVoiceLabels(i, vp);
-
-  if (workletNode && ctx) {
-    workletNode.port.postMessage({
-      voice: i,
-      freq: vp.freq,
-      modFreq: vp.modFreq,
-      modAmp: vp.modAmp,
-      pmDepth: vp.pmDepth
-    });
-    if (audioParamCb && audioParamCb.checked) {
-      const n = i + 1;
-      const t = ctx.currentTime;
-      workletNode.parameters.get(`freq${n}`).setTargetAtTime(vp.freq, t, 0.01);
-      workletNode.parameters.get(`modFreq${n}`).setTargetAtTime(vp.modFreq, t, 0.01);
-      workletNode.parameters.get(`modAmp${n}`).setTargetAtTime(vp.modAmp, t, 0.01);
-      workletNode.parameters.get(`pmDepth${n}`).setTargetAtTime(vp.pmDepth, t, 0.01);
-    }
-  }
-  monitor.mainCpuMsWindow += (performance.now() - t0);
-  updateStatusText();
-  scheduleBufferRender();
 }
 
 for (let i = 0; i < modeButtons.length; i++) {
