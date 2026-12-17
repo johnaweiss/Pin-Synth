@@ -88,15 +88,16 @@
     }
 
     function computeRepeatingSampleCount(sr, freq, modFreq, pmDepth) {
+      const srScaled = Math.round(sr * FREQ_SCALE);
       if (pmDepth === 0 || modFreq === 0) {
-        const samples = Math.max(1, Math.round(sr / freq));
+        const fScaled = Math.round(freq * FREQ_SCALE);
+        const samples = srScaled / gcdInt(srScaled, fScaled);
         return { samples, periodMs: (samples / sr) * 1000 };
       }
       const fScaled = Math.round(freq * FREQ_SCALE);
       const mScaled = Math.round(modFreq * FREQ_SCALE);
       const g = gcdInt(fScaled, mScaled);
-      const periodSec = FREQ_SCALE / g;
-      const samples = Math.max(1, Math.round(periodSec * sr));
+      const samples = srScaled / gcdInt(srScaled, g);
       return { samples, periodMs: (samples / sr) * 1000 };
     }
 
