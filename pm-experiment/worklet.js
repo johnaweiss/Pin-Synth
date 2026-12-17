@@ -212,8 +212,8 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
 
           let sample;
           if (hd > 0) {
-            const harmVal = lutSine(harmPhase);
-            const rawLevel = 1 + harmVal * hd;
+            const harm01 = 0.5 * (1 + lutSine(harmPhase));
+            const rawLevel = 1 + harm01 * hd;
             if (rawLevel <= 1) {
               sample = lutSine(pmNorm);
             } else {
@@ -290,8 +290,8 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
 
           let sample;
           if (hd > 0 || !useEarlyStop) {
-            const harmVal = useLut ? lutSine(harmPhase) : Math.sin(harmPhase * TWO_PI);
-            const rawLevel = 1 + harmVal * hd;
+            const harm01 = 0.5 * (1 + (useLut ? lutSine(harmPhase) : Math.sin(harmPhase * TWO_PI)));
+            const rawLevel = 1 + harm01 * hd;
             const level = rawLevel < 1 ? 1 : (rawLevel > 10 ? 10 : rawLevel);
             const maxH = useEarlyStop ? (Math.ceil(level) | 0) : 10;
 

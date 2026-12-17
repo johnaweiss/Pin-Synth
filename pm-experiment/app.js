@@ -7,10 +7,6 @@ const RENDER_DEBOUNCE_MS = 80;
 const MONITOR_INTERVAL_MS = 1000;
 const PM_DEPTH_RAMP_SEC = 0.015;
 
-const VOICE_MIN_HZ = 20;
-const MOD_MIN_HZ = 0.5;
-const MAX_HZ = 20000;
-
 const INV_HARM = new Float32Array(11);
 for (let h = 1; h <= 10; h++) {
   INV_HARM[h] = 1 / h;
@@ -66,6 +62,7 @@ const monitor = {
 
 const playBtn = document.getElementById('playBtn');
 const resetBtn = document.getElementById('resetBtn');
+const copyBtn = document.getElementById('copyBtn');
 const modeButtons = Array.from(document.querySelectorAll('#methodToggle button'));
 const optPanel = document.getElementById('optPanel');
 const optCheckboxes = Array.from(document.querySelectorAll('.opt-cb'));
@@ -92,35 +89,25 @@ const statusEl = document.getElementById('status');
 
 const sinCosPair = new Float32Array(2);
 
-function sliderToLogHz(slider, minHz, maxHz) {
-  const t = parseFloat(slider.value) * 0.001;
-  const hz = minHz * Math.pow(maxHz / minHz, t);
-  return Math.round(hz * FREQ_SCALE) / FREQ_SCALE;
-}
-
-function setLogSliderHz(slider, hz, minHz, maxHz) {
-  const t = Math.log(hz / minHz) / Math.log(maxHz / minHz);
-  slider.value = Math.round(t * 1000);
-}
-
 function formatHz(hz) {
   return hz >= 1000 ? `${(hz / 1000).toFixed(2)} kHz` : `${hz.toFixed(1)} Hz`;
 }
 
 function readParams() {
   return {
-    freq: sliderToLogHz(freqSlider, VOICE_MIN_HZ, MAX_HZ),
+    vol: parseFloat(volSlider.value),
+    freq: parseFloat(freqSlider.value),
     pmDepth: parseFloat(pmDepthSlider.value),
-    pmRate: sliderToLogHz(pmRateSlider, MOD_MIN_HZ, MAX_HZ),
+    pmRate: parseFloat(pmRateSlider.value),
     pmDepthModDepth: parseFloat(pmDepthModDepthSlider.value),
-    pmDepthModRate: sliderToLogHz(pmDepthModRateSlider, MOD_MIN_HZ, MAX_HZ),
+    pmDepthModRate: parseFloat(pmDepthModRateSlider.value),
     harmDepth: parseFloat(harmDepthSlider.value),
-    harmRate: sliderToLogHz(harmRateSlider, MOD_MIN_HZ, MAX_HZ)
+    harmRate: parseFloat(harmRateSlider.value)
   };
 }
 
 function updateParamLabels(p) {
-  volValEl.textContent = parseFloat(volSlider.value).toFixed(2);
+  volValEl.textContent = p.vol.toFixed(2);
   freqValEl.textContent = formatHz(p.freq);
   pmDepthValEl.textContent = `${p.pmDepth.toFixed(2)} cyc`;
   pmRateValEl.textContent = formatHz(p.pmRate);
@@ -128,6 +115,22 @@ function updateParamLabels(p) {
   pmDepthModRateValEl.textContent = formatHz(p.pmDepthModRate);
   harmDepthValEl.textContent = p.harmDepth.toFixed(2);
   harmRateValEl.textContent = formatHz(p.harmRate);
+}
+
+function formatPastableSettings(p) {
+  const opts = optCheckboxes.map((cb) => `${cb.dataset.opt}=${cb.checked ? 1 : 0}`).join(', ');
+  return [
+    `mode=${currentMode}`,
+    `vol=${p.vol.toFixed(2)}`,
+    `freq=${p.freq.toFixed(1)}`,
+    `pmDepth=${p.pmDepth.toFixed(2)}`,
+    `pmRate=${p.pmRate.toFixed(1)}`,
+    `pmDepthModDepth=${p.pmDepthModDepth.toFixed(2)}`,
+    `pmDepthModRate=${p.pmDepthModRate.toFixed(1)}`,
+    `harmDepth=${p.harmDepth.toFixed(2)}`,
+    `harmRate=${p.harmRate.toFixed(1)}`,
+    `opts=[${opts}]`
+  ].join('\n');
 }
 
 function ensureQuarterSine() {
@@ -533,8 +536,8 @@ function renderRepeatingBuffer() {
 
       let sample;
       if (hd > 0) {
-        const harmVal = lutSine(harmPhase);
-        const rawLevel = 1 + harmVal * hd;
+        const harm01 = 0.5 * (1 + lutSine(harmPhase));
+        const rawLevel = 1 + harm01 * hd;
         if (rawLevel <= 1) {
           sample = lutSine(pmNorm);
         } else {
@@ -591,8 +594,8 @@ function renderRepeatingBuffer() {
 
       let sample;
       if (hd > 0) {
-        const harmVal = Math.sin(harmRad);
-        const rawLevel = 1 + harmVal * hd;
+        const harm01 = 0.5 * (1 + Math.sin(harmRad));
+        const rawLevel = 1 + harm01 * hd;
         if (rawLevel <= 1) {
           sample = Math.sin(rad);
         } else {
@@ -654,7 +657,7 @@ async function ensureAudio() {
       if (!ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== 'function') {
         throw new Error('AudioWorklet requires a secure context (http://localhost or https://).');
       }
-      await ctx.audioWorklet.addModule('./worklet.js?v=8');
+      await ctx.audioWorklet.addModule('./worklet.js?v=10');
       workletReady = true;
     }
     if (ctx.state === 'suspended') {
@@ -708,13 +711,13 @@ async function togglePlay() {
 
 function applyDefaultsToControls() {
   volSlider.value = '0.5';
-  setLogSliderHz(freqSlider, 110, VOICE_MIN_HZ, MAX_HZ);
+  freqSlider.value = '110';
   pmDepthSlider.value = '0';
-  pmRateSlider.value = '0';
+  pmRateSlider.value = '0.5';
   pmDepthModDepthSlider.value = '0';
-  pmDepthModRateSlider.value = '0';
+  pmDepthModRateSlider.value = '0.5';
   harmDepthSlider.value = '0';
-  harmRateSlider.value = '0';
+  harmRateSlider.value = '0.5';
   lastRenderedPmDepth = 0;
 }
 
@@ -755,6 +758,23 @@ function resetAll() {
   scheduleBufferRender();
 }
 
+async function copySettings() {
+  const text = formatPastableSettings(readParams());
+  try {
+    await navigator.clipboard.writeText(text);
+    copyBtn.textContent = 'Copied';
+  } catch (_) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    copyBtn.textContent = 'Copied';
+  }
+  setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1000);
+}
+
 for (let i = 0; i < modeButtons.length; i++) {
   const btn = modeButtons[i];
   btn.addEventListener('click', async () => {
@@ -787,6 +807,7 @@ for (let i = 0; i < optCheckboxes.length; i++) {
 
 playBtn.addEventListener('click', togglePlay);
 resetBtn.addEventListener('click', resetAll);
+copyBtn.addEventListener('click', copySettings);
 
 volSlider.addEventListener('input', () => {
   const v = parseFloat(volSlider.value);

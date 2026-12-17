@@ -8,7 +8,7 @@
     .row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
     .row label { width: 170px; font-size: 14px; }
     .row input[type="range"] { flex: 1; }
-    .row span { width: 95px; text-align: right; font-family: monospace; font-size: 13px; }
+    .row span { width: 105px; text-align: right; font-family: monospace; font-size: 13px; }
     .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
     button { padding: 6px 12px; cursor: pointer; background: #262626; color: #e8e8e8; border: 1px solid #444; border-radius: 4px; }
     button.active { background: #2b6cb0; border-color: #4299e1; }
@@ -21,6 +21,7 @@
   <div class="toolbar">
     <button id="playBtn">Play Loop</button>
     <button id="resetBtn">Reset</button>
+    <button id="copyBtn">Copy</button>
     <div id="methodToggle">
       <button data-mode="pure" class="active">Math Pure</button>
       <button data-mode="wavetable-pure">Wavetable Pure</button>
@@ -35,7 +36,7 @@
   </div>
   <div class="row">
     <label for="freq">Voice Freq</label>
-    <input id="freq" type="range" min="0" max="1000" step="1" value="247">
+    <input id="freq" type="range" min="20" max="20000" step="0.1" value="110">
     <span id="freqVal">110.0 Hz</span>
   </div>
   <div class="row">
@@ -45,7 +46,7 @@
   </div>
   <div class="row">
     <label for="pmRate">PM Rate</label>
-    <input id="pmRate" type="range" min="0" max="1000" step="1" value="0">
+    <input id="pmRate" type="range" min="0.5" max="20000" step="0.1" value="0.5">
     <span id="pmRateVal">0.5 Hz</span>
   </div>
   <div class="row">
@@ -55,7 +56,7 @@
   </div>
   <div class="row">
     <label for="pmDepthModRate">PM-Depth Mod Rate</label>
-    <input id="pmDepthModRate" type="range" min="0" max="1000" step="1" value="0">
+    <input id="pmDepthModRate" type="range" min="0.5" max="20000" step="0.1" value="0.5">
     <span id="pmDepthModRateVal">0.5 Hz</span>
   </div>
   <div class="row">
@@ -65,7 +66,7 @@
   </div>
   <div class="row">
     <label for="harmRate">Harmonic Mod</label>
-    <input id="harmRate" type="range" min="0" max="1000" step="1" value="0">
+    <input id="harmRate" type="range" min="0.5" max="20000" step="0.1" value="0.5">
     <span id="harmRateVal">0.5 Hz</span>
   </div>
 
