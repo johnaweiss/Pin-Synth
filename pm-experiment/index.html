@@ -159,18 +159,16 @@
     }
 
     function startBufferLoop() {
-      if (!ctx || !audioBuffer || !gainNode) return;
-      stopBufferSource();
-      const src = ctx.createBufferSource();
-      src.buffer = audioBuffer;
-      src.loop = true;
-      src.loopStart = 0;
-      src.loopEnd = audioBuffer.duration;
-      src.connect(gainNode);
-      src.start();
-      bufferSource = src;
-    }
-
+          if (!ctx || !audioBuffer || !gainNode) return;
+          stopBufferSource();
+          const src = ctx.createBufferSource();
+          src.buffer = audioBuffer;
+          src.loop = true;
+          src.connect(gainNode);
+          src.start();
+          bufferSource = src;
+        }
+    
     function startWorklet() {
       if (!ctx || !workletReady || !gainNode) return;
       disconnectWorklet();
