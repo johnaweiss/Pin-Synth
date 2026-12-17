@@ -56,14 +56,18 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
 
   evalSine(t, useLut, qSine, qLen, qMask, invMax16, twoPi) {
     if (useLut) {
-      const scaled = t * 4;
-      const quad = scaled | 0;
-      const frac = scaled - quad;
-      const pos = (quad & 1) ? (1 - frac) : frac;
-      const idx = Math.min((pos * qLen) | 0, qMask);
-      const sign = (quad & 2) ? -1 : 1;
-      return sign * qSine[idx] * invMax16;
-    }
+          const scaled = t * 4;
+          const quad = scaled | 0;
+          const frac = scaled - quad;
+          const pos = (quad & 1) ? (1 - frac) : frac;
+          const fIdx = pos * qLen;
+          const idx0 = fIdx | 0;
+          const sign = (quad & 2) ? -1 : 1;
+          if (idx0 >= qLen) return sign;
+          const v0 = qSine[idx0];
+          const v1 = (idx0 + 1 < qLen) ? qSine[idx0 + 1] : 32767;
+          return sign * (v0 + (v1 - v0) * (fIdx - idx0)) * invMax16;
+        }
     return Math.sin(t * twoPi);
   }
 
