@@ -53,9 +53,8 @@ const monitor = {
   sumSynthBytes: 0,
   curHeapBytes: null,
   sumHeapBytes: 0,
-  curCpuPct: 0,
-  curMainCpuPct: 0,
-  curWorkletCpuPct: 0,
+  sumMainCpuPct: 0,
+  sumWorkletCpuPct: 0,
   sumCpuPct: 0,
   lastRenderMs: null
 };
@@ -126,7 +125,7 @@ function lutSinCos(t, outPair) {
   const cIdx = Q_LEN - idx;
   const c0 = quarterSine[cIdx];
   outPair[0] = sinSign * (s0 + (quarterSine[idx + 1] - s0) * frac);
-  outPair[1] = cosSign * (c0 + (quarterSine[cIdx - 1] - c0) * frac);
+  outPair[1] = cIdx > 0 ? cosSign * (c0 + (quarterSine[cIdx - 1] - c0) * frac) : 0;
 }
 
 function gcdInt(a, b) {
@@ -201,9 +200,8 @@ function resetMonitor() {
   monitor.sumSynthBytes = 0;
   monitor.curHeapBytes = performance.memory ? performance.memory.usedJSHeapSize : null;
   monitor.sumHeapBytes = 0;
-  monitor.curCpuPct = 0;
-  monitor.curMainCpuPct = 0;
-  monitor.curWorkletCpuPct = 0;
+  monitor.sumMainCpuPct = 0;
+  monitor.sumWorkletCpuPct = 0;
   monitor.sumCpuPct = 0;
   monitor.lastRenderMs = null;
 }
@@ -211,18 +209,20 @@ function resetMonitor() {
 function formatMonitorLines() {
   const n = monitor.samples;
   const avgSynth = n > 0 ? monitor.sumSynthBytes / n : monitor.curSynthBytes;
-  const avgCpu = n > 0 ? monitor.sumCpuPct / n : monitor.curCpuPct;
+  const avgCpu = n > 0 ? monitor.sumCpuPct / n : 0;
+  const avgMainCpu = n > 0 ? monitor.sumMainCpuPct / n : 0;
+  const avgWorkletCpu = n > 0 ? monitor.sumWorkletCpuPct / n : 0;
 
-  let ramLine = `RAM: ${formatBytes(monitor.curSynthBytes)} synth (avg ${formatBytes(avgSynth)})`;
+  let ramLine = `RAM: avg ${formatBytes(avgSynth)} synth`;
   if (monitor.curHeapBytes !== null) {
     const avgHeap = n > 0 ? monitor.sumHeapBytes / n : monitor.curHeapBytes;
-    ramLine += ` | JS Heap: ${formatBytes(monitor.curHeapBytes)} (avg ${formatBytes(avgHeap)})`;
+    ramLine += ` | JS Heap: avg ${formatBytes(avgHeap)}`;
   } else {
     ramLine += ' | JS Heap: N/A';
   }
 
   const clockTag = (currentMode === 'streaming' && monitor.workletClock) ? ` [${monitor.workletClock}]` : '';
-  const cpuLine = `CPU: ${monitor.curCpuPct.toFixed(2)}% (avg ${avgCpu.toFixed(2)}%) | Main: ${monitor.curMainCpuPct.toFixed(2)}% | Worklet: ${monitor.curWorkletCpuPct.toFixed(2)}%${clockTag}`;
+  const cpuLine = `CPU: avg ${avgCpu.toFixed(2)}% | Main: avg ${avgMainCpu.toFixed(2)}% | Worklet: avg ${avgWorkletCpu.toFixed(2)}%${clockTag}`;
 
   const avgLines = MODE_LABELS.map(([key, label]) => {
     const avg = modeAverages[key];
@@ -260,14 +260,14 @@ function sampleMonitor() {
 
   monitor.curSynthBytes = getTrackedSynthBytes();
   monitor.curHeapBytes = performance.memory ? performance.memory.usedJSHeapSize : null;
-  monitor.curMainCpuPct = mainCpuPct;
-  monitor.curWorkletCpuPct = workletCpuPct;
-  monitor.curCpuPct = mainCpuPct + workletCpuPct;
+  const totalCpuPct = mainCpuPct + workletCpuPct;
 
   monitor.samples += 1;
   monitor.sumSynthBytes += monitor.curSynthBytes;
   if (monitor.curHeapBytes !== null) monitor.sumHeapBytes += monitor.curHeapBytes;
-  monitor.sumCpuPct += monitor.curCpuPct;
+  monitor.sumMainCpuPct += mainCpuPct;
+  monitor.sumWorkletCpuPct += workletCpuPct;
+  monitor.sumCpuPct += totalCpuPct;
 
   modeAverages[currentMode] = {
     synthBytes: monitor.sumSynthBytes / monitor.samples,

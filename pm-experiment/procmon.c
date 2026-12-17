@@ -80,16 +80,26 @@ int main(int argc, char **argv) {
     double sum_cpu = 0.0, sum_priv_mb = 0.0, sum_ws_mb = 0.0;
 
     for (;;) {
-        DWORD wait = WaitForSingleObject(hStdin, 1000);
         int reset = 0, quit = 0;
-        if (wait == WAIT_OBJECT_0) {
-            while (_kbhit()) {
-                int c = _getch();
+        ULONGLONG deadline = GetTickCount64() + 1000;
+        for (;;) {
+            ULONGLONG now = GetTickCount64();
+            if (now >= deadline) break;
+            DWORD wait = WaitForSingleObject(hStdin, (DWORD)(deadline - now));
+            if (wait != WAIT_OBJECT_0) break;
+            INPUT_RECORD rec;
+            DWORD read = 0;
+            if (!ReadConsoleInput(hStdin, &rec, 1, &read) || read == 0) {
+                Sleep((DWORD)(deadline - now));
+                break;
+            }
+            if (rec.EventType == KEY_EVENT && rec.Event.KeyEvent.bKeyDown) {
+                char c = rec.Event.KeyEvent.uChar.AsciiChar;
                 if (c == 'q' || c == 'Q') { quit = 1; break; }
                 if (c == 'r' || c == 'R') { reset = 1; break; }
             }
-            if (quit) break;
         }
+        if (quit) break;
 
         unsigned long long cpu1 = 0, priv1 = 0, ws1 = 0;
         if (!sample_procs(h, n, &cpu1, &priv1, &ws1)) {
@@ -118,10 +128,10 @@ int main(int argc, char **argv) {
         sum_priv_mb += priv_mb;
         sum_ws_mb += ws_mb;
 
-        printf("CPU: %6.2f%% (avg %6.2f%%) | Private: %7.2f MB (avg %7.2f MB) | WS: %7.2f MB (avg %7.2f MB)\n",
-               cpu_pct, sum_cpu / samples,
-               priv_mb, sum_priv_mb / samples,
-               ws_mb, sum_ws_mb / samples);
+        printf("CPU: avg %6.2f%% | Private: avg %7.2f MB | WS: avg %7.2f MB\n",
+               sum_cpu / samples,
+               sum_priv_mb / samples,
+               sum_ws_mb / samples);
 
         cpu0 = cpu1;
         t0 = t1;

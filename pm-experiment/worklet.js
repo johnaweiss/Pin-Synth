@@ -59,7 +59,7 @@ function lutSinCos(t, outPair) {
   const cIdx = Q_LEN - idx;
   const c0 = QUARTER_SINE[cIdx];
   outPair[0] = sinSign * (s0 + (QUARTER_SINE[idx + 1] - s0) * frac);
-  outPair[1] = cosSign * (c0 + (QUARTER_SINE[cIdx - 1] - c0) * frac);
+  outPair[1] = cIdx > 0 ? cosSign * (c0 + (QUARTER_SINE[cIdx - 1] - c0) * frac) : 0;
 }
 
 function wrapPhase(x, useFloor) {
