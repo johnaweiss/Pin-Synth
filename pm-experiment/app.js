@@ -2,10 +2,61 @@ const Q_SHIFT = 10;
 const Q_LEN = 1 << Q_SHIFT;
 const INV_MAX_16 = 1 / 32767;
 const FREQ_SCALE = 10;
+const RENDER_DEBOUNCE_MS = 80;
+const MONITOR_INTERVAL_MS = 1000;
 
-const quarterSine = new Int16Array(Q_LEN);
-for (let j = 0; j < Q_LEN; j++) {
-  quarterSine[j] = Math.round(Math.sin((j / Q_LEN) * Math.PI * 0.5) * 32767);
+let quarterSine = null;
+let ctx = null;
+let workletReady = false;
+let audioBuffer = null;
+let bufferSource = null;
+let workletNode = null;
+let gainNode = null;
+let isPlaying = false;
+let currentMode = 'pure';
+let renderTimer = null;
+let modeEpoch = 0;
+
+const monitor = {
+  mainCpuMsWindow: 0,
+  workletBusyMsWindow: 0,
+  workletAudioMsWindow: 0,
+  lastWorkletCpuPct: 0,
+  workletMemBytes: 0,
+  workletClock: '',
+  lastTickMs: performance.now(),
+  samples: 0,
+  curSynthBytes: 0,
+  sumSynthBytes: 0,
+  curHeapBytes: null,
+  sumHeapBytes: 0,
+  curCpuPct: 0,
+  curMainCpuPct: 0,
+  curWorkletCpuPct: 0,
+  sumCpuPct: 0,
+  lastRenderMs: null
+};
+
+const playBtn = document.getElementById('playBtn');
+const modeButtons = Array.from(document.querySelectorAll('#methodToggle button'));
+const optPanel = document.getElementById('optPanel');
+const optCheckboxes = Array.from(document.querySelectorAll('.opt-cb'));
+const volSlider = document.getElementById('vol');
+const freqSlider = document.getElementById('freq');
+const modFreqSlider = document.getElementById('modFreq');
+const modAmpSlider = document.getElementById('modAmp');
+const pmDepthSlider = document.getElementById('pmDepth');
+const statusEl = document.getElementById('status');
+
+function ensureQuarterSine() {
+  if (quarterSine) return;
+  const t0 = performance.now();
+  const tbl = new Int16Array(Q_LEN);
+  for (let j = 0; j < Q_LEN; j++) {
+    tbl[j] = Math.round(Math.sin((j / Q_LEN) * Math.PI * 0.5) * 32767);
+  }
+  quarterSine = tbl;
+  monitor.mainCpuMsWindow += (performance.now() - t0);
 }
 
 function evalQuarterSine(t) {
@@ -47,27 +98,99 @@ function computeRepeatingSampleCount(sr, freq, modFreq, pmDepth, modAmp) {
   return { samples, periodMs: (samples / sr) * 1000 };
 }
 
-let ctx = null;
-let workletReady = false;
-let audioBuffer = null;
-let bufferSource = null;
-let workletNode = null;
-let gainNode = null;
-let isPlaying = false;
-let currentMode = 'pure';
-let renderTimer = null;
-const RENDER_DEBOUNCE_MS = 80;
+function formatBytes(bytes) {
+  if (bytes === null || Number.isNaN(bytes)) return 'N/A';
+  if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(2)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${bytes} B`;
+}
 
-const playBtn = document.getElementById('playBtn');
-const modeButtons = Array.from(document.querySelectorAll('#methodToggle button'));
-const optPanel = document.getElementById('optPanel');
-const optCheckboxes = Array.from(document.querySelectorAll('.opt-cb'));
-const volSlider = document.getElementById('vol');
-const freqSlider = document.getElementById('freq');
-const modFreqSlider = document.getElementById('modFreq');
-const modAmpSlider = document.getElementById('modAmp');
-const pmDepthSlider = document.getElementById('pmDepth');
-const statusEl = document.getElementById('status');
+function getTrackedSynthBytes() {
+  const bufBytes = audioBuffer
+    ? audioBuffer.length * audioBuffer.numberOfChannels * 4
+    : 0;
+  const lutBytes = quarterSine ? quarterSine.byteLength : 0;
+  const workletBytes = (currentMode === 'streaming' && workletNode) ? monitor.workletMemBytes : 0;
+  return bufBytes + lutBytes + workletBytes;
+}
+
+function resetMonitor() {
+  monitor.mainCpuMsWindow = 0;
+  monitor.workletBusyMsWindow = 0;
+  monitor.workletAudioMsWindow = 0;
+  monitor.lastWorkletCpuPct = 0;
+  monitor.workletMemBytes = 0;
+  monitor.workletClock = '';
+  monitor.lastTickMs = performance.now();
+  monitor.samples = 0;
+  monitor.curSynthBytes = getTrackedSynthBytes();
+  monitor.sumSynthBytes = 0;
+  monitor.curHeapBytes = performance.memory ? performance.memory.usedJSHeapSize : null;
+  monitor.sumHeapBytes = 0;
+  monitor.curCpuPct = 0;
+  monitor.curMainCpuPct = 0;
+  monitor.curWorkletCpuPct = 0;
+  monitor.sumCpuPct = 0;
+  monitor.lastRenderMs = null;
+}
+
+function formatMonitorLines() {
+  const n = monitor.samples;
+  const avgSynth = n > 0 ? monitor.sumSynthBytes / n : monitor.curSynthBytes;
+  const avgCpu = n > 0 ? monitor.sumCpuPct / n : monitor.curCpuPct;
+
+  let ramLine = `RAM: ${formatBytes(monitor.curSynthBytes)} synth (avg ${formatBytes(avgSynth)})`;
+  if (monitor.curHeapBytes !== null) {
+    const avgHeap = n > 0 ? monitor.sumHeapBytes / n : monitor.curHeapBytes;
+    ramLine += ` | JS Heap: ${formatBytes(monitor.curHeapBytes)} (avg ${formatBytes(avgHeap)})`;
+  } else {
+    ramLine += ' | JS Heap: N/A';
+  }
+
+  const clockTag = (currentMode === 'streaming' && monitor.workletClock) ? ` [${monitor.workletClock}]` : '';
+  const cpuLine = `CPU: ${monitor.curCpuPct.toFixed(2)}% (avg ${avgCpu.toFixed(2)}%) | Main: ${monitor.curMainCpuPct.toFixed(2)}% | Worklet: ${monitor.curWorkletCpuPct.toFixed(2)}%${clockTag}`;
+  return `${ramLine}\n${cpuLine}`;
+}
+
+function sampleMonitor() {
+  const now = performance.now();
+  const dtMs = Math.max(1, now - monitor.lastTickMs);
+  monitor.lastTickMs = now;
+
+  const mainCpuPct = (monitor.mainCpuMsWindow / dtMs) * 100;
+  monitor.mainCpuMsWindow = 0;
+
+  let workletCpuPct = 0;
+  if (currentMode === 'streaming' && isPlaying && workletNode) {
+    if (monitor.workletAudioMsWindow > 0) {
+      workletCpuPct = (monitor.workletBusyMsWindow / monitor.workletAudioMsWindow) * 100;
+      monitor.lastWorkletCpuPct = workletCpuPct;
+      monitor.workletBusyMsWindow = 0;
+      monitor.workletAudioMsWindow = 0;
+    } else {
+      workletCpuPct = monitor.lastWorkletCpuPct;
+    }
+  } else {
+    monitor.workletBusyMsWindow = 0;
+    monitor.workletAudioMsWindow = 0;
+    monitor.lastWorkletCpuPct = 0;
+  }
+
+  monitor.curSynthBytes = getTrackedSynthBytes();
+  monitor.curHeapBytes = performance.memory ? performance.memory.usedJSHeapSize : null;
+  monitor.curMainCpuPct = mainCpuPct;
+  monitor.curWorkletCpuPct = workletCpuPct;
+  monitor.curCpuPct = mainCpuPct + workletCpuPct;
+
+  if (isPlaying) {
+    monitor.samples += 1;
+    monitor.sumSynthBytes += monitor.curSynthBytes;
+    if (monitor.curHeapBytes !== null) monitor.sumHeapBytes += monitor.curHeapBytes;
+    monitor.sumCpuPct += monitor.curCpuPct;
+  }
+
+  updateStatusText();
+}
 
 function reportError(prefix, err) {
   const msg = err && err.message ? err.message : String(err);
@@ -103,13 +226,38 @@ function stopBufferSource() {
 
 function disconnectWorklet() {
   if (workletNode) {
+    try { workletNode.port.postMessage({ stop: true }); } catch (_) {}
+    workletNode.port.onmessage = null;
+    workletNode.onprocessorerror = null;
     try { workletNode.disconnect(); } catch (_) {}
     workletNode = null;
   }
 }
 
+async function resetModeResources() {
+  if (renderTimer) {
+    clearTimeout(renderTimer);
+    renderTimer = null;
+  }
+  stopBufferSource();
+  disconnectWorklet();
+  audioBuffer = null;
+  quarterSine = null;
+  workletReady = false;
+  gainNode = null;
+
+  if (ctx) {
+    const oldCtx = ctx;
+    ctx = null;
+    try { await oldCtx.close(); } catch (_) {}
+  }
+
+  resetMonitor();
+}
+
 function startBufferLoop() {
   if (!ctx || !audioBuffer || !gainNode) return;
+  const t0 = performance.now();
   stopBufferSource();
   const src = ctx.createBufferSource();
   src.buffer = audioBuffer;
@@ -117,10 +265,12 @@ function startBufferLoop() {
   src.connect(gainNode);
   src.start();
   bufferSource = src;
+  monitor.mainCpuMsWindow += (performance.now() - t0);
 }
 
 function startWorklet() {
   if (!ctx || !workletReady || !gainNode) return;
+  const t0 = performance.now();
   disconnectWorklet();
   try {
     const node = new AudioWorkletNode(ctx, 'configurable-pm', {
@@ -132,8 +282,16 @@ function startWorklet() {
       reportError('Worklet processor error', ev && ev.message ? ev.message : ev);
     };
     node.port.onmessage = (e) => {
-      if (e && e.data && e.data.error) {
+      if (!e || !e.data) return;
+      if (e.data.error) {
         reportError('Worklet process() error', e.data.error);
+        return;
+      }
+      if (e.data.stats) {
+        monitor.workletBusyMsWindow += e.data.stats.busyMs;
+        monitor.workletAudioMsWindow += e.data.stats.audioMs;
+        monitor.workletMemBytes = e.data.stats.memBytes;
+        monitor.workletClock = e.data.stats.clock;
       }
     };
     const f = parseFloat(freqSlider.value);
@@ -150,25 +308,33 @@ function startWorklet() {
   } catch (err) {
     reportError('startWorklet failed', err);
   }
+  monitor.mainCpuMsWindow += (performance.now() - t0);
 }
 
-function updateStatusText(elapsedMs = null) {
+function updateStatusText() {
   const sr = ctx ? ctx.sampleRate : 48000;
   const freq = parseFloat(freqSlider.value);
   const modFreq = parseFloat(modFreqSlider.value);
   const modAmp = parseFloat(modAmpSlider.value);
   const pmDepth = parseFloat(pmDepthSlider.value);
   const activeCount = optCheckboxes.filter((c) => c.checked).length;
+  const monLines = formatMonitorLines();
 
   if (currentMode === 'streaming') {
-    statusEl.textContent = `Per-Sample Mode (${activeCount}/${optCheckboxes.length} artifact-capable optimizations active)\nCarrier: ${freq} Hz | Modulator: ${modFreq.toFixed(1)} Hz | Harmonics: ${modAmp.toFixed(2)} | PM Depth: ${pmDepth.toFixed(2)} cycles`;
+    statusEl.textContent =
+      `Per-Sample Mode (${activeCount}/${optCheckboxes.length} artifact-capable optimizations active)\n` +
+      `Carrier: ${freq} Hz | Modulator: ${modFreq.toFixed(1)} Hz | Harmonics: ${modAmp.toFixed(2)} | PM Depth: ${pmDepth.toFixed(2)} cycles\n` +
+      monLines;
     return;
   }
 
   const { samples: count, periodMs } = computeRepeatingSampleCount(sr, freq, modFreq, pmDepth, modAmp);
   const label = currentMode === 'pure' ? 'Pure Repeating Buffer' : 'Wavetable Pure (1/4-Wave LUT)';
-  const renderNote = elapsedMs !== null ? `rendered in ${elapsedMs} ms` : 'idle (renders on play)';
-  statusEl.textContent = `${label}: ${count.toLocaleString()} samples (${periodMs.toFixed(2)} ms @ ${sr} Hz) ${renderNote}\nCarrier: ${freq} Hz | Modulator: ${modFreq.toFixed(1)} Hz | Harmonics: ${modAmp.toFixed(2)} | PM Depth: ${pmDepth.toFixed(2)} cycles`;
+  const renderNote = monitor.lastRenderMs !== null ? `rendered in ${monitor.lastRenderMs} ms` : 'idle (renders on play)';
+  statusEl.textContent =
+    `${label}: ${count.toLocaleString()} samples (${periodMs.toFixed(2)} ms @ ${sr} Hz) ${renderNote}\n` +
+    `Carrier: ${freq} Hz | Modulator: ${modFreq.toFixed(1)} Hz | Harmonics: ${modAmp.toFixed(2)} | PM Depth: ${pmDepth.toFixed(2)} cycles\n` +
+    monLines;
 }
 
 function scheduleBufferRender() {
@@ -186,6 +352,7 @@ function renderRepeatingBuffer() {
     return;
   }
 
+  const t0 = performance.now();
   const sr = ctx ? ctx.sampleRate : 48000;
   const freq = parseFloat(freqSlider.value);
   const modFreq = parseFloat(modFreqSlider.value);
@@ -204,8 +371,7 @@ function renderRepeatingBuffer() {
   const invSr = 1 / sr;
   const twoPi = Math.PI * 2;
   const useWavetable = currentMode === 'wavetable-pure';
-
-  const t0 = performance.now();
+  if (useWavetable) ensureQuarterSine();
 
   for (let i = 0; i < count; i++) {
     const phase = ((i * freq) * invSr) % 1;
@@ -241,8 +407,11 @@ function renderRepeatingBuffer() {
     data[i] = sample * 0.5;
   }
 
-  const elapsed = (performance.now() - t0).toFixed(2);
-  updateStatusText(elapsed);
+  const elapsedMs = performance.now() - t0;
+  monitor.mainCpuMsWindow += elapsedMs;
+  monitor.lastRenderMs = elapsedMs.toFixed(2);
+  monitor.curSynthBytes = getTrackedSynthBytes();
+  updateStatusText();
 
   if (ctx && ctx.state === 'running') {
     startBufferLoop();
@@ -258,10 +427,12 @@ async function ensureAudio() {
       gainNode = ctx.createGain();
       gainNode.gain.setValueAtTime(parseFloat(volSlider.value), ctx.currentTime);
       gainNode.connect(ctx.destination);
+    }
+    if (currentMode === 'streaming' && !workletReady) {
       if (!ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== 'function') {
         throw new Error('AudioWorklet requires a secure context (http://localhost or https://).');
       }
-      await ctx.audioWorklet.addModule('./worklet.js?v=3');
+      await ctx.audioWorklet.addModule('./worklet.js?v=4');
       workletReady = true;
     }
     if (ctx.state === 'suspended') {
@@ -299,12 +470,14 @@ async function togglePlay() {
     if (!ok) return;
     isPlaying = true;
     playBtn.textContent = 'Stop';
+    resetMonitor();
     applyActiveAudioState();
   } else {
     isPlaying = false;
     playBtn.textContent = 'Play Loop';
     stopBufferSource();
     disconnectWorklet();
+    monitor.lastRenderMs = null;
     updateStatusText();
   }
 }
@@ -313,13 +486,18 @@ for (const btn of modeButtons) {
   btn.addEventListener('click', async () => {
     const nextMode = btn.dataset.mode;
     if (nextMode === currentMode) return;
+    const epoch = ++modeEpoch;
     currentMode = nextMode;
     syncCheckboxState();
-    if (currentMode === 'streaming') {
+    await resetModeResources();
+    if (epoch !== modeEpoch) return;
+    if (isPlaying) {
       const ok = await ensureAudio();
-      if (!ok) return;
+      if (!ok || epoch !== modeEpoch) return;
+      applyActiveAudioState();
+    } else {
+      updateStatusText();
     }
-    applyActiveAudioState();
   });
 }
 
@@ -343,6 +521,7 @@ volSlider.addEventListener('input', () => {
 });
 
 function onParamInput() {
+  const t0 = performance.now();
   const f = parseFloat(freqSlider.value);
   const m = parseFloat(modFreqSlider.value);
   const a = parseFloat(modAmpSlider.value);
@@ -361,6 +540,7 @@ function onParamInput() {
       workletNode.parameters.get('pmDepth').setTargetAtTime(d, ctx.currentTime, 0.01);
     }
   }
+  monitor.mainCpuMsWindow += (performance.now() - t0);
   updateStatusText();
   scheduleBufferRender();
 }
@@ -376,5 +556,7 @@ if ('serviceWorker' in navigator) {
   });
 }
 
+setInterval(sampleMonitor, MONITOR_INTERVAL_MS);
 syncCheckboxState();
+resetMonitor();
 updateStatusText();

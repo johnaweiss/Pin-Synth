@@ -1,3 +1,10 @@
+const workletNow = (typeof performance !== 'undefined' && typeof performance.now === 'function')
+  ? () => performance.now()
+  : () => Date.now();
+const workletClock = (typeof performance !== 'undefined' && typeof performance.now === 'function')
+  ? 'perf'
+  : 'Date.now';
+
 class ConfigurablePmProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
@@ -28,6 +35,10 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
     this.curModAmp = 0;
     this.curPmDepth = 1;
     this.reportedError = false;
+    this.stopped = false;
+    this.statBusyMs = 0;
+    this.statFrames = 0;
+    this.memBytes = this.quarterSine.byteLength + this.invHarm.byteLength;
 
     this.opts = {
       quarterLut: true,
@@ -41,6 +52,10 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
 
     this.port.onmessage = (e) => {
       if (!e || !e.data) return;
+      if (e.data.stop) {
+        this.stopped = true;
+        return;
+      }
       if (e.data.opts) Object.assign(this.opts, e.data.opts);
       if (typeof e.data.freq === 'number') this.curFreq = e.data.freq;
       if (typeof e.data.modFreq === 'number') this.curModFreq = e.data.modFreq;
@@ -75,6 +90,9 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
   }
 
   process(inputs, outputs, parameters) {
+    if (this.stopped) return false;
+    const t0 = workletNow();
+
     try {
       const out = outputs[0] && outputs[0][0];
       if (!out || out.length === 0) return true;
@@ -162,6 +180,23 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
 
       this.phase = phase;
       this.modPhase = modPhase;
+
+      const t1 = workletNow();
+      this.statBusyMs += (t1 - t0);
+      this.statFrames += out.length;
+      if (this.statFrames >= sampleRate * 0.25) {
+        this.port.postMessage({
+          stats: {
+            busyMs: this.statBusyMs,
+            audioMs: (this.statFrames / sampleRate) * 1000,
+            memBytes: this.memBytes,
+            clock: workletClock
+          }
+        });
+        this.statBusyMs = 0;
+        this.statFrames = 0;
+      }
+
       return true;
     } catch (err) {
       if (!this.reportedError) {
