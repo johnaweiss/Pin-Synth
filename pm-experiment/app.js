@@ -703,7 +703,6 @@ async function togglePlay() {
     playBtn.textContent = 'Play Loop';
     stopBufferSource();
     disconnectWorklet();
-    resetMetrics();
     updateStatusText();
   }
 }
@@ -727,14 +726,13 @@ async function switchMode(nextMode) {
 
 function formatTomlSettings() {
   const lines = [
-    `mode = "${currentMode}"`,
     `vol = ${parseFloat(volSlider.value).toFixed(2)}`,
     `freq = ${parseFloat(freqSlider.value)}`,
     `pmDepth = ${parseFloat(pmDepthSlider.value).toFixed(2)}`,
     `pmRate = ${parseFloat(modFreqSlider.value).toFixed(1)}`,
     `harmonics = ${parseFloat(modAmpSlider.value).toFixed(2)}`,
     '',
-    '[optimizations]'
+    '[streaming optimizations]'
   ];
   for (let i = 0; i < optCheckboxes.length; i++) {
     const cb = optCheckboxes[i];
@@ -791,21 +789,9 @@ function parseTomlSettings(text) {
       val = num;
     }
 
-    if (section === 'optimizations') {
+    if (section === 'streaming optimizations' || section === 'optimizations') {
       if (typeof val === 'boolean') {
         result.opts[key] = val;
-        result.count++;
-      }
-    } else if (key === 'mode' && typeof val === 'string') {
-      const norm = val.trim().toLowerCase();
-      if (norm === 'pure' || norm === 'math pure') {
-        result.mode = 'pure';
-        result.count++;
-      } else if (norm === 'wavetable-pure' || norm === 'wavetable pure') {
-        result.mode = 'wavetable-pure';
-        result.count++;
-      } else if (norm === 'streaming') {
-        result.mode = 'streaming';
         result.count++;
       }
     } else if (typeof val === 'number') {
@@ -900,25 +886,21 @@ async function pasteSettings() {
   modAmpValEl.textContent = a.toFixed(2);
   pmDepthValEl.textContent = d.toFixed(2);
 
-  if (parsed.mode && parsed.mode !== currentMode) {
-    await switchMode(parsed.mode);
-  } else {
-    if (gainNode && ctx) {
-      gainNode.gain.setTargetAtTime(v, ctx.currentTime, 0.01);
-    }
-    if (workletNode && ctx) {
-      workletNode.port.postMessage({ opts: getSelectedOpts(), freq: f, modFreq: m, modAmp: a, pmDepth: d });
-      if (audioParamCb && audioParamCb.checked) {
-        const t = ctx.currentTime;
-        workletNode.parameters.get('freq').setTargetAtTime(f, t, 0.01);
-        workletNode.parameters.get('modFreq').setTargetAtTime(m, t, 0.01);
-        workletNode.parameters.get('modAmp').setTargetAtTime(a, t, 0.01);
-        workletNode.parameters.get('pmDepth').setTargetAtTime(d, t, 0.01);
-      }
-    }
-    updateStatusText();
-    scheduleBufferRender();
+  if (gainNode && ctx) {
+    gainNode.gain.setTargetAtTime(v, ctx.currentTime, 0.01);
   }
+  if (workletNode && ctx) {
+    workletNode.port.postMessage({ opts: getSelectedOpts(), freq: f, modFreq: m, modAmp: a, pmDepth: d });
+    if (audioParamCb && audioParamCb.checked) {
+      const t = ctx.currentTime;
+      workletNode.parameters.get('freq').setTargetAtTime(f, t, 0.01);
+      workletNode.parameters.get('modFreq').setTargetAtTime(m, t, 0.01);
+      workletNode.parameters.get('modAmp').setTargetAtTime(a, t, 0.01);
+      workletNode.parameters.get('pmDepth').setTargetAtTime(d, t, 0.01);
+    }
+  }
+  updateStatusText();
+  scheduleBufferRender();
 
   flashButton(pasteBtn, 'Pasted', 'Paste');
 }
