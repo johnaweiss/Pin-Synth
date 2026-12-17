@@ -5,6 +5,12 @@ const FREQ_SCALE = 10;
 const RENDER_DEBOUNCE_MS = 80;
 const MONITOR_INTERVAL_MS = 1000;
 
+const MODE_LABELS = [
+  ['pure', 'Pure'],
+  ['wavetable-pure', 'Wavetable Pure'],
+  ['streaming', 'Streaming']
+];
+
 let quarterSine = null;
 let ctx = null;
 let workletReady = false;
@@ -16,6 +22,12 @@ let isPlaying = false;
 let currentMode = 'pure';
 let renderTimer = null;
 let modeEpoch = 0;
+
+const modeAverages = {
+  pure: null,
+  'wavetable-pure': null,
+  streaming: null
+};
 
 const monitor = {
   mainCpuMsWindow: 0,
@@ -149,7 +161,14 @@ function formatMonitorLines() {
 
   const clockTag = (currentMode === 'streaming' && monitor.workletClock) ? ` [${monitor.workletClock}]` : '';
   const cpuLine = `CPU: ${monitor.curCpuPct.toFixed(2)}% (avg ${avgCpu.toFixed(2)}%) | Main: ${monitor.curMainCpuPct.toFixed(2)}% | Worklet: ${monitor.curWorkletCpuPct.toFixed(2)}%${clockTag}`;
-  return `${ramLine}\n${cpuLine}`;
+
+  const avgLines = MODE_LABELS.map(([key, label]) => {
+    const avg = modeAverages[key];
+    if (!avg) return `  ${label}: --`;
+    return `  ${label}: ${formatBytes(avg.synthBytes)} synth | JS Heap: ${formatBytes(avg.heapBytes)} | CPU: ${avg.cpuPct.toFixed(2)}%`;
+  });
+
+  return `${ramLine}\n${cpuLine}\nRecent Averages:\n${avgLines.join('\n')}`;
 }
 
 function sampleMonitor() {
@@ -187,6 +206,12 @@ function sampleMonitor() {
     monitor.sumSynthBytes += monitor.curSynthBytes;
     if (monitor.curHeapBytes !== null) monitor.sumHeapBytes += monitor.curHeapBytes;
     monitor.sumCpuPct += monitor.curCpuPct;
+
+    modeAverages[currentMode] = {
+      synthBytes: monitor.sumSynthBytes / monitor.samples,
+      heapBytes: monitor.curHeapBytes !== null ? (monitor.sumHeapBytes / monitor.samples) : null,
+      cpuPct: monitor.sumCpuPct / monitor.samples
+    };
   }
 
   updateStatusText();
