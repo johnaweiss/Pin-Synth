@@ -1,9 +1,15 @@
-const Q_SHIFT = 10;
-const Q_LEN = 1 << Q_SHIFT;
-const INV_MAX_16 = 1 / 32767;
+const Q_LEN = 1024;
+const Q_SCALE = Q_LEN * 4; // 4096
+const HALF_Q_SCALE = Q_LEN * 2; // 2048
+const TWO_PI = Math.PI * 2;
 const FREQ_SCALE = 10;
 const RENDER_DEBOUNCE_MS = 80;
 const MONITOR_INTERVAL_MS = 1000;
+
+const INV_HARM = new Float32Array(11);
+for (let h = 1; h <= 10; h++) {
+  INV_HARM[h] = 1 / h;
+}
 
 const MODE_LABELS = [
   ['pure', 'Pure'],
@@ -21,7 +27,12 @@ let gainNode = null;
 let isPlaying = false;
 let currentMode = 'pure';
 let renderTimer = null;
+let monitorTimer = null;
 let modeEpoch = 0;
+
+// Cached period metadata (avoids re-running GCD every second)
+let cachedPeriodKey = '';
+let cachedPeriod = { samples: 0, periodMs: 0 };
 
 const modeAverages = {
   pure: null,
@@ -53,39 +64,69 @@ const playBtn = document.getElementById('playBtn');
 const modeButtons = Array.from(document.querySelectorAll('#methodToggle button'));
 const optPanel = document.getElementById('optPanel');
 const optCheckboxes = Array.from(document.querySelectorAll('.opt-cb'));
+const audioParamCb = optCheckboxes.find((cb) => cb.dataset.opt === 'audioParam') || null;
 const volSlider = document.getElementById('vol');
 const freqSlider = document.getElementById('freq');
 const modFreqSlider = document.getElementById('modFreq');
 const modAmpSlider = document.getElementById('modAmp');
 const pmDepthSlider = document.getElementById('pmDepth');
+const volValEl = document.getElementById('volVal');
+const freqValEl = document.getElementById('freqVal');
+const modFreqValEl = document.getElementById('modFreqVal');
+const modAmpValEl = document.getElementById('modAmpVal');
+const pmDepthValEl = document.getElementById('pmDepthVal');
 const statusEl = document.getElementById('status');
-let selectingStatus = false;
-statusEl.addEventListener('pointerdown', () => { selectingStatus = true; });
-window.addEventListener('pointerup', () => { selectingStatus = false; });
+
+const sinCosPair = new Float32Array(2);
 
 function ensureQuarterSine() {
   if (quarterSine) return;
   const t0 = performance.now();
-  const tbl = new Int16Array(Q_LEN);
+  const tbl = new Float32Array(Q_LEN + 2);
   for (let j = 0; j < Q_LEN; j++) {
-    tbl[j] = Math.round(Math.sin((j / Q_LEN) * Math.PI * 0.5) * 32767);
+    tbl[j] = Math.sin((j / Q_LEN) * Math.PI * 0.5);
   }
+  tbl[Q_LEN] = 1.0;
+  tbl[Q_LEN + 1] = 1.0;
   quarterSine = tbl;
   monitor.mainCpuMsWindow += (performance.now() - t0);
 }
 
-function evalQuarterSine(t) {
-  const scaled = t * 4;
-  const quad = scaled | 0;
-  const frac = scaled - quad;
-  const pos = (quad & 1) ? (1 - frac) : frac;
-  const fIdx = pos * Q_LEN;
-  const idx0 = fIdx | 0;
-  const sign = (quad & 2) ? -1 : 1;
-  if (idx0 >= Q_LEN) return sign;
-  const v0 = quarterSine[idx0];
-  const v1 = (idx0 + 1 < Q_LEN) ? quarterSine[idx0 + 1] : 32767;
-  return sign * (v0 + (v1 - v0) * (fIdx - idx0)) * INV_MAX_16;
+function lutSine(t) {
+  let u = t * Q_SCALE;
+  let sign = 1;
+  if (u >= HALF_Q_SCALE) {
+    u -= HALF_Q_SCALE;
+    sign = -1;
+  }
+  if (u > Q_LEN) {
+    u = HALF_Q_SCALE - u;
+  }
+  const idx = u | 0;
+  const v0 = quarterSine[idx];
+  return sign * (v0 + (quarterSine[idx + 1] - v0) * (u - idx));
+}
+
+function lutSinCos(t, outPair) {
+  let u = t * Q_SCALE;
+  let sinSign = 1;
+  let cosSign = 1;
+  if (u >= HALF_Q_SCALE) {
+    u -= HALF_Q_SCALE;
+    sinSign = -1;
+    cosSign = -1;
+  }
+  if (u > Q_LEN) {
+    u = HALF_Q_SCALE - u;
+    cosSign = -cosSign;
+  }
+  const idx = u | 0;
+  const frac = u - idx;
+  const s0 = quarterSine[idx];
+  const cIdx = Q_LEN - idx;
+  const c0 = quarterSine[cIdx];
+  outPair[0] = sinSign * (s0 + (quarterSine[idx + 1] - s0) * frac);
+  outPair[1] = cosSign * (c0 + (quarterSine[cIdx - 1] - c0) * frac);
 }
 
 function gcdInt(a, b) {
@@ -100,17 +141,22 @@ function gcdInt(a, b) {
 }
 
 function computeRepeatingSampleCount(sr, freq, modFreq, pmDepth, modAmp) {
+  const key = `${sr}|${freq}|${modFreq}|${pmDepth === 0 && modAmp === 0 ? 0 : 1}`;
+  if (key === cachedPeriodKey) return cachedPeriod;
   const srScaled = Math.round(sr * FREQ_SCALE);
+  let samples;
   if ((pmDepth === 0 && modAmp === 0) || modFreq === 0) {
     const fScaled = Math.round(freq * FREQ_SCALE);
-    const samples = srScaled / gcdInt(srScaled, fScaled);
-    return { samples, periodMs: (samples / sr) * 1000 };
+    samples = srScaled / gcdInt(srScaled, fScaled);
+  } else {
+    const fScaled = Math.round(freq * FREQ_SCALE);
+    const mScaled = Math.round(modFreq * FREQ_SCALE);
+    const g = gcdInt(fScaled, mScaled);
+    samples = srScaled / gcdInt(srScaled, g);
   }
-  const fScaled = Math.round(freq * FREQ_SCALE);
-  const mScaled = Math.round(modFreq * FREQ_SCALE);
-  const g = gcdInt(fScaled, mScaled);
-  const samples = srScaled / gcdInt(srScaled, g);
-  return { samples, periodMs: (samples / sr) * 1000 };
+  cachedPeriodKey = key;
+  cachedPeriod = { samples, periodMs: (samples / sr) * 1000 };
+  return cachedPeriod;
 }
 
 function formatBytes(bytes) {
@@ -127,6 +173,19 @@ function getTrackedSynthBytes() {
   const lutBytes = quarterSine ? quarterSine.byteLength : 0;
   const workletBytes = (currentMode === 'streaming' && workletNode) ? monitor.workletMemBytes : 0;
   return bufBytes + lutBytes + workletBytes;
+}
+
+function stopMonitorTimer() {
+  if (monitorTimer !== null) {
+    clearInterval(monitorTimer);
+    monitorTimer = null;
+  }
+}
+
+function startMonitorTimer() {
+  stopMonitorTimer();
+  monitor.lastTickMs = performance.now();
+  monitorTimer = setInterval(sampleMonitor, MONITOR_INTERVAL_MS);
 }
 
 function resetMonitor() {
@@ -174,8 +233,8 @@ function formatMonitorLines() {
   return `${ramLine}\n${cpuLine}\nRecent Averages:\n${avgLines.join('\n')}`;
 }
 
+// Only runs while playing (timer is stopped whenever playback stops)
 function sampleMonitor() {
-  if (!isPlaying) return;
   const now = performance.now();
   const dtMs = Math.max(1, now - monitor.lastTickMs);
   monitor.lastTickMs = now;
@@ -184,7 +243,7 @@ function sampleMonitor() {
   monitor.mainCpuMsWindow = 0;
 
   let workletCpuPct = 0;
-  if (currentMode === 'streaming' && isPlaying && workletNode) {
+  if (currentMode === 'streaming' && workletNode) {
     if (monitor.workletAudioMsWindow > 0) {
       workletCpuPct = (monitor.workletBusyMsWindow / monitor.workletAudioMsWindow) * 100;
       monitor.lastWorkletCpuPct = workletCpuPct;
@@ -205,22 +264,18 @@ function sampleMonitor() {
   monitor.curWorkletCpuPct = workletCpuPct;
   monitor.curCpuPct = mainCpuPct + workletCpuPct;
 
-  if (isPlaying) {
-    monitor.samples += 1;
-    monitor.sumSynthBytes += monitor.curSynthBytes;
-    if (monitor.curHeapBytes !== null) monitor.sumHeapBytes += monitor.curHeapBytes;
-    monitor.sumCpuPct += monitor.curCpuPct;
+  monitor.samples += 1;
+  monitor.sumSynthBytes += monitor.curSynthBytes;
+  if (monitor.curHeapBytes !== null) monitor.sumHeapBytes += monitor.curHeapBytes;
+  monitor.sumCpuPct += monitor.curCpuPct;
 
-    modeAverages[currentMode] = {
-      synthBytes: monitor.sumSynthBytes / monitor.samples,
-      heapBytes: monitor.curHeapBytes !== null ? (monitor.sumHeapBytes / monitor.samples) : null,
-      cpuPct: monitor.sumCpuPct / monitor.samples
-    };
-  }
+  modeAverages[currentMode] = {
+    synthBytes: monitor.sumSynthBytes / monitor.samples,
+    heapBytes: monitor.curHeapBytes !== null ? (monitor.sumHeapBytes / monitor.samples) : null,
+    cpuPct: monitor.sumCpuPct / monitor.samples
+  };
 
-  const sel = window.getSelection();
-  const hasSel = sel && !sel.isCollapsed && sel.containsNode(statusEl, true);
-  if (!selectingStatus && !hasSel) updateStatusText();;
+  updateStatusText();
 }
 
 function reportError(prefix, err) {
@@ -230,7 +285,8 @@ function reportError(prefix, err) {
 
 function getSelectedOpts() {
   const map = {};
-  for (const cb of optCheckboxes) {
+  for (let i = 0; i < optCheckboxes.length; i++) {
+    const cb = optCheckboxes[i];
     map[cb.dataset.opt] = cb.checked;
   }
   return map;
@@ -239,10 +295,11 @@ function getSelectedOpts() {
 function syncCheckboxState() {
   const isBufferMode = currentMode !== 'streaming';
   optPanel.classList.toggle('disabled', isBufferMode);
-  for (const cb of optCheckboxes) {
-    cb.disabled = isBufferMode;
+  for (let i = 0; i < optCheckboxes.length; i++) {
+    optCheckboxes[i].disabled = isBufferMode;
   }
-  for (const btn of modeButtons) {
+  for (let i = 0; i < modeButtons.length; i++) {
+    const btn = modeButtons[i];
     btn.classList.toggle('active', btn.dataset.mode === currentMode);
   }
 }
@@ -266,6 +323,7 @@ function disconnectWorklet() {
 }
 
 async function resetModeResources() {
+  stopMonitorTimer();
   if (renderTimer) {
     clearTimeout(renderTimer);
     renderTimer = null;
@@ -287,7 +345,6 @@ async function resetModeResources() {
 }
 
 function startBufferLoop() {
-  if (!ctx || !audioBuffer || !gainNode) return;
   const t0 = performance.now();
   stopBufferSource();
   const src = ctx.createBufferSource();
@@ -300,7 +357,6 @@ function startBufferLoop() {
 }
 
 function startWorklet() {
-  if (!ctx || !workletReady || !gainNode) return;
   const t0 = performance.now();
   disconnectWorklet();
   try {
@@ -313,16 +369,20 @@ function startWorklet() {
       reportError('Worklet processor error', ev && ev.message ? ev.message : ev);
     };
     node.port.onmessage = (e) => {
-      if (!e || !e.data) return;
-      if (e.data.error) {
-        reportError('Worklet process() error', e.data.error);
+      const d = e && e.data;
+      if (!d) return;
+      if (d instanceof Float64Array) {
+        monitor.workletBusyMsWindow += d[0];
+        monitor.workletAudioMsWindow += d[1];
         return;
       }
-      if (e.data.stats) {
-        monitor.workletBusyMsWindow += e.data.stats.busyMs;
-        monitor.workletAudioMsWindow += e.data.stats.audioMs;
-        monitor.workletMemBytes = e.data.stats.memBytes;
-        monitor.workletClock = e.data.stats.clock;
+      if (d.meta) {
+        monitor.workletMemBytes = d.meta.memBytes;
+        monitor.workletClock = d.meta.clock;
+        return;
+      }
+      if (d.error) {
+        reportError('Worklet process() error', d.error);
       }
     };
     const f = parseFloat(freqSlider.value);
@@ -348,10 +408,13 @@ function updateStatusText() {
   const modFreq = parseFloat(modFreqSlider.value);
   const modAmp = parseFloat(modAmpSlider.value);
   const pmDepth = parseFloat(pmDepthSlider.value);
-  const activeCount = optCheckboxes.filter((c) => c.checked).length;
   const monLines = formatMonitorLines();
 
   if (currentMode === 'streaming') {
+    let activeCount = 0;
+    for (let i = 0; i < optCheckboxes.length; i++) {
+      if (optCheckboxes[i].checked) activeCount++;
+    }
     statusEl.textContent =
       `Per-Sample Mode (${activeCount}/${optCheckboxes.length} artifact-capable optimizations active)\n` +
       `Carrier: ${freq} Hz | Modulator: ${modFreq.toFixed(1)} Hz | Harmonics: ${modAmp.toFixed(2)} | PM Depth: ${pmDepth.toFixed(2)} cycles\n` +
@@ -378,13 +441,8 @@ function scheduleBufferRender() {
 }
 
 function renderRepeatingBuffer() {
-  if (!isPlaying || currentMode === 'streaming') {
-    updateStatusText();
-    return;
-  }
-
   const t0 = performance.now();
-  const sr = ctx ? ctx.sampleRate : 48000;
+  const sr = ctx.sampleRate;
   const freq = parseFloat(freqSlider.value);
   const modFreq = parseFloat(modFreqSlider.value);
   const modAmp = parseFloat(modAmpSlider.value);
@@ -393,49 +451,126 @@ function renderRepeatingBuffer() {
   const { samples: count } = computeRepeatingSampleCount(sr, freq, modFreq, pmDepth, modAmp);
 
   if (!audioBuffer || audioBuffer.sampleRate !== sr || audioBuffer.length !== count) {
-    audioBuffer = ctx
-      ? ctx.createBuffer(1, count, sr)
-      : new AudioBuffer({ length: count, numberOfChannels: 1, sampleRate: sr });
+    audioBuffer = ctx.createBuffer(1, count, sr);
   }
 
   const data = audioBuffer.getChannelData(0);
   const invSr = 1 / sr;
-  const twoPi = Math.PI * 2;
-  const useWavetable = currentMode === 'wavetable-pure';
-  if (useWavetable) ensureQuarterSine();
 
-  for (let i = 0; i < count; i++) {
-    const phase = ((i * freq) * invSr) % 1;
-    const modPhase = ((i * modFreq) * invSr) % 1;
-    const modVal = useWavetable
-      ? evalQuarterSine(modPhase)
-      : Math.sin(modPhase * twoPi);
+  if (currentMode === 'wavetable-pure') {
+    ensureQuarterSine();
+    const pInc = freq * invSr;
+    const mInc = modFreq * invSr;
+    let phase = 0;
+    let modPhase = 0;
 
-    let pmNorm = phase + modVal * pmDepth;
-    pmNorm -= Math.floor(pmNorm);
+    if (pmDepth === 0 && modAmp === 0) {
+      for (let i = 0; i < count; i++) {
+        data[i] = lutSine(phase) * 0.5;
+        phase += pInc;
+        if (phase >= 1) phase -= 1;
+      }
+    } else if (modAmp === 0) {
+      for (let i = 0; i < count; i++) {
+        const modVal = lutSine(modPhase);
+        let pmNorm = phase + modVal * pmDepth;
+        pmNorm -= Math.floor(pmNorm);
+        data[i] = lutSine(pmNorm) * 0.5;
+        phase += pInc;
+        if (phase >= 1) phase -= 1;
+        modPhase += mInc;
+        if (modPhase >= 1) modPhase -= 1;
+      }
+    } else {
+      for (let i = 0; i < count; i++) {
+        const modVal = lutSine(modPhase);
+        let pmNorm = phase + modVal * pmDepth;
+        pmNorm -= Math.floor(pmNorm);
 
-    let sample = useWavetable
-      ? evalQuarterSine(pmNorm)
-      : Math.sin(pmNorm * twoPi);
+        const rawLevel = 1 + modVal * modAmp;
+        let sample;
+        if (rawLevel <= 1) {
+          sample = lutSine(pmNorm);
+        } else {
+          const level = rawLevel > 10 ? 10 : rawLevel;
+          const maxH = Math.ceil(level) | 0;
+          lutSinCos(pmNorm, sinCosPair);
+          const s1 = sinCosPair[0];
+          const twoC = 2 * sinCosPair[1];
+          let prev2 = 0;
+          let prev1 = s1;
+          sample = s1;
 
-    if (modAmp > 0) {
-      const rawLevel = 1 + modVal * modAmp;
-      const level = rawLevel < 1 ? 1 : (rawLevel > 10 ? 10 : rawLevel);
-      const maxH = Math.ceil(level) | 0;
+          for (let h = 2; h < maxH; h++) {
+            const sH = twoC * prev1 - prev2;
+            prev2 = prev1;
+            prev1 = sH;
+            sample += sH * INV_HARM[h];
+          }
+          const sLast = twoC * prev1 - prev2;
+          const rem = level - (maxH - 1);
+          sample += (rem < 1 ? rem : 1) * sLast * INV_HARM[maxH];
+        }
 
-      for (let h = 2; h <= maxH; h++) {
-        const rem = level - (h - 1);
-        const weight = rem < 1 ? rem : 1;
-        let hPhase = pmNorm * h;
-        hPhase -= Math.floor(hPhase);
-        const hVal = useWavetable
-          ? evalQuarterSine(hPhase)
-          : Math.sin(hPhase * twoPi);
-        sample += weight * hVal / h;
+        data[i] = sample * 0.5;
+        phase += pInc;
+        if (phase >= 1) phase -= 1;
+        modPhase += mInc;
+        if (modPhase >= 1) modPhase -= 1;
       }
     }
+  } else {
+    // Pure mode: pre-multiply by 2*pi to eliminate per-sample wrapping and * TWO_PI
+    const pIncRad = freq * invSr * TWO_PI;
+    const mIncRad = modFreq * invSr * TWO_PI;
+    const pmRad = pmDepth * TWO_PI;
+    let phaseRad = 0;
+    let modRad = 0;
 
-    data[i] = sample * 0.5;
+    if (pmDepth === 0 && modAmp === 0) {
+      for (let i = 0; i < count; i++) {
+        data[i] = Math.sin(phaseRad) * 0.5;
+        phaseRad += pIncRad;
+      }
+    } else if (modAmp === 0) {
+      for (let i = 0; i < count; i++) {
+        data[i] = Math.sin(phaseRad + Math.sin(modRad) * pmRad) * 0.5;
+        phaseRad += pIncRad;
+        modRad += mIncRad;
+      }
+    } else {
+      for (let i = 0; i < count; i++) {
+        const modVal = Math.sin(modRad);
+        const rad = phaseRad + modVal * pmRad;
+        const rawLevel = 1 + modVal * modAmp;
+        let sample;
+        if (rawLevel <= 1) {
+          sample = Math.sin(rad);
+        } else {
+          const level = rawLevel > 10 ? 10 : rawLevel;
+          const maxH = Math.ceil(level) | 0;
+          const s1 = Math.sin(rad);
+          const twoC = 2 * Math.cos(rad);
+          let prev2 = 0;
+          let prev1 = s1;
+          sample = s1;
+
+          for (let h = 2; h < maxH; h++) {
+            const sH = twoC * prev1 - prev2;
+            prev2 = prev1;
+            prev1 = sH;
+            sample += sH * INV_HARM[h];
+          }
+          const sLast = twoC * prev1 - prev2;
+          const rem = level - (maxH - 1);
+          sample += (rem < 1 ? rem : 1) * sLast * INV_HARM[maxH];
+        }
+
+        data[i] = sample * 0.5;
+        phaseRad += pIncRad;
+        modRad += mIncRad;
+      }
+    }
   }
 
   const elapsedMs = performance.now() - t0;
@@ -444,7 +579,7 @@ function renderRepeatingBuffer() {
   monitor.curSynthBytes = getTrackedSynthBytes();
   updateStatusText();
 
-  if (ctx && ctx.state === 'running') {
+  if (ctx.state === 'running') {
     startBufferLoop();
   }
 }
@@ -463,7 +598,7 @@ async function ensureAudio() {
       if (!ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== 'function') {
         throw new Error('AudioWorklet requires a secure context (http://localhost or https://).');
       }
-      await ctx.audioWorklet.addModule('./worklet.js?v=4');
+      await ctx.audioWorklet.addModule('./worklet.js?v=5');
       workletReady = true;
     }
     if (ctx.state === 'suspended') {
@@ -503,8 +638,10 @@ async function togglePlay() {
     playBtn.textContent = 'Stop';
     resetMonitor();
     applyActiveAudioState();
+    startMonitorTimer();
   } else {
     isPlaying = false;
+    stopMonitorTimer();
     playBtn.textContent = 'Play Loop';
     stopBufferSource();
     disconnectWorklet();
@@ -513,7 +650,8 @@ async function togglePlay() {
   }
 }
 
-for (const btn of modeButtons) {
+for (let i = 0; i < modeButtons.length; i++) {
+  const btn = modeButtons[i];
   btn.addEventListener('click', async () => {
     const nextMode = btn.dataset.mode;
     if (nextMode === currentMode) return;
@@ -526,14 +664,15 @@ for (const btn of modeButtons) {
       const ok = await ensureAudio();
       if (!ok || epoch !== modeEpoch) return;
       applyActiveAudioState();
+      startMonitorTimer();
     } else {
       updateStatusText();
     }
   });
 }
 
-for (const cb of optCheckboxes) {
-  cb.addEventListener('change', () => {
+for (let i = 0; i < optCheckboxes.length; i++) {
+  optCheckboxes[i].addEventListener('change', () => {
     if (workletNode) {
       workletNode.port.postMessage({ opts: getSelectedOpts() });
     }
@@ -545,7 +684,7 @@ playBtn.addEventListener('click', togglePlay);
 
 volSlider.addEventListener('input', () => {
   const v = parseFloat(volSlider.value);
-  document.getElementById('volVal').textContent = v.toFixed(2);
+  volValEl.textContent = v.toFixed(2);
   if (gainNode && ctx) {
     gainNode.gain.setTargetAtTime(v, ctx.currentTime, 0.01);
   }
@@ -557,18 +696,19 @@ function onParamInput() {
   const m = parseFloat(modFreqSlider.value);
   const a = parseFloat(modAmpSlider.value);
   const d = parseFloat(pmDepthSlider.value);
-  document.getElementById('freqVal').textContent = f;
-  document.getElementById('modFreqVal').textContent = m.toFixed(1);
-  document.getElementById('modAmpVal').textContent = a.toFixed(2);
-  document.getElementById('pmDepthVal').textContent = d.toFixed(2);
+  freqValEl.textContent = f;
+  modFreqValEl.textContent = m.toFixed(1);
+  modAmpValEl.textContent = a.toFixed(2);
+  pmDepthValEl.textContent = d.toFixed(2);
 
   if (workletNode && ctx) {
     workletNode.port.postMessage({ freq: f, modFreq: m, modAmp: a, pmDepth: d });
-    if (getSelectedOpts().audioParam) {
-      workletNode.parameters.get('freq').setTargetAtTime(f, ctx.currentTime, 0.01);
-      workletNode.parameters.get('modFreq').setTargetAtTime(m, ctx.currentTime, 0.01);
-      workletNode.parameters.get('modAmp').setTargetAtTime(a, ctx.currentTime, 0.01);
-      workletNode.parameters.get('pmDepth').setTargetAtTime(d, ctx.currentTime, 0.01);
+    if (audioParamCb && audioParamCb.checked) {
+      const t = ctx.currentTime;
+      workletNode.parameters.get('freq').setTargetAtTime(f, t, 0.01);
+      workletNode.parameters.get('modFreq').setTargetAtTime(m, t, 0.01);
+      workletNode.parameters.get('modAmp').setTargetAtTime(a, t, 0.01);
+      workletNode.parameters.get('pmDepth').setTargetAtTime(d, t, 0.01);
     }
   }
   monitor.mainCpuMsWindow += (performance.now() - t0);
@@ -587,7 +727,6 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-setInterval(sampleMonitor, MONITOR_INTERVAL_MS);
 syncCheckboxState();
 resetMonitor();
 updateStatusText();
