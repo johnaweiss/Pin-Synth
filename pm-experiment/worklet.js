@@ -73,6 +73,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
     return [
       { name: 'freq', defaultValue: 110, minValue: 1, maxValue: 20000, automationRate: 'a-rate' },
       { name: 'modFreq', defaultValue: 55, minValue: 0, maxValue: 20000, automationRate: 'a-rate' },
+      { name: 'harmFreq', defaultValue: 5, minValue: 0, maxValue: 20000, automationRate: 'a-rate' },
       { name: 'modAmp', defaultValue: 0, minValue: 0, maxValue: 5, automationRate: 'a-rate' },
       { name: 'pmDepth', defaultValue: 1, minValue: 0, maxValue: 50, automationRate: 'a-rate' }
     ];
@@ -86,8 +87,10 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
 
     this.phase = 0;
     this.modPhase = 0;
+    this.harmPhase = 0;
     this.curFreq = 110;
     this.curModFreq = 55;
+    this.curHarmFreq = 5;
     this.curModAmp = 0;
     this.curPmDepth = 1;
     this.reportedError = false;
@@ -128,6 +131,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
       }
       if (typeof e.data.freq === 'number') this.curFreq = e.data.freq;
       if (typeof e.data.modFreq === 'number') this.curModFreq = e.data.modFreq;
+      if (typeof e.data.harmFreq === 'number') this.curHarmFreq = e.data.harmFreq;
       if (typeof e.data.modAmp === 'number') this.curModAmp = e.data.modAmp;
       if (typeof e.data.pmDepth === 'number') this.curPmDepth = e.data.pmDepth;
     };
@@ -153,27 +157,32 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
 
       const fArr = parameters.freq;
       const mArr = parameters.modFreq;
+      const hmArr = parameters.harmFreq;
       const aArr = parameters.modAmp;
       const dArr = parameters.pmDepth;
 
       const fVary = useParam && fArr.length > 1;
       const mVary = useParam && mArr.length > 1;
+      const hmVary = useParam && hmArr.length > 1;
       const aVary = useParam && aArr.length > 1;
       const dVary = useParam && dArr.length > 1;
 
       let phase = this.phase;
       let modPhase = this.modPhase;
+      let harmPhase = this.harmPhase;
       const sc = this.sinCosPair;
 
       // Fast path: all optimizations on + constant block parameters (hoisted increments + Chebyshev)
       if (useHoist && useLut && useFloor && useSingleWrap && useInvHarm && useEarlyStop &&
-          !fVary && !mVary && !aVary && !dVary) {
+          !fVary && !mVary && !hmVary && !aVary && !dVary) {
         const f = useParam ? fArr[0] : this.curFreq;
         const m = useParam ? mArr[0] : this.curModFreq;
+        const hm = useParam ? hmArr[0] : this.curHarmFreq;
         const a = useParam ? aArr[0] : this.curModAmp;
         const d = useParam ? dArr[0] : this.curPmDepth;
         const pInc = f * invSr;
         const mInc = m * invSr;
+        const hmInc = hm * invSr;
 
         if (d === 0 && a === 0) {
           for (let i = 0; i < len; i++) {
@@ -192,13 +201,48 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
             modPhase += mInc;
             if (modPhase >= 1) modPhase -= 1;
           }
+        } else if (d === 0) {
+          for (let i = 0; i < len; i++) {
+            const harm01 = 0.5 * (1 + lutSine(harmPhase));
+            const rawLevel = 1 + harm01 * a;
+            let sample;
+            if (rawLevel <= 1) {
+              sample = lutSine(phase);
+            } else {
+              const level = rawLevel > 10 ? 10 : rawLevel;
+              const maxH = Math.ceil(level) | 0;
+              lutSinCos(phase, sc);
+              const s1 = sc[0];
+              const twoC = 2 * sc[1];
+              let prev2 = 0;
+              let prev1 = s1;
+              sample = s1;
+
+              for (let h = 2; h < maxH; h++) {
+                const sH = twoC * prev1 - prev2;
+                prev2 = prev1;
+                prev1 = sH;
+                sample += sH * INV_HARM[h];
+              }
+              const sLast = twoC * prev1 - prev2;
+              const rem = level - (maxH - 1);
+              sample += (rem < 1 ? rem : 1) * sLast * INV_HARM[maxH];
+            }
+
+            out[i] = sample * 0.5;
+            phase += pInc;
+            if (phase >= 1) phase -= 1;
+            harmPhase += hmInc;
+            if (harmPhase >= 1) harmPhase -= 1;
+          }
         } else {
           for (let i = 0; i < len; i++) {
             const modVal = lutSine(modPhase);
             let pmNorm = phase + modVal * d;
             pmNorm -= Math.floor(pmNorm);
 
-            const rawLevel = 1 + modVal * a;
+            const harm01 = 0.5 * (1 + lutSine(harmPhase));
+            const rawLevel = 1 + harm01 * a;
             let sample;
             if (rawLevel <= 1) {
               sample = lutSine(pmNorm);
@@ -228,12 +272,15 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
             if (phase >= 1) phase -= 1;
             modPhase += mInc;
             if (modPhase >= 1) modPhase -= 1;
+            harmPhase += hmInc;
+            if (harmPhase >= 1) harmPhase -= 1;
           }
         }
       } else {
         // Configurable path for benchmarking individual optimization toggles
         let f = useParam ? fArr[0] : this.curFreq;
         let m = useParam ? mArr[0] : this.curModFreq;
+        let hm = useParam ? hmArr[0] : this.curHarmFreq;
         let a = useParam ? aArr[0] : this.curModAmp;
         let d = useParam ? dArr[0] : this.curPmDepth;
 
@@ -242,11 +289,13 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
             if (!useHoist) {
               f = fArr.length > 1 ? fArr[i] : fArr[0];
               m = mArr.length > 1 ? mArr[i] : mArr[0];
+              hm = hmArr.length > 1 ? hmArr[i] : hmArr[0];
               a = aArr.length > 1 ? aArr[i] : aArr[0];
               d = dArr.length > 1 ? dArr[i] : dArr[0];
             } else {
               if (fVary) f = fArr[i];
               if (mVary) m = mArr[i];
+              if (hmVary) hm = hmArr[i];
               if (aVary) a = aArr[i];
               if (dVary) d = dArr[i];
             }
@@ -259,7 +308,8 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
 
           let sample;
           if (a > 0 || !useEarlyStop) {
-            const rawLevel = 1 + modVal * a;
+            const harm01 = 0.5 * (1 + (useLut ? lutSine(harmPhase) : Math.sin(harmPhase * TWO_PI)));
+            const rawLevel = 1 + harm01 * a;
             const level = rawLevel < 1 ? 1 : (rawLevel > 10 ? 10 : rawLevel);
             const maxH = useEarlyStop ? (Math.ceil(level) | 0) : 10;
 
@@ -294,11 +344,13 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
           out[i] = sample * 0.5;
           phase = wrapPhase(phase + f * invSr, useFloor);
           modPhase = wrapPhase(modPhase + m * invSr, useFloor);
+          harmPhase = wrapPhase(harmPhase + hm * invSr, useFloor);
         }
       }
 
       this.phase = phase;
       this.modPhase = modPhase;
+      this.harmPhase = harmPhase;
 
       const t1 = workletNow();
       this.statBusyMs += (t1 - t0);
