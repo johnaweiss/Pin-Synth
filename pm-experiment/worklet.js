@@ -10,7 +10,6 @@ const workletClock = (typeof performance !== 'undefined' && typeof performance.n
   ? 'perf'
   : 'Date.now';
 
-// Padded 4 KB Float32Array quarter-sine table (1026 entries eliminates bounds checks)
 const QUARTER_SINE = new Float32Array(Q_LEN + 2);
 for (let j = 0; j < Q_LEN; j++) {
   QUARTER_SINE[j] = Math.sin((j / Q_LEN) * Math.PI * 0.5);
@@ -72,6 +71,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
       { name: 'freq', defaultValue: 110, minValue: 20, maxValue: 20000, automationRate: 'a-rate' },
       { name: 'pmDepth', defaultValue: 1, minValue: 0, maxValue: 50, automationRate: 'a-rate' },
       { name: 'pmRate', defaultValue: 55, minValue: 0.5, maxValue: 20000, automationRate: 'a-rate' },
+      { name: 'pmRateModDepth', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'a-rate' },
       { name: 'pmRateMod', defaultValue: 2, minValue: 0.5, maxValue: 20000, automationRate: 'a-rate' },
       { name: 'harmDepth', defaultValue: 0, minValue: 0, maxValue: 9, automationRate: 'a-rate' },
       { name: 'harmRate', defaultValue: 5, minValue: 0.5, maxValue: 20000, automationRate: 'a-rate' }
@@ -92,6 +92,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
     this.curFreq = 110;
     this.curPmDepth = 1;
     this.curPmRate = 55;
+    this.curPmRateModDepth = 0;
     this.curPmRateMod = 2;
     this.curHarmDepth = 0;
     this.curHarmRate = 5;
@@ -135,6 +136,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
       if (typeof e.data.freq === 'number') this.curFreq = e.data.freq;
       if (typeof e.data.pmDepth === 'number') this.curPmDepth = e.data.pmDepth;
       if (typeof e.data.pmRate === 'number') this.curPmRate = e.data.pmRate;
+      if (typeof e.data.pmRateModDepth === 'number') this.curPmRateModDepth = e.data.pmRateModDepth;
       if (typeof e.data.pmRateMod === 'number') this.curPmRateMod = e.data.pmRateMod;
       if (typeof e.data.harmDepth === 'number') this.curHarmDepth = e.data.harmDepth;
       if (typeof e.data.harmRate === 'number') this.curHarmRate = e.data.harmRate;
@@ -162,6 +164,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
       const fArr = parameters.freq;
       const dArr = parameters.pmDepth;
       const prArr = parameters.pmRate;
+      const prmdArr = parameters.pmRateModDepth;
       const prmArr = parameters.pmRateMod;
       const hdArr = parameters.harmDepth;
       const hrArr = parameters.harmRate;
@@ -169,6 +172,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
       const fVary = useParam && fArr.length > 1;
       const dVary = useParam && dArr.length > 1;
       const prVary = useParam && prArr.length > 1;
+      const prmdVary = useParam && prmdArr.length > 1;
       const prmVary = useParam && prmArr.length > 1;
       const hdVary = useParam && hdArr.length > 1;
       const hrVary = useParam && hrArr.length > 1;
@@ -179,12 +183,12 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
       let harmPhase = this.harmPhase;
       const sc = this.sinCosPair;
 
-      // Fast path: all optimizations on + constant block parameters
       if (useHoist && useLut && useFloor && useSingleWrap && useInvHarm && useEarlyStop &&
-          !fVary && !dVary && !prVary && !prmVary && !hdVary && !hrVary) {
+          !fVary && !dVary && !prVary && !prmdVary && !prmVary && !hdVary && !hrVary) {
         const f = useParam ? fArr[0] : this.curFreq;
         const d = useParam ? dArr[0] : this.curPmDepth;
         const pr = useParam ? prArr[0] : this.curPmRate;
+        const prmd = useParam ? prmdArr[0] : this.curPmRateModDepth;
         const prm = useParam ? prmArr[0] : this.curPmRateMod;
         const hd = useParam ? hdArr[0] : this.curHarmDepth;
         const hr = useParam ? hrArr[0] : this.curHarmRate;
@@ -201,19 +205,33 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
             if (phase >= 1) phase -= 1;
           }
         } else if (hd === 0) {
-          for (let i = 0; i < len; i++) {
-            const pmRateModVal = lutSine(pmRateModPhase);
-            const pmVal = lutSine(pmPhase);
-            let pmNorm = phase + pmVal * d;
-            pmNorm -= Math.floor(pmNorm);
-            out[i] = lutSine(pmNorm) * 0.5;
+          if (prmd === 0) {
+            for (let i = 0; i < len; i++) {
+              const pmVal = lutSine(pmPhase);
+              let pmNorm = phase + pmVal * d;
+              pmNorm -= Math.floor(pmNorm);
+              out[i] = lutSine(pmNorm) * 0.5;
 
-            phase += pInc;
-            if (phase >= 1) phase -= 1;
-            pmPhase += pmBaseInc * (1 + 0.5 * pmRateModVal);
-            if (pmPhase >= 1) pmPhase -= 1;
-            pmRateModPhase += pmRateModInc;
-            if (pmRateModPhase >= 1) pmRateModPhase -= 1;
+              phase += pInc;
+              if (phase >= 1) phase -= 1;
+              pmPhase += pmBaseInc;
+              if (pmPhase >= 1) pmPhase -= 1;
+            }
+          } else {
+            for (let i = 0; i < len; i++) {
+              const pmRateModVal = lutSine(pmRateModPhase);
+              const pmVal = lutSine(pmPhase);
+              let pmNorm = phase + pmVal * d;
+              pmNorm -= Math.floor(pmNorm);
+              out[i] = lutSine(pmNorm) * 0.5;
+
+              phase += pInc;
+              if (phase >= 1) phase -= 1;
+              pmPhase += pmBaseInc * (1 + prmd * pmRateModVal);
+              if (pmPhase >= 1) pmPhase -= 1;
+              pmRateModPhase += pmRateModInc;
+              if (pmRateModPhase >= 1) pmRateModPhase -= 1;
+            }
           }
         } else if (d === 0) {
           for (let i = 0; i < len; i++) {
@@ -251,7 +269,6 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
           }
         } else {
           for (let i = 0; i < len; i++) {
-            const pmRateModVal = lutSine(pmRateModPhase);
             const pmVal = lutSine(pmPhase);
             let pmNorm = phase + pmVal * d;
             pmNorm -= Math.floor(pmNorm);
@@ -285,19 +302,23 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
             out[i] = sample * 0.5;
             phase += pInc;
             if (phase >= 1) phase -= 1;
-            pmPhase += pmBaseInc * (1 + 0.5 * pmRateModVal);
+            if (prmd > 0) {
+              pmPhase += pmBaseInc * (1 + prmd * lutSine(pmRateModPhase));
+              pmRateModPhase += pmRateModInc;
+              if (pmRateModPhase >= 1) pmRateModPhase -= 1;
+            } else {
+              pmPhase += pmBaseInc;
+            }
             if (pmPhase >= 1) pmPhase -= 1;
-            pmRateModPhase += pmRateModInc;
-            if (pmRateModPhase >= 1) pmRateModPhase -= 1;
             harmPhase += harmInc;
             if (harmPhase >= 1) harmPhase -= 1;
           }
         }
       } else {
-        // Configurable path for benchmarking individual toggles or a-rate sweeps
         let f = useParam ? fArr[0] : this.curFreq;
         let d = useParam ? dArr[0] : this.curPmDepth;
         let pr = useParam ? prArr[0] : this.curPmRate;
+        let prmd = useParam ? prmdArr[0] : this.curPmRateModDepth;
         let prm = useParam ? prmArr[0] : this.curPmRateMod;
         let hd = useParam ? hdArr[0] : this.curHarmDepth;
         let hr = useParam ? hrArr[0] : this.curHarmRate;
@@ -308,6 +329,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
               f = fArr.length > 1 ? fArr[i] : fArr[0];
               d = dArr.length > 1 ? dArr[i] : dArr[0];
               pr = prArr.length > 1 ? prArr[i] : prArr[0];
+              prmd = prmdArr.length > 1 ? prmdArr[i] : prmdArr[0];
               prm = prmArr.length > 1 ? prmArr[i] : prmArr[0];
               hd = hdArr.length > 1 ? hdArr[i] : hdArr[0];
               hr = hrArr.length > 1 ? hrArr[i] : hrArr[0];
@@ -315,13 +337,16 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
               if (fVary) f = fArr[i];
               if (dVary) d = dArr[i];
               if (prVary) pr = prArr[i];
+              if (prmdVary) prmd = prmdArr[i];
               if (prmVary) prm = prmArr[i];
               if (hdVary) hd = hdArr[i];
               if (hrVary) hr = hrArr[i];
             }
           }
 
-          const pmRateModVal = useLut ? lutSine(pmRateModPhase) : Math.sin(pmRateModPhase * TWO_PI);
+          const pmRateModVal = prmd > 0
+            ? (useLut ? lutSine(pmRateModPhase) : Math.sin(pmRateModPhase * TWO_PI))
+            : 0;
           const pmVal = useLut ? lutSine(pmPhase) : Math.sin(pmPhase * TWO_PI);
           const rawPm = phase + pmVal * d;
           const fundPhase = wrapPhase(rawPm, useFloor);
@@ -363,7 +388,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
 
           out[i] = sample * 0.5;
           phase = wrapPhase(phase + f * invSr, useFloor);
-          pmPhase = wrapPhase(pmPhase + pr * (1 + 0.5 * pmRateModVal) * invSr, useFloor);
+          pmPhase = wrapPhase(pmPhase + pr * (1 + prmd * pmRateModVal) * invSr, useFloor);
           pmRateModPhase = wrapPhase(pmRateModPhase + prm * invSr, useFloor);
           harmPhase = wrapPhase(harmPhase + hr * invSr, useFloor);
         }

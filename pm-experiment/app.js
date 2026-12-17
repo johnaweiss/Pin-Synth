@@ -72,6 +72,7 @@ const volSlider = document.getElementById('vol');
 const freqSlider = document.getElementById('freq');
 const pmDepthSlider = document.getElementById('pmDepth');
 const pmRateSlider = document.getElementById('pmRate');
+const pmRateModDepthSlider = document.getElementById('pmRateModDepth');
 const pmRateModSlider = document.getElementById('pmRateMod');
 const harmDepthSlider = document.getElementById('harmDepth');
 const harmRateSlider = document.getElementById('harmRate');
@@ -80,6 +81,7 @@ const volValEl = document.getElementById('volVal');
 const freqValEl = document.getElementById('freqVal');
 const pmDepthValEl = document.getElementById('pmDepthVal');
 const pmRateValEl = document.getElementById('pmRateVal');
+const pmRateModDepthValEl = document.getElementById('pmRateModDepthVal');
 const pmRateModValEl = document.getElementById('pmRateModVal');
 const harmDepthValEl = document.getElementById('harmDepthVal');
 const harmRateValEl = document.getElementById('harmRateVal');
@@ -107,6 +109,7 @@ function readParams() {
     freq: sliderToLogHz(freqSlider, VOICE_MIN_HZ, MAX_HZ),
     pmDepth: parseFloat(pmDepthSlider.value),
     pmRate: sliderToLogHz(pmRateSlider, MOD_MIN_HZ, MAX_HZ),
+    pmRateModDepth: parseFloat(pmRateModDepthSlider.value),
     pmRateMod: sliderToLogHz(pmRateModSlider, MOD_MIN_HZ, MAX_HZ),
     harmDepth: parseFloat(harmDepthSlider.value),
     harmRate: sliderToLogHz(harmRateSlider, MOD_MIN_HZ, MAX_HZ)
@@ -117,6 +120,7 @@ function updateParamLabels(p) {
   freqValEl.textContent = formatHz(p.freq);
   pmDepthValEl.textContent = `${p.pmDepth.toFixed(2)} cyc`;
   pmRateValEl.textContent = formatHz(p.pmRate);
+  pmRateModDepthValEl.textContent = p.pmRateModDepth.toFixed(2);
   pmRateModValEl.textContent = formatHz(p.pmRateMod);
   harmDepthValEl.textContent = p.harmDepth.toFixed(2);
   harmRateValEl.textContent = formatHz(p.harmRate);
@@ -185,15 +189,16 @@ function gcdInt(a, b) {
 
 function computeRepeatingSampleCount(sr, p) {
   const pmActive = p.pmDepth > 0;
+  const pmModActive = pmActive && p.pmRateModDepth > 0;
   const harmActive = p.harmDepth > 0;
-  const key = `${sr}|${p.freq}|${pmActive ? p.pmRate : 0}|${pmActive ? p.pmRateMod : 0}|${harmActive ? p.harmRate : 0}`;
+  const key = `${sr}|${p.freq}|${pmActive ? p.pmRate : 0}|${pmModActive ? p.pmRateMod : 0}|${harmActive ? p.harmRate : 0}`;
   if (key === cachedPeriodKey) return cachedPeriod;
 
   const srScaled = Math.round(sr * FREQ_SCALE);
   let g = Math.round(p.freq * FREQ_SCALE);
   if (pmActive) {
     g = gcdInt(g, Math.round(p.pmRate * FREQ_SCALE));
-    g = gcdInt(g, Math.round(p.pmRateMod * FREQ_SCALE));
+    if (pmModActive) g = gcdInt(g, Math.round(p.pmRateMod * FREQ_SCALE));
   }
   if (harmActive) {
     g = gcdInt(g, Math.round(p.harmRate * FREQ_SCALE));
@@ -435,6 +440,7 @@ function startWorklet() {
     node.parameters.get('freq').setValueAtTime(p.freq, t);
     node.parameters.get('pmDepth').setValueAtTime(p.pmDepth, t);
     node.parameters.get('pmRate').setValueAtTime(p.pmRate, t);
+    node.parameters.get('pmRateModDepth').setValueAtTime(p.pmRateModDepth, t);
     node.parameters.get('pmRateMod').setValueAtTime(p.pmRateMod, t);
     node.parameters.get('harmDepth').setValueAtTime(p.harmDepth, t);
     node.parameters.get('harmRate').setValueAtTime(p.harmRate, t);
@@ -452,7 +458,7 @@ function updateStatusText() {
   const p = readParams();
   const monLines = formatMonitorLines();
   const paramLine =
-    `Voice: ${formatHz(p.freq)} | PM: ${p.pmDepth.toFixed(2)} cyc @ ${formatHz(p.pmRate)} (mod ${formatHz(p.pmRateMod)}) | Harm: ${p.harmDepth.toFixed(2)} @ ${formatHz(p.harmRate)}`;
+    `Voice: ${formatHz(p.freq)} | PM: ${p.pmDepth.toFixed(2)} cyc @ ${formatHz(p.pmRate)} (mod ${p.pmRateModDepth.toFixed(2)} @ ${formatHz(p.pmRateMod)}) | Harm: ${p.harmDepth.toFixed(2)} @ ${formatHz(p.harmRate)}`;
 
   if (currentMode === 'streaming') {
     let activeCount = 0;
@@ -496,6 +502,7 @@ function renderRepeatingBuffer() {
 
   const data = audioBuffer.getChannelData(0);
   const invSr = 1 / sr;
+  const prmd = p.pmRateModDepth;
 
   if (currentMode === 'wavetable-pure') {
     ensureQuarterSine();
@@ -516,19 +523,33 @@ function renderRepeatingBuffer() {
       }
     } else if (p.harmDepth === 0) {
       const d = p.pmDepth;
-      for (let i = 0; i < count; i++) {
-        const pmRateModVal = lutSine(pmRateModPhase);
-        const pmVal = lutSine(pmPhase);
-        let pmNorm = phase + pmVal * d;
-        pmNorm -= Math.floor(pmNorm);
-        data[i] = lutSine(pmNorm) * 0.5;
+      if (prmd === 0) {
+        for (let i = 0; i < count; i++) {
+          const pmVal = lutSine(pmPhase);
+          let pmNorm = phase + pmVal * d;
+          pmNorm -= Math.floor(pmNorm);
+          data[i] = lutSine(pmNorm) * 0.5;
 
-        phase += pInc;
-        if (phase >= 1) phase -= 1;
-        pmPhase += pmBaseInc * (1 + 0.5 * pmRateModVal);
-        if (pmPhase >= 1) pmPhase -= 1;
-        pmRateModPhase += pmRateModInc;
-        if (pmRateModPhase >= 1) pmRateModPhase -= 1;
+          phase += pInc;
+          if (phase >= 1) phase -= 1;
+          pmPhase += pmBaseInc;
+          if (pmPhase >= 1) pmPhase -= 1;
+        }
+      } else {
+        for (let i = 0; i < count; i++) {
+          const pmRateModVal = lutSine(pmRateModPhase);
+          const pmVal = lutSine(pmPhase);
+          let pmNorm = phase + pmVal * d;
+          pmNorm -= Math.floor(pmNorm);
+          data[i] = lutSine(pmNorm) * 0.5;
+
+          phase += pInc;
+          if (phase >= 1) phase -= 1;
+          pmPhase += pmBaseInc * (1 + prmd * pmRateModVal);
+          if (pmPhase >= 1) pmPhase -= 1;
+          pmRateModPhase += pmRateModInc;
+          if (pmRateModPhase >= 1) pmRateModPhase -= 1;
+        }
       }
     } else if (p.pmDepth === 0) {
       const hd = p.harmDepth;
@@ -569,7 +590,6 @@ function renderRepeatingBuffer() {
       const d = p.pmDepth;
       const hd = p.harmDepth;
       for (let i = 0; i < count; i++) {
-        const pmRateModVal = lutSine(pmRateModPhase);
         const pmVal = lutSine(pmPhase);
         let pmNorm = phase + pmVal * d;
         pmNorm -= Math.floor(pmNorm);
@@ -603,16 +623,19 @@ function renderRepeatingBuffer() {
         data[i] = sample * 0.5;
         phase += pInc;
         if (phase >= 1) phase -= 1;
-        pmPhase += pmBaseInc * (1 + 0.5 * pmRateModVal);
+        if (prmd > 0) {
+          pmPhase += pmBaseInc * (1 + prmd * lutSine(pmRateModPhase));
+          pmRateModPhase += pmRateModInc;
+          if (pmRateModPhase >= 1) pmRateModPhase -= 1;
+        } else {
+          pmPhase += pmBaseInc;
+        }
         if (pmPhase >= 1) pmPhase -= 1;
-        pmRateModPhase += pmRateModInc;
-        if (pmRateModPhase >= 1) pmRateModPhase -= 1;
         harmPhase += harmInc;
         if (harmPhase >= 1) harmPhase -= 1;
       }
     }
   } else {
-    // Math Pure mode: pre-multiplied radians eliminate per-sample wrapping and * TWO_PI
     const pIncRad = p.freq * invSr * TWO_PI;
     const pmBaseIncRad = p.pmRate * invSr * TWO_PI;
     const pmRateModIncRad = p.pmRateMod * invSr * TWO_PI;
@@ -629,12 +652,20 @@ function renderRepeatingBuffer() {
         phaseRad += pIncRad;
       }
     } else if (p.harmDepth === 0) {
-      for (let i = 0; i < count; i++) {
-        const pmRateModVal = Math.sin(pmRateModRad);
-        data[i] = Math.sin(phaseRad + Math.sin(pmRadPhase) * pmRad) * 0.5;
-        phaseRad += pIncRad;
-        pmRadPhase += pmBaseIncRad * (1 + 0.5 * pmRateModVal);
-        pmRateModRad += pmRateModIncRad;
+      if (prmd === 0) {
+        for (let i = 0; i < count; i++) {
+          data[i] = Math.sin(phaseRad + Math.sin(pmRadPhase) * pmRad) * 0.5;
+          phaseRad += pIncRad;
+          pmRadPhase += pmBaseIncRad;
+        }
+      } else {
+        for (let i = 0; i < count; i++) {
+          const pmRateModVal = Math.sin(pmRateModRad);
+          data[i] = Math.sin(phaseRad + Math.sin(pmRadPhase) * pmRad) * 0.5;
+          phaseRad += pIncRad;
+          pmRadPhase += pmBaseIncRad * (1 + prmd * pmRateModVal);
+          pmRateModRad += pmRateModIncRad;
+        }
       }
     } else if (p.pmDepth === 0) {
       const hd = p.harmDepth;
@@ -671,7 +702,6 @@ function renderRepeatingBuffer() {
     } else {
       const hd = p.harmDepth;
       for (let i = 0; i < count; i++) {
-        const pmRateModVal = Math.sin(pmRateModRad);
         const rad = phaseRad + Math.sin(pmRadPhase) * pmRad;
         const harmVal = Math.sin(harmRad);
         const rawLevel = 1 + harmVal * hd;
@@ -700,8 +730,12 @@ function renderRepeatingBuffer() {
 
         data[i] = sample * 0.5;
         phaseRad += pIncRad;
-        pmRadPhase += pmBaseIncRad * (1 + 0.5 * pmRateModVal);
-        pmRateModRad += pmRateModIncRad;
+        if (prmd > 0) {
+          pmRadPhase += pmBaseIncRad * (1 + prmd * Math.sin(pmRateModRad));
+          pmRateModRad += pmRateModIncRad;
+        } else {
+          pmRadPhase += pmBaseIncRad;
+        }
         harmRad += harmIncRad;
       }
     }
@@ -732,7 +766,7 @@ async function ensureAudio() {
       if (!ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== 'function') {
         throw new Error('AudioWorklet requires a secure context (http://localhost or https://).');
       }
-      await ctx.audioWorklet.addModule('./worklet.js?v=6');
+      await ctx.audioWorklet.addModule('./worklet.js?v=7');
       workletReady = true;
     }
     if (ctx.state === 'suspended') {
@@ -836,6 +870,7 @@ function onParamInput() {
       workletNode.parameters.get('freq').setTargetAtTime(p.freq, t, 0.01);
       workletNode.parameters.get('pmDepth').setTargetAtTime(p.pmDepth, t, 0.01);
       workletNode.parameters.get('pmRate').setTargetAtTime(p.pmRate, t, 0.01);
+      workletNode.parameters.get('pmRateModDepth').setTargetAtTime(p.pmRateModDepth, t, 0.01);
       workletNode.parameters.get('pmRateMod').setTargetAtTime(p.pmRateMod, t, 0.01);
       workletNode.parameters.get('harmDepth').setTargetAtTime(p.harmDepth, t, 0.01);
       workletNode.parameters.get('harmRate').setTargetAtTime(p.harmRate, t, 0.01);
@@ -849,6 +884,7 @@ function onParamInput() {
 freqSlider.addEventListener('input', onParamInput);
 pmDepthSlider.addEventListener('input', onParamInput);
 pmRateSlider.addEventListener('input', onParamInput);
+pmRateModDepthSlider.addEventListener('input', onParamInput);
 pmRateModSlider.addEventListener('input', onParamInput);
 harmDepthSlider.addEventListener('input', onParamInput);
 harmRateSlider.addEventListener('input', onParamInput);
