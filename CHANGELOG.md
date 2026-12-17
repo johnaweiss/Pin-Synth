@@ -1,5 +1,9 @@
 # Changelog
 
+## v182 — New project starts unnamed
+
+- New projects start unsaved with a blank Matrix and an empty Sequencer. Startup resumes the active project or opens a new unnamed project when no project is active.
+
 ## v181 — Project deletion close warning
 
 - The browser warns before closing while a confirmed project deletion or its archive cleanup is in progress.

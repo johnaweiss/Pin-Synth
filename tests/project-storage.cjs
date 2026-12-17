@@ -65,6 +65,11 @@ async function run(){
    return {manifest,projectRecords,records:editor,raw,files,binary:records.every(x=>x.value instanceof Uint8Array)};
   },existsSync(resolve(servedRoot,'src/js/archive-codec.mjs'))?'src/js':'v145');
   const first=await snapshot();assert.ok(first.binary);assert.deepEqual(first.manifest.projects.map(p=>p.name),['Demo']);assert.equal(Object.keys(first.files).length,2);
+  if(servedRoot===root){
+   assert.equal(first.manifest.active,null);
+   assert.deepEqual(first.records['patch-matrix-state-v1'].draftPatch.pins,[]);
+   assert.deepEqual(first.records['patch-matrix-sequence-v1'].draftSequence.steps,[]);
+  }
   console.log('PASS fresh binary storage ignores old app data');
   await go('matrix-palette');
   // A change while the sequencer is hidden must not construct its rows.
@@ -93,7 +98,12 @@ async function run(){
   const draftPatchFile=servedRoot===root?await exportCurrent('#saved-patches','#saved-patch-pane','#saved-patch-close'):null;
   await saveAs('patch','Test Patch');
   await page.waitForFunction(()=>document.querySelector('#saved-patches').textContent.includes('Test Patch'));
-  await go('sequencer-panel');assert.ok(await page.locator('#sequence-steps .seq-step').count());
+  await go('sequencer-panel');
+  if(servedRoot===root){
+   await page.locator('#sequence-more-toggle').click();
+   await page.locator('#sequence-add-row').click();
+  }
+  assert.ok(await page.locator('#sequence-steps .seq-step').count());
   const draftSequenceFile=servedRoot===root?await exportCurrent('#sequence-more-toggle','#sequence-more','#sequence-more .popup-close'):null;
   await saveAs('sequence','Test Sequence');await waitSequenceName('Test Sequence');
   await go('projects-palette');
@@ -676,6 +686,21 @@ async function run(){
   assert.equal((await snapshot()).manifest.projects.length,0);
   assert.equal((await exportCurrentProject()).data.name,null);
   console.log('PASS a stale patch name still exports as a draft, and Export current works with zero saved projects');
+  const previousProject=await snapshot();
+  await projectActions.getByRole('button',{name:'New project',exact:true}).click();
+  await waitReady();
+  const fresh=await snapshot(),freshId=fresh.records['pin-synth-project-manifest-v2'].active;
+  assert.notEqual(freshId,previousProject.records['pin-synth-project-manifest-v2'].active);
+  assert.equal(fresh.manifest.active,null);
+  assert.deepEqual(fresh.manifest.projects,[]);
+  assert.deepEqual(fresh.records['patch-matrix-state-v1'].draftPatch.pins,[]);
+  assert.deepEqual(fresh.records['patch-matrix-sequence-v1'].draftSequence.steps,[]);
+  await page.reload();await waitReady();
+  assert.equal((await snapshot()).records['pin-synth-project-manifest-v2'].active,freshId);
+  await page.locator('#save-project').click();await waitReady();
+  const savedFresh=(await snapshot()).projectRecords.find(row=>row.id===freshId);
+  assert.ok(savedFresh.saved&&savedFresh.name&&savedFresh.name!=='New Project');
+  console.log('PASS New project opens blank unnamed work, resumes its identity after reload and uses ordinary naming on Save');
   assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 }

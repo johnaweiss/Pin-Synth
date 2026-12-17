@@ -157,7 +157,7 @@ Screenshots are in `docs/gui/`, taken from v156 with the Demo project, in a 1440
 ### Projects console
 ![Projects](docs/gui/projects.png)
 ![Project Save options](docs/gui/projects-save-options.png)
-- The list shows "Unsaved" (the working project when no saved project is loaded) and each saved project. Choosing a project loads it, with its patches, sequences, working state and undo history. The loaded project is highlighted; "· unsaved" marks unsaved changes.
+- The list labels unnamed projects "Unsaved". New project opens an unnamed, unsaved project with a blank Matrix and an empty Sequencer. At startup, the app resumes the last active project or opens a fresh unnamed project if none was active. Choosing a project loads it, with its patches, sequences, working state and undo history. The loaded project is highlighted; "· unsaved" marks unsaved changes.
 - Header: Save, and ▾ Save As.
 - List actions: New project, Select, Export All, Export current, Import, Delete. The footer shows the active project and its patch and sequence counts.
 

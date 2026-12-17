@@ -213,18 +213,17 @@
 
       const data = audioBuffer.getChannelData(0);
       const invSr = 1 / sr;
-      const fStep = freq * invSr;
-      const mStep = modFreq * invSr;
       const qSine = quarterSine;
       const qLen = Q_LEN;
       const qMask = Q_MASK;
       const invMax16 = INV_MAX_16;
 
       const t0 = performance.now();
-      let phase = 0;
-      let modPhase = 0;
 
       for (let i = 0; i < count; i++) {
+        const phase = ((i * freq) * invSr) % 1;
+        const modPhase = ((i * modFreq) * invSr) % 1;
+
         const mScaled = modPhase * 4;
         const mQuad = mScaled | 0;
         const mFrac = mScaled - mQuad;
@@ -244,11 +243,6 @@
         const cSign = (cQuad & 2) ? -1 : 1;
 
         data[i] = cSign * qSine[cIdx] * invMax16 * 0.5;
-
-        phase += fStep;
-        phase -= Math.floor(phase);
-        modPhase += mStep;
-        modPhase -= Math.floor(modPhase);
       }
 
       const elapsed = (performance.now() - t0).toFixed(2);

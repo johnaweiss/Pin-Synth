@@ -1236,14 +1236,16 @@ function renderOutput(){
  $('output-value').textContent=pct(volume);$('wet-value').textContent=pct(wet);$('tail-value').textContent=fmt(decay)+' s';
  updateOutputAvailability();
 }
-function resetPatch(){
+function resetPatch(withDefaultPin=true){
  clearGlobalEnvelopeFields();
  workingPresetId=null;selectedPreset=null;
  pins.clear();pinMemory.clear();envelopeSettings.clear();
  const neutral={delay:0,attack:0,sustain:0,startLevel:1,level:1,release:null,endLevel:1,enabled:false};
  const output={...neutral,enabled:true};
- const key=pinKey(topology.oscillators[0].sourceOffset,topology.output);
- pins.set(key,config.patch.newGain);setPinEnvelope(key,output);setPinPan(key,config.pinPan.default);
+ if(withDefaultPin){
+  const key=pinKey(topology.oscillators[0].sourceOffset,topology.output);
+  pins.set(key,config.patch.newGain);setPinEnvelope(key,output);setPinPan(key,config.pinPan.default);
+ }
  sourceEnvs=frequencyKeys.map(()=>({...neutral}));
  frequency=frequencyKeys.map((k,i)=>i===0?config.patch.newFrequency:config[k].default);
  centerScalePercent=config.centerFrequencyScale.default;masterEnv={...output};newRandomMode=false;matrixAllMode=false;selectedMaster=false;extraSelectedPins.clear();selectedPin=null;selectedSource=null;lastEnvelopeSelection=null;
@@ -3388,7 +3390,7 @@ function readProjectCatalog(data){
   entries.push(placeholder(key.slice(projectRecordPrefix.length),meta));
  }
  if(!header)return null;
- if(!entries.some(p=>p._id===header.active))throw Error('Active project is missing from index.');
+ if(header.active!=null&&!entries.some(p=>p._id===header.active))throw Error('Active project is missing from index.');
  entries.sort((a,b)=>a._order-b._order);
  return {active:header.active,entries};
 }
@@ -3524,7 +3526,7 @@ function restoreProjectWorkspace(p,staged){
  workingPresetId=selectedPreset?._id??null;
  readProjectSettings(state);
  sequence={tempo:config.sequenceTempo.default,masterPitch:config.sequenceMasterPitch.default,mode:'forward',playMode:'loop',steps:[]};
- if(patch)restorePreset(patch,false,false,false,true);else{resetPatch();applyEditorSelection();updatePins();updateFrequencyUI();}
+ if(patch)restorePreset(patch,false,false,false,true);else{resetPatch(false);applyEditorSelection();updatePins();updateFrequencyUI();}
  patchEditBaseline=state?.patchEditBaseline??patchSignature(currentPreset());
  if(arrangement){
   restoreSequenceArrangement(arrangement,null,true);
@@ -3580,9 +3582,8 @@ async function loadProject(id,incoming=null){
 
 async function createProject(){
  return runLibraryAction('Create','project',async()=>{
-  const assigned=await generatedNames();if(!assigned)return false;
-  const p=projectEntry(projectRecord(assigned[0]));await addProjects([p]);
-  return loadProject(p._id);
+  const project=projectEntry(projectRecord(null),false);
+  return loadProject(project._id,project);
  });
 }
 async function copyProject(p,name){
@@ -3723,12 +3724,18 @@ function initializeProjectCatalog(){
 async function setupProjects(catalog){
  if(catalog){
   projects=catalog.entries;activeProjectId=catalog.active;
-  nextProjectOrder=projects.at(-1)._order+1;
-  await hydrateProject(activeProjectWorkspace());
- }else {
-  initializeProjectCatalog();
-  captureProjectWorkspace(activeProjectWorkspace());
-  await persistProjectCatalog(projects,{verify:true});
+  nextProjectOrder=(projects.at(-1)?._order??-1)+1;
+ }else initializeProjectCatalog();
+ if(catalog?.active!=null)await hydrateProject(activeProjectWorkspace());
+ else{
+  if(catalog){
+   const project=projectEntry(projectRecord(null),false);
+   projects.push(project);activeProjectId=project._id;
+  }
+  const project=activeProjectWorkspace();
+  restoreProjectEditor(project);
+  captureProjectWorkspace(project);
+  await persistProjectCatalog(catalog?[project]:projects,{verify:true});
  }
  projectsReady=true;
  mountPowerList('project-list','project-search',{
