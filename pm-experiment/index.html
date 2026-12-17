@@ -6,7 +6,7 @@
   <style>
     body { font-family: system-ui, sans-serif; max-width: 760px; margin: 20px auto; padding: 0 16px; background: #141414; color: #e8e8e8; }
     .row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
-    .row label { width: 155px; font-size: 14px; }
+    .row label { width: 170px; font-size: 14px; }
     .row input[type="range"] { flex: 1; }
     .row span { width: 95px; text-align: right; font-family: monospace; font-size: 13px; }
     .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
@@ -20,6 +20,7 @@
 <body>
   <div class="toolbar">
     <button id="playBtn">Play Loop</button>
+    <button id="resetBtn">Reset</button>
     <div id="methodToggle">
       <button data-mode="pure" class="active">Math Pure</button>
       <button data-mode="wavetable-pure">Wavetable Pure</button>
@@ -39,23 +40,23 @@
   </div>
   <div class="row">
     <label for="pmDepth">PM Depth</label>
-    <input id="pmDepth" type="range" min="0" max="50" step="0.01" value="1">
-    <span id="pmDepthVal">1.00 cyc</span>
+    <input id="pmDepth" type="range" min="0" max="50" step="0.01" value="0">
+    <span id="pmDepthVal">0.00 cyc</span>
   </div>
   <div class="row">
     <label for="pmRate">PM Rate</label>
-    <input id="pmRate" type="range" min="0" max="1000" step="1" value="444">
-    <span id="pmRateVal">55.0 Hz</span>
+    <input id="pmRate" type="range" min="0" max="1000" step="1" value="0">
+    <span id="pmRateVal">0.5 Hz</span>
   </div>
-<div class="row">
-    <label for="pmRateModDepth">PM-Rate Mod Depth</label>
-    <input id="pmRateModDepth" type="range" min="0" max="1" step="0.01" value="0">
-    <span id="pmRateModDepthVal">0.00</span>
-  </div>  
   <div class="row">
-    <label for="pmRateMod">PM-Rate Mod</label>
-    <input id="pmRateMod" type="range" min="0" max="1000" step="1" value="131">
-    <span id="pmRateModVal">2.0 Hz</span>
+    <label for="pmDepthModDepth">PM-Depth Mod Depth</label>
+    <input id="pmDepthModDepth" type="range" min="0" max="50" step="0.01" value="0">
+    <span id="pmDepthModDepthVal">0.00 cyc</span>
+  </div>
+  <div class="row">
+    <label for="pmDepthModRate">PM-Depth Mod Rate</label>
+    <input id="pmDepthModRate" type="range" min="0" max="1000" step="1" value="0">
+    <span id="pmDepthModRateVal">0.5 Hz</span>
   </div>
   <div class="row">
     <label for="harmDepth">Harmonic Mod Depth</label>
@@ -64,8 +65,8 @@
   </div>
   <div class="row">
     <label for="harmRate">Harmonic Mod</label>
-    <input id="harmRate" type="range" min="0" max="1000" step="1" value="217">
-    <span id="harmRateVal">5.0 Hz</span>
+    <input id="harmRate" type="range" min="0" max="1000" step="1" value="0">
+    <span id="harmRateVal">0.5 Hz</span>
   </div>
 
   <div id="optPanel">
