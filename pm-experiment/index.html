@@ -13,7 +13,7 @@
     .segmented-pill button.active { background: #3a5170; color: #fff; }
         body { font-family: sans-serif; max-width: 680px; margin: 1.5rem auto; padding: 0 1rem; background: #18202c; color: #dde4ee; }
     h2 { margin: 0 0 0.75rem 0; font-size: 1.15rem; border-bottom: 1px solid #2d3a4d; padding-bottom: 0.35rem; }
-.controls { display: flex; flex-direction: column; gap: 1rem; align-items: stretch; margin-bottom: 1rem; background: #202a38; padding: 1rem; border: 1px solid #303f54; border-radius: 4px; }
+    .controls { display: flex; flex-direction: column; gap: 1rem; align-items: stretch; margin-bottom: 1rem; background: #202a38; padding: 1rem; border: 1px solid #303f54; border-radius: 4px; }
     .btn-row { display: flex; flex-wrap: wrap; gap: 0.5rem; width: 100%; align-items: center; }
     .controls label { width: 100%; font-size: 0.9rem; }
     input[type="range"] { width: 100%; display: block; margin-top: 0.25rem; }
@@ -33,13 +33,13 @@
   <div class="controls">
 
     <div class="btn-row">
-      <button id="playBtn">Play Loop</button>
+      <button type="button" id="playBtn">Play Loop</button>
       <div class="segmented-pill" id="methodToggle" role="group" aria-label="Synthesis Method">
         <button type="button" data-mode="pure" class="active">Math Pure</button>
         <button type="button" data-mode="wavetable-pure">Wavetable Pure</button>
         <button type="button" data-mode="streaming">Streaming</button>
       </div>
-<button type="button" id="resetBtn">Reset</button>
+      <button type="button" id="resetBtn">Reset</button>
       <button type="button" id="copyBtn">Copy</button>
       <button type="button" id="pasteBtn">Paste</button>
     </div>
@@ -81,5 +81,5 @@
   <pre id="status">Ready.</pre>
 
   <script src="./app.js?v=8"></script>
-  </body>
+</body>
 </html>

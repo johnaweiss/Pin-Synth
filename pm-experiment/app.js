@@ -209,6 +209,13 @@ function resetMonitor() {
   monitor.lastRenderMs = null;
 }
 
+function resetMetrics() {
+  modeAverages.pure = null;
+  modeAverages['wavetable-pure'] = null;
+  modeAverages.streaming = null;
+  resetMonitor();
+}
+
 function formatMonitorLines() {
   const n = monitor.samples;
   const avgSynth = n > 0 ? monitor.sumSynthBytes / n : monitor.curSynthBytes;
@@ -420,7 +427,7 @@ function updateStatusText() {
     }
     statusEl.textContent =
       `Per-Sample Mode (${activeCount}/${optCheckboxes.length} artifact-capable optimizations active)\n` +
-      `Voice: ${freq} Hz | PM Depth: ${pmDepth.toFixed(2)} cycles | PM Rate: ${modFreq.toFixed(1)} Hz | Harmonics: ${modAmp.toFixed(2)}\n` +
+      `Voice Frequency: ${freq} Hz | PM Depth: ${pmDepth.toFixed(2)} cycles | PM Rate: ${modFreq.toFixed(1)} Hz | Harmonics: ${modAmp.toFixed(2)}\n` +
       monLines;
     return;
   }
@@ -430,7 +437,7 @@ function updateStatusText() {
   const renderNote = monitor.lastRenderMs !== null ? `rendered in ${monitor.lastRenderMs} ms` : 'idle (renders on play)';
   statusEl.textContent =
     `${label}: ${count.toLocaleString()} samples (${periodMs.toFixed(2)} ms @ ${sr} Hz) ${renderNote}\n` +
-    `Voice: ${freq} Hz | PM Depth: ${pmDepth.toFixed(2)} cycles | PM Rate: ${modFreq.toFixed(1)} Hz | Harmonics: ${modAmp.toFixed(2)}\n` +
+    `Voice Frequency: ${freq} Hz | PM Depth: ${pmDepth.toFixed(2)} cycles | PM Rate: ${modFreq.toFixed(1)} Hz | Harmonics: ${modAmp.toFixed(2)}\n` +
     monLines;
 }
 
@@ -649,7 +656,7 @@ async function ensureAudio() {
       if (!ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== 'function') {
         throw new Error('AudioWorklet requires a secure context (http://localhost or https://).');
       }
-      await ctx.audioWorklet.addModule('./worklet.js?v=7');
+      await ctx.audioWorklet.addModule('./worklet.js?v=8');
       workletReady = true;
     }
     if (ctx.state === 'suspended') {
@@ -687,7 +694,7 @@ async function togglePlay() {
     if (!ok) return;
     isPlaying = true;
     playBtn.textContent = 'Stop';
-    resetMonitor();
+    resetMetrics();
     applyActiveAudioState();
     startMonitorTimer();
   } else {
@@ -696,7 +703,7 @@ async function togglePlay() {
     playBtn.textContent = 'Play Loop';
     stopBufferSource();
     disconnectWorklet();
-    monitor.lastRenderMs = null;
+    resetMetrics();
     updateStatusText();
   }
 }

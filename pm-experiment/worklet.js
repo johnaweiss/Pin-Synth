@@ -72,9 +72,9 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
       { name: 'freq', defaultValue: 110, minValue: 1, maxValue: 20000, automationRate: 'a-rate' },
-      { name: 'modFreq', defaultValue: 55, minValue: 0, maxValue: 20000, automationRate: 'a-rate' },
+      { name: 'modFreq', defaultValue: 0, minValue: 0, maxValue: 20000, automationRate: 'a-rate' },
       { name: 'modAmp', defaultValue: 0, minValue: 0, maxValue: 5, automationRate: 'a-rate' },
-      { name: 'pmDepth', defaultValue: 1, minValue: 0, maxValue: 50, automationRate: 'a-rate' }
+      { name: 'pmDepth', defaultValue: 0, minValue: 0, maxValue: 50, automationRate: 'a-rate' }
     ];
   }
 
@@ -87,9 +87,9 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
     this.phase = 0;
     this.modPhase = 0;
     this.curFreq = 110;
-    this.curModFreq = 55;
+    this.curModFreq = 0;
     this.curModAmp = 0;
-    this.curPmDepth = 1;
+    this.curPmDepth = 0;
     this.reportedError = false;
     this.stopped = false;
 
