@@ -3,6 +3,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
     return [
       { name: 'freq', defaultValue: 110, minValue: 1, maxValue: 20000, automationRate: 'a-rate' },
       { name: 'modFreq', defaultValue: 55, minValue: 0, maxValue: 20000, automationRate: 'a-rate' },
+      { name: 'modAmp', defaultValue: 0, minValue: 0, maxValue: 5, automationRate: 'a-rate' },
       { name: 'pmDepth', defaultValue: 1, minValue: 0, maxValue: 50, automationRate: 'a-rate' }
     ];
   }
@@ -24,6 +25,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
     this.modPhase = 0;
     this.curFreq = 110;
     this.curModFreq = 55;
+    this.curModAmp = 0;
     this.curPmDepth = 1;
     this.reportedError = false;
 
@@ -42,6 +44,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
       if (e.data.opts) Object.assign(this.opts, e.data.opts);
       if (typeof e.data.freq === 'number') this.curFreq = e.data.freq;
       if (typeof e.data.modFreq === 'number') this.curModFreq = e.data.modFreq;
+      if (typeof e.data.modAmp === 'number') this.curModAmp = e.data.modAmp;
       if (typeof e.data.pmDepth === 'number') this.curPmDepth = e.data.pmDepth;
     };
   }
@@ -56,18 +59,18 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
 
   evalSine(t, useLut, qSine, qLen, qMask, invMax16, twoPi) {
     if (useLut) {
-          const scaled = t * 4;
-          const quad = scaled | 0;
-          const frac = scaled - quad;
-          const pos = (quad & 1) ? (1 - frac) : frac;
-          const fIdx = pos * qLen;
-          const idx0 = fIdx | 0;
-          const sign = (quad & 2) ? -1 : 1;
-          if (idx0 >= qLen) return sign;
-          const v0 = qSine[idx0];
-          const v1 = (idx0 + 1 < qLen) ? qSine[idx0 + 1] : 32767;
-          return sign * (v0 + (v1 - v0) * (fIdx - idx0)) * invMax16;
-        }
+      const scaled = t * 4;
+      const quad = scaled | 0;
+      const frac = scaled - quad;
+      const pos = (quad & 1) ? (1 - frac) : frac;
+      const fIdx = pos * qLen;
+      const idx0 = fIdx | 0;
+      const sign = (quad & 2) ? -1 : 1;
+      if (idx0 >= qLen) return sign;
+      const v0 = qSine[idx0];
+      const v1 = (idx0 + 1 < qLen) ? qSine[idx0 + 1] : 32767;
+      return sign * (v0 + (v1 - v0) * (fIdx - idx0)) * invMax16;
+    }
     return Math.sin(t * twoPi);
   }
 
@@ -80,6 +83,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
       const invSr = 1 / sampleRate;
       const fArr = parameters.freq;
       const mArr = parameters.modFreq;
+      const aArr = parameters.modAmp;
       const dArr = parameters.pmDepth;
 
       const useParam = Boolean(o.audioParam);
@@ -92,10 +96,12 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
 
       const fVary = useParam && useHoist && fArr.length > 1;
       const mVary = useParam && useHoist && mArr.length > 1;
+      const aVary = useParam && useHoist && aArr.length > 1;
       const dVary = useParam && useHoist && dArr.length > 1;
 
       let f = useParam ? fArr[0] : this.curFreq;
       let m = useParam ? mArr[0] : this.curModFreq;
+      let a = useParam ? aArr[0] : this.curModAmp;
       let d = useParam ? dArr[0] : this.curPmDepth;
 
       let phase = this.phase;
@@ -105,31 +111,50 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
       const qMask = this.qMask;
       const invMax16 = this.invMax16;
       const twoPi = this.twoPi;
-      const harmScale = (!useEarlyStop && useInvHarm) ? this.invHarm[1] : 1;
+      const invHarm = this.invHarm;
 
       for (let i = 0; i < out.length; i++) {
         if (useParam) {
           if (!useHoist) {
             f = fArr.length > 1 ? fArr[i] : fArr[0];
             m = mArr.length > 1 ? mArr[i] : mArr[0];
+            a = aArr.length > 1 ? aArr[i] : aArr[0];
             d = dArr.length > 1 ? dArr[i] : dArr[0];
           } else {
             if (fVary) f = fArr[i];
             if (mVary) m = mArr[i];
+            if (aVary) a = aArr[i];
             if (dVary) d = dArr[i];
           }
         } else {
           f = this.curFreq;
           m = this.curModFreq;
+          a = this.curModAmp;
           d = this.curPmDepth;
         }
 
         const modVal = this.evalSine(modPhase, useLut, qSine, qLen, qMask, invMax16, twoPi);
         const rawPm = phase + modVal * d;
-        const pmNorm = this.wrapPhase(rawPm, useFloor);
-        const sample = this.evalSine(pmNorm, useLut, qSine, qLen, qMask, invMax16, twoPi);
+        const basePhase = useSingleWrap ? this.wrapPhase(rawPm, useFloor) : rawPm;
+        const fundPhase = useSingleWrap ? basePhase : this.wrapPhase(rawPm, useFloor);
+        let sample = this.evalSine(fundPhase, useLut, qSine, qLen, qMask, invMax16, twoPi);
 
-        out[i] = sample * harmScale * 0.5;
+        if (a > 0 || !useEarlyStop) {
+          const rawLevel = 1 + modVal * a;
+          const level = rawLevel < 1 ? 1 : (rawLevel > 10 ? 10 : rawLevel);
+          const maxH = useEarlyStop ? (Math.ceil(level) | 0) : 10;
+
+          for (let h = 2; h <= maxH; h++) {
+            const rem = level - (h - 1);
+            const weight = rem <= 0 ? 0 : (rem < 1 ? rem : 1);
+            const hPhase = this.wrapPhase(basePhase * h, useFloor);
+            const hVal = this.evalSine(hPhase, useLut, qSine, qLen, qMask, invMax16, twoPi);
+            const scale = useInvHarm ? invHarm[h] : (1 / h);
+            sample += weight * hVal * scale;
+          }
+        }
+
+        out[i] = sample * 0.5;
 
         phase = this.wrapPhase(phase + f * invSr, useFloor);
         modPhase = this.wrapPhase(modPhase + m * invSr, useFloor);
