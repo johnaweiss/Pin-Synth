@@ -5,10 +5,6 @@ const TWO_PI = Math.PI * 2;
 const FREQ_SCALE = 10;
 const RENDER_DEBOUNCE_MS = 80;
 const MONITOR_INTERVAL_MS = 1000;
-const PM_DEPTH_RAMP_SEC = 0.015;
-
-const VOICE_MIN_HZ = 20;
-const VOICE_MULT = 1000; // 20 * 1000^t -> 20 Hz to 20,000 Hz
 
 const INV_HARM = new Float32Array(11);
 for (let h = 1; h <= 10; h++) {
@@ -16,7 +12,7 @@ for (let h = 1; h <= 10; h++) {
 }
 
 const MODE_LABELS = [
-  ['pure', 'Math Pure'],
+  ['pure', 'Pure'],
   ['wavetable-pure', 'Wavetable Pure'],
   ['streaming', 'Streaming']
 ];
@@ -33,8 +29,8 @@ let currentMode = 'pure';
 let renderTimer = null;
 let monitorTimer = null;
 let modeEpoch = 0;
-let lastRenderedPmDepth = 0;
 
+// Cached period metadata (avoids re-running GCD every second)
 let cachedPeriodKey = '';
 let cachedPeriod = { samples: 0, periodMs: 0 };
 
@@ -64,89 +60,23 @@ const monitor = {
 };
 
 const playBtn = document.getElementById('playBtn');
-const resetBtn = document.getElementById('resetBtn');
-const copyBtn = document.getElementById('copyBtn');
 const modeButtons = Array.from(document.querySelectorAll('#methodToggle button'));
 const optPanel = document.getElementById('optPanel');
 const optCheckboxes = Array.from(document.querySelectorAll('.opt-cb'));
 const audioParamCb = optCheckboxes.find((cb) => cb.dataset.opt === 'audioParam') || null;
-
 const volSlider = document.getElementById('vol');
 const freqSlider = document.getElementById('freq');
+const modFreqSlider = document.getElementById('modFreq');
+const modAmpSlider = document.getElementById('modAmp');
 const pmDepthSlider = document.getElementById('pmDepth');
-const pmRateSlider = document.getElementById('pmRate');
-const pmDepthModDepthSlider = document.getElementById('pmDepthModDepth');
-const pmDepthModRateSlider = document.getElementById('pmDepthModRate');
-const harmDepthSlider = document.getElementById('harmDepth');
-const harmRateSlider = document.getElementById('harmRate');
-
 const volValEl = document.getElementById('volVal');
 const freqValEl = document.getElementById('freqVal');
+const modFreqValEl = document.getElementById('modFreqVal');
+const modAmpValEl = document.getElementById('modAmpVal');
 const pmDepthValEl = document.getElementById('pmDepthVal');
-const pmRateValEl = document.getElementById('pmRateVal');
-const pmDepthModDepthValEl = document.getElementById('pmDepthModDepthVal');
-const pmDepthModRateValEl = document.getElementById('pmDepthModRateVal');
-const harmDepthValEl = document.getElementById('harmDepthVal');
-const harmRateValEl = document.getElementById('harmRateVal');
 const statusEl = document.getElementById('status');
 
 const sinCosPair = new Float32Array(2);
-
-function voiceSliderToHz() {
-  const t = Math.min(1, Math.max(0, parseFloat(freqSlider.value) * 0.001));
-  const hz = VOICE_MIN_HZ * Math.pow(VOICE_MULT, t);
-  return Math.round(hz * FREQ_SCALE) / FREQ_SCALE;
-}
-
-function setVoiceSliderHz(hz) {
-  const clamped = Math.min(VOICE_MIN_HZ * VOICE_MULT, Math.max(VOICE_MIN_HZ, hz));
-  const t = Math.log(clamped / VOICE_MIN_HZ) / Math.log(VOICE_MULT);
-  freqSlider.value = String(Math.round(t * 1000));
-}
-
-function formatHz(hz) {
-  return hz >= 1000 ? `${(hz / 1000).toFixed(2)} kHz` : `${hz.toFixed(1)} Hz`;
-}
-
-function readParams() {
-  return {
-    vol: parseFloat(volSlider.value),
-    freq: voiceSliderToHz(),
-    pmDepth: parseFloat(pmDepthSlider.value),
-    pmRate: parseFloat(pmRateSlider.value),
-    pmDepthModDepth: parseFloat(pmDepthModDepthSlider.value),
-    pmDepthModRate: parseFloat(pmDepthModRateSlider.value),
-    harmDepth: parseFloat(harmDepthSlider.value),
-    harmRate: parseFloat(harmRateSlider.value)
-  };
-}
-
-function updateParamLabels(p) {
-  volValEl.textContent = p.vol.toFixed(2);
-  freqValEl.textContent = formatHz(p.freq);
-  pmDepthValEl.textContent = `${p.pmDepth.toFixed(2)} cyc`;
-  pmRateValEl.textContent = formatHz(p.pmRate);
-  pmDepthModDepthValEl.textContent = `${p.pmDepthModDepth.toFixed(2)} cyc`;
-  pmDepthModRateValEl.textContent = formatHz(p.pmDepthModRate);
-  harmDepthValEl.textContent = p.harmDepth.toFixed(2);
-  harmRateValEl.textContent = formatHz(p.harmRate);
-}
-
-function formatPastableSettings(p) {
-  const opts = optCheckboxes.map((cb) => `${cb.dataset.opt}=${cb.checked ? 1 : 0}`).join(', ');
-  return [
-    `mode=${currentMode}`,
-    `vol=${p.vol.toFixed(2)}`,
-    `freq=${p.freq.toFixed(1)}`,
-    `pmDepth=${p.pmDepth.toFixed(2)}`,
-    `pmRate=${p.pmRate.toFixed(1)}`,
-    `pmDepthModDepth=${p.pmDepthModDepth.toFixed(2)}`,
-    `pmDepthModRate=${p.pmDepthModRate.toFixed(1)}`,
-    `harmDepth=${p.harmDepth.toFixed(2)}`,
-    `harmRate=${p.harmRate.toFixed(1)}`,
-    `opts=[${opts}]`
-  ].join('\n');
-}
 
 function ensureQuarterSine() {
   if (quarterSine) return;
@@ -209,23 +139,20 @@ function gcdInt(a, b) {
   return a || 1;
 }
 
-function computeRepeatingSampleCount(sr, p) {
-  const pmActive = p.pmDepth > 0 || p.pmDepthModDepth > 0;
-  const dmActive = p.pmDepthModDepth > 0;
-  const harmActive = p.harmDepth > 0;
-  const key = `${sr}|${p.freq}|${pmActive ? p.pmRate : 0}|${dmActive ? p.pmDepthModRate : 0}|${harmActive ? p.harmRate : 0}`;
+function computeRepeatingSampleCount(sr, freq, modFreq, pmDepth, modAmp) {
+  const key = `${sr}|${freq}|${modFreq}|${pmDepth === 0 && modAmp === 0 ? 0 : 1}`;
   if (key === cachedPeriodKey) return cachedPeriod;
-
   const srScaled = Math.round(sr * FREQ_SCALE);
-  let g = Math.round(p.freq * FREQ_SCALE);
-  if (pmActive) {
-    g = gcdInt(g, Math.round(p.pmRate * FREQ_SCALE));
-    if (dmActive) g = gcdInt(g, Math.round(p.pmDepthModRate * FREQ_SCALE));
+  let samples;
+  if ((pmDepth === 0 && modAmp === 0) || modFreq === 0) {
+    const fScaled = Math.round(freq * FREQ_SCALE);
+    samples = srScaled / gcdInt(srScaled, fScaled);
+  } else {
+    const fScaled = Math.round(freq * FREQ_SCALE);
+    const mScaled = Math.round(modFreq * FREQ_SCALE);
+    const g = gcdInt(fScaled, mScaled);
+    samples = srScaled / gcdInt(srScaled, g);
   }
-  if (harmActive) {
-    g = gcdInt(g, Math.round(p.harmRate * FREQ_SCALE));
-  }
-  const samples = srScaled / gcdInt(srScaled, g);
   cachedPeriodKey = key;
   cachedPeriod = { samples, periodMs: (samples / sr) * 1000 };
   return cachedPeriod;
@@ -306,6 +233,7 @@ function formatMonitorLines() {
   return `${ramLine}\n${cpuLine}\nRecent Averages:\n${avgLines.join('\n')}`;
 }
 
+// Only runs while playing (timer is stopped whenever playback stops)
 function sampleMonitor() {
   const now = performance.now();
   const dtMs = Math.max(1, now - monitor.lastTickMs);
@@ -457,16 +385,15 @@ function startWorklet() {
         reportError('Worklet process() error', d.error);
       }
     };
-    const p = readParams();
-    const t = ctx.currentTime;
-    node.parameters.get('freq').setValueAtTime(p.freq, t);
-    node.parameters.get('pmDepth').setValueAtTime(p.pmDepth, t);
-    node.parameters.get('pmRate').setValueAtTime(p.pmRate, t);
-    node.parameters.get('pmDepthModDepth').setValueAtTime(p.pmDepthModDepth, t);
-    node.parameters.get('pmDepthModRate').setValueAtTime(p.pmDepthModRate, t);
-    node.parameters.get('harmDepth').setValueAtTime(p.harmDepth, t);
-    node.parameters.get('harmRate').setValueAtTime(p.harmRate, t);
-    node.port.postMessage({ opts: getSelectedOpts(), ...p });
+    const f = parseFloat(freqSlider.value);
+    const m = parseFloat(modFreqSlider.value);
+    const a = parseFloat(modAmpSlider.value);
+    const d = parseFloat(pmDepthSlider.value);
+    node.parameters.get('freq').setValueAtTime(f, ctx.currentTime);
+    node.parameters.get('modFreq').setValueAtTime(m, ctx.currentTime);
+    node.parameters.get('modAmp').setValueAtTime(a, ctx.currentTime);
+    node.parameters.get('pmDepth').setValueAtTime(d, ctx.currentTime);
+    node.port.postMessage({ opts: getSelectedOpts(), freq: f, modFreq: m, modAmp: a, pmDepth: d });
     node.connect(gainNode);
     workletNode = node;
   } catch (err) {
@@ -477,10 +404,11 @@ function startWorklet() {
 
 function updateStatusText() {
   const sr = ctx ? ctx.sampleRate : 48000;
-  const p = readParams();
+  const freq = parseFloat(freqSlider.value);
+  const modFreq = parseFloat(modFreqSlider.value);
+  const modAmp = parseFloat(modAmpSlider.value);
+  const pmDepth = parseFloat(pmDepthSlider.value);
   const monLines = formatMonitorLines();
-  const paramLine =
-    `Voice: ${formatHz(p.freq)} | PM: ${p.pmDepth.toFixed(2)} cyc @ ${formatHz(p.pmRate)} | PM-Depth Mod: ${p.pmDepthModDepth.toFixed(2)} cyc @ ${formatHz(p.pmDepthModRate)} | Harm: ${p.harmDepth.toFixed(2)} @ ${formatHz(p.harmRate)}`;
 
   if (currentMode === 'streaming') {
     let activeCount = 0;
@@ -488,18 +416,18 @@ function updateStatusText() {
       if (optCheckboxes[i].checked) activeCount++;
     }
     statusEl.textContent =
-      `Streaming Mode (${activeCount}/${optCheckboxes.length} optimizations active)\n` +
-      `${paramLine}\n` +
+      `Per-Sample Mode (${activeCount}/${optCheckboxes.length} artifact-capable optimizations active)\n` +
+      `Carrier: ${freq} Hz | Modulator: ${modFreq.toFixed(1)} Hz | Harmonics: ${modAmp.toFixed(2)} | PM Depth: ${pmDepth.toFixed(2)} cycles\n` +
       monLines;
     return;
   }
 
-  const { samples: count, periodMs } = computeRepeatingSampleCount(sr, p);
-  const label = currentMode === 'pure' ? 'Math Pure Repeating Buffer' : 'Wavetable Pure (1/4-Wave LUT)';
+  const { samples: count, periodMs } = computeRepeatingSampleCount(sr, freq, modFreq, pmDepth, modAmp);
+  const label = currentMode === 'pure' ? 'Pure Repeating Buffer' : 'Wavetable Pure (1/4-Wave LUT)';
   const renderNote = monitor.lastRenderMs !== null ? `rendered in ${monitor.lastRenderMs} ms` : 'idle (renders on play)';
   statusEl.textContent =
     `${label}: ${count.toLocaleString()} samples (${periodMs.toFixed(2)} ms @ ${sr} Hz) ${renderNote}\n` +
-    `${paramLine}\n` +
+    `Carrier: ${freq} Hz | Modulator: ${modFreq.toFixed(1)} Hz | Harmonics: ${modAmp.toFixed(2)} | PM Depth: ${pmDepth.toFixed(2)} cycles\n` +
     monLines;
 }
 
@@ -515,8 +443,12 @@ function scheduleBufferRender() {
 function renderRepeatingBuffer() {
   const t0 = performance.now();
   const sr = ctx.sampleRate;
-  const p = readParams();
-  const { samples: count } = computeRepeatingSampleCount(sr, p);
+  const freq = parseFloat(freqSlider.value);
+  const modFreq = parseFloat(modFreqSlider.value);
+  const modAmp = parseFloat(modAmpSlider.value);
+  const pmDepth = parseFloat(pmDepthSlider.value);
+
+  const { samples: count } = computeRepeatingSampleCount(sr, freq, modFreq, pmDepth, modAmp);
 
   if (!audioBuffer || audioBuffer.sampleRate !== sr || audioBuffer.length !== count) {
     audioBuffer = ctx.createBuffer(1, count, sr);
@@ -524,38 +456,39 @@ function renderRepeatingBuffer() {
 
   const data = audioBuffer.getChannelData(0);
   const invSr = 1 / sr;
-  const startD = lastRenderedPmDepth;
-  const endD = p.pmDepth;
-  const dStep = count > 1 ? (endD - startD) / (count - 1) : 0;
-  const dmd = p.pmDepthModDepth;
-  const hd = p.harmDepth;
 
   if (currentMode === 'wavetable-pure') {
     ensureQuarterSine();
-    const pInc = p.freq * invSr;
-    const pmInc = p.pmRate * invSr;
-    const dmrInc = p.pmDepthModRate * invSr;
-    const harmInc = p.harmRate * invSr;
+    const pInc = freq * invSr;
+    const mInc = modFreq * invSr;
     let phase = 0;
-    let pmPhase = 0;
-    let dmrPhase = 0;
-    let harmPhase = 0;
-    let curD = startD;
+    let modPhase = 0;
 
-    for (let i = 0; i < count; i++) {
-      const dmVal = dmd > 0 ? lutSine(dmrPhase) : 0;
-      const effD = curD + dmVal * dmd;
-      let pmNorm = phase;
-      if (effD !== 0) {
-        const pmVal = lutSine(pmPhase);
-        pmNorm = phase + pmVal * effD;
-        pmNorm -= Math.floor(pmNorm);
+    if (pmDepth === 0 && modAmp === 0) {
+      for (let i = 0; i < count; i++) {
+        data[i] = lutSine(phase) * 0.5;
+        phase += pInc;
+        if (phase >= 1) phase -= 1;
       }
+    } else if (modAmp === 0) {
+      for (let i = 0; i < count; i++) {
+        const modVal = lutSine(modPhase);
+        let pmNorm = phase + modVal * pmDepth;
+        pmNorm -= Math.floor(pmNorm);
+        data[i] = lutSine(pmNorm) * 0.5;
+        phase += pInc;
+        if (phase >= 1) phase -= 1;
+        modPhase += mInc;
+        if (modPhase >= 1) modPhase -= 1;
+      }
+    } else {
+      for (let i = 0; i < count; i++) {
+        const modVal = lutSine(modPhase);
+        let pmNorm = phase + modVal * pmDepth;
+        pmNorm -= Math.floor(pmNorm);
 
-      let sample;
-      if (hd > 0) {
-        const harm01 = 0.5 * (1 + lutSine(harmPhase));
-        const rawLevel = 1 + harm01 * hd;
+        const rawLevel = 1 + modVal * modAmp;
+        let sample;
         if (rawLevel <= 1) {
           sample = lutSine(pmNorm);
         } else {
@@ -578,42 +511,39 @@ function renderRepeatingBuffer() {
           const rem = level - (maxH - 1);
           sample += (rem < 1 ? rem : 1) * sLast * INV_HARM[maxH];
         }
-      } else {
-        sample = lutSine(pmNorm);
-      }
 
-      data[i] = sample * 0.5;
-      curD += dStep;
-      phase += pInc;
-      if (phase >= 1) phase -= 1;
-      pmPhase += pmInc;
-      if (pmPhase >= 1) pmPhase -= 1;
-      dmrPhase += dmrInc;
-      if (dmrPhase >= 1) dmrPhase -= 1;
-      harmPhase += harmInc;
-      if (harmPhase >= 1) harmPhase -= 1;
+        data[i] = sample * 0.5;
+        phase += pInc;
+        if (phase >= 1) phase -= 1;
+        modPhase += mInc;
+        if (modPhase >= 1) modPhase -= 1;
+      }
     }
   } else {
-    const pIncRad = p.freq * invSr * TWO_PI;
-    const pmIncRad = p.pmRate * invSr * TWO_PI;
-    const dmrIncRad = p.pmDepthModRate * invSr * TWO_PI;
-    const harmIncRad = p.harmRate * invSr * TWO_PI;
-    const dmdRad = dmd * TWO_PI;
+    // Pure mode: pre-multiply by 2*pi to eliminate per-sample wrapping and * TWO_PI
+    const pIncRad = freq * invSr * TWO_PI;
+    const mIncRad = modFreq * invSr * TWO_PI;
+    const pmRad = pmDepth * TWO_PI;
     let phaseRad = 0;
-    let pmRadPhase = 0;
-    let dmrRad = 0;
-    let harmRad = 0;
-    let curD = startD;
+    let modRad = 0;
 
-    for (let i = 0; i < count; i++) {
-      const dmVal = dmd > 0 ? Math.sin(dmrRad) : 0;
-      const effRad = (curD * TWO_PI) + dmVal * dmdRad;
-      const rad = effRad !== 0 ? (phaseRad + Math.sin(pmRadPhase) * effRad) : phaseRad;
-
-      let sample;
-      if (hd > 0) {
-        const harm01 = 0.5 * (1 + Math.sin(harmRad));
-        const rawLevel = 1 + harm01 * hd;
+    if (pmDepth === 0 && modAmp === 0) {
+      for (let i = 0; i < count; i++) {
+        data[i] = Math.sin(phaseRad) * 0.5;
+        phaseRad += pIncRad;
+      }
+    } else if (modAmp === 0) {
+      for (let i = 0; i < count; i++) {
+        data[i] = Math.sin(phaseRad + Math.sin(modRad) * pmRad) * 0.5;
+        phaseRad += pIncRad;
+        modRad += mIncRad;
+      }
+    } else {
+      for (let i = 0; i < count; i++) {
+        const modVal = Math.sin(modRad);
+        const rad = phaseRad + modVal * pmRad;
+        const rawLevel = 1 + modVal * modAmp;
+        let sample;
         if (rawLevel <= 1) {
           sample = Math.sin(rad);
         } else {
@@ -635,20 +565,13 @@ function renderRepeatingBuffer() {
           const rem = level - (maxH - 1);
           sample += (rem < 1 ? rem : 1) * sLast * INV_HARM[maxH];
         }
-      } else {
-        sample = Math.sin(rad);
-      }
 
-      data[i] = sample * 0.5;
-      curD += dStep;
-      phaseRad += pIncRad;
-      pmRadPhase += pmIncRad;
-      dmrRad += dmrIncRad;
-      harmRad += harmIncRad;
+        data[i] = sample * 0.5;
+        phaseRad += pIncRad;
+        modRad += mIncRad;
+      }
     }
   }
-
-  lastRenderedPmDepth = endD;
 
   const elapsedMs = performance.now() - t0;
   monitor.mainCpuMsWindow += elapsedMs;
@@ -675,7 +598,7 @@ async function ensureAudio() {
       if (!ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== 'function') {
         throw new Error('AudioWorklet requires a secure context (http://localhost or https://).');
       }
-      await ctx.audioWorklet.addModule('./worklet.js?v=11');
+      await ctx.audioWorklet.addModule('./worklet.js?v=5');
       workletReady = true;
     }
     if (ctx.state === 'suspended') {
@@ -727,72 +650,6 @@ async function togglePlay() {
   }
 }
 
-function applyDefaultsToControls() {
-  volSlider.value = '0.5';
-  setVoiceSliderHz(110);
-  pmDepthSlider.value = '0';
-  pmRateSlider.value = '0.5';
-  pmDepthModDepthSlider.value = '0';
-  pmDepthModRateSlider.value = '0.5';
-  harmDepthSlider.value = '0';
-  harmRateSlider.value = '0.5';
-  lastRenderedPmDepth = 0;
-}
-
-function resetAll() {
-  const t0 = performance.now();
-  applyDefaultsToControls();
-  const p = readParams();
-  updateParamLabels(p);
-
-  modeAverages.pure = null;
-  modeAverages['wavetable-pure'] = null;
-  modeAverages.streaming = null;
-  resetMonitor();
-
-  if (gainNode && ctx) {
-    gainNode.gain.setTargetAtTime(0.5, ctx.currentTime, 0.01);
-  }
-  if (workletNode && ctx) {
-    workletNode.port.postMessage(p);
-    if (audioParamCb && audioParamCb.checked) {
-      const t = ctx.currentTime;
-      const endT = t + PM_DEPTH_RAMP_SEC;
-      workletNode.parameters.get('freq').setValueAtTime(p.freq, t);
-      const dParam = workletNode.parameters.get('pmDepth');
-      dParam.cancelScheduledValues(t);
-      dParam.setValueAtTime(dParam.value, t);
-      dParam.linearRampToValueAtTime(p.pmDepth, endT);
-      workletNode.parameters.get('pmRate').setValueAtTime(p.pmRate, t);
-      workletNode.parameters.get('pmDepthModDepth').setValueAtTime(p.pmDepthModDepth, t);
-      workletNode.parameters.get('pmDepthModRate').setValueAtTime(p.pmDepthModRate, t);
-      workletNode.parameters.get('harmDepth').setValueAtTime(p.harmDepth, t);
-      workletNode.parameters.get('harmRate').setValueAtTime(p.harmRate, t);
-    }
-  }
-
-  monitor.mainCpuMsWindow += (performance.now() - t0);
-  updateStatusText();
-  scheduleBufferRender();
-}
-
-async function copySettings() {
-  const text = formatPastableSettings(readParams());
-  try {
-    await navigator.clipboard.writeText(text);
-    copyBtn.textContent = 'Copied';
-  } catch (_) {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    document.body.appendChild(ta);
-    ta.select();
-    document.execCommand('copy');
-    document.body.removeChild(ta);
-    copyBtn.textContent = 'Copied';
-  }
-  setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1000);
-}
-
 for (let i = 0; i < modeButtons.length; i++) {
   const btn = modeButtons[i];
   btn.addEventListener('click', async () => {
@@ -824,8 +681,6 @@ for (let i = 0; i < optCheckboxes.length; i++) {
 }
 
 playBtn.addEventListener('click', togglePlay);
-resetBtn.addEventListener('click', resetAll);
-copyBtn.addEventListener('click', copySettings);
 
 volSlider.addEventListener('input', () => {
   const v = parseFloat(volSlider.value);
@@ -837,24 +692,23 @@ volSlider.addEventListener('input', () => {
 
 function onParamInput() {
   const t0 = performance.now();
-  const p = readParams();
-  updateParamLabels(p);
+  const f = parseFloat(freqSlider.value);
+  const m = parseFloat(modFreqSlider.value);
+  const a = parseFloat(modAmpSlider.value);
+  const d = parseFloat(pmDepthSlider.value);
+  freqValEl.textContent = f;
+  modFreqValEl.textContent = m.toFixed(1);
+  modAmpValEl.textContent = a.toFixed(2);
+  pmDepthValEl.textContent = d.toFixed(2);
 
   if (workletNode && ctx) {
-    workletNode.port.postMessage(p);
+    workletNode.port.postMessage({ freq: f, modFreq: m, modAmp: a, pmDepth: d });
     if (audioParamCb && audioParamCb.checked) {
       const t = ctx.currentTime;
-      const endT = t + PM_DEPTH_RAMP_SEC;
-      workletNode.parameters.get('freq').setTargetAtTime(p.freq, t, 0.01);
-      const dParam = workletNode.parameters.get('pmDepth');
-      dParam.cancelScheduledValues(t);
-      dParam.setValueAtTime(dParam.value, t);
-      dParam.linearRampToValueAtTime(p.pmDepth, endT);
-      workletNode.parameters.get('pmRate').setTargetAtTime(p.pmRate, t, 0.01);
-      workletNode.parameters.get('pmDepthModDepth').setTargetAtTime(p.pmDepthModDepth, t, 0.01);
-      workletNode.parameters.get('pmDepthModRate').setTargetAtTime(p.pmDepthModRate, t, 0.01);
-      workletNode.parameters.get('harmDepth').setTargetAtTime(p.harmDepth, t, 0.01);
-      workletNode.parameters.get('harmRate').setTargetAtTime(p.harmRate, t, 0.01);
+      workletNode.parameters.get('freq').setTargetAtTime(f, t, 0.01);
+      workletNode.parameters.get('modFreq').setTargetAtTime(m, t, 0.01);
+      workletNode.parameters.get('modAmp').setTargetAtTime(a, t, 0.01);
+      workletNode.parameters.get('pmDepth').setTargetAtTime(d, t, 0.01);
     }
   }
   monitor.mainCpuMsWindow += (performance.now() - t0);
@@ -863,12 +717,9 @@ function onParamInput() {
 }
 
 freqSlider.addEventListener('input', onParamInput);
+modFreqSlider.addEventListener('input', onParamInput);
+modAmpSlider.addEventListener('input', onParamInput);
 pmDepthSlider.addEventListener('input', onParamInput);
-pmRateSlider.addEventListener('input', onParamInput);
-pmDepthModDepthSlider.addEventListener('input', onParamInput);
-pmDepthModRateSlider.addEventListener('input', onParamInput);
-harmDepthSlider.addEventListener('input', onParamInput);
-harmRateSlider.addEventListener('input', onParamInput);
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.getRegistrations().then((regs) => {
@@ -876,8 +727,6 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-applyDefaultsToControls();
-updateParamLabels(readParams());
 syncCheckboxState();
 resetMonitor();
 updateStatusText();

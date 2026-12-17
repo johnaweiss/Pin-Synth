@@ -2,85 +2,82 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>PM Synth Benchmark</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#fafafa">
+  <link rel="manifest" href="./manifest.json">
+  <title>Exact Repeating PM Cycle vs. Per-Sample Optimizations</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 760px; margin: 20px auto; padding: 0 16px; background: #141414; color: #e8e8e8; }
-    .row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
-    .row label { width: 170px; font-size: 14px; }
-    .row input[type="range"] { flex: 1; }
-    .row span { width: 105px; text-align: right; font-family: monospace; font-size: 13px; }
-    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
-    button { padding: 6px 12px; cursor: pointer; background: #262626; color: #e8e8e8; border: 1px solid #444; border-radius: 4px; }
-    button.active { background: #2b6cb0; border-color: #4299e1; }
-    #optPanel { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; padding: 8px 10px; background: #1d1d1d; border: 1px solid #333; border-radius: 4px; font-size: 13px; }
-    #optPanel.disabled { opacity: 0.45; }
-    #status { background: #1a1a1a; border: 1px solid #333; padding: 10px; border-radius: 4px; font-size: 12px; line-height: 1.45; white-space: pre-wrap; }
+.segmented-pill { display: inline-flex; border: 1px solid #bbb; border-radius: 999px; overflow: hidden; background: #fff; }
+    .segmented-pill button { border: none; border-right: 1px solid #bbb; background: transparent; padding: 0.45rem 0.9rem; font-weight: bold; color: #333; border-radius: 0; }
+    .segmented-pill button:last-child { border-right: none; }
+    .segmented-pill button.active { background: #222; color: #fff; }
+        body { font-family: sans-serif; max-width: 680px; margin: 1.5rem auto; padding: 0 1rem; color: #222; }
+    h2 { margin: 0 0 0.75rem 0; font-size: 1.15rem; border-bottom: 1px solid #ddd; padding-bottom: 0.35rem; }
+    .controls { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-bottom: 1rem; background: #fafafa; padding: 1rem; border: 1px solid #e0e0e0; border-radius: 4px; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 0.5rem; width: 100%; align-items: center; }
+    .controls label { flex: 1 1 220px; font-size: 0.9rem; }
+    input[type="range"] { width: 100%; display: block; margin-top: 0.25rem; }
+    button { padding: 0.5rem 1.1rem; cursor: pointer; font-weight: bold; }
+    .opt-panel { background: #fafafa; padding: 1rem; border: 1px solid #e0e0e0; border-radius: 4px; margin-bottom: 1rem; transition: opacity 0.2s ease; }
+    .opt-panel.disabled { opacity: 0.45; }
+    .opt-panel h3 { margin: 0 0 0.5rem 0; font-size: 0.95rem; }
+    .opt-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.45rem 1rem; }
+    .opt-list label { display: flex; align-items: center; gap: 0.45rem; font-size: 0.88rem; cursor: pointer; }
+    .opt-panel.disabled label { cursor: not-allowed; }
+    pre { background: #eee; padding: 0.6rem; font-size: 0.82rem; margin: 0; white-space: pre-wrap; }
   </style>
 </head>
 <body>
-  <div class="toolbar">
-    <button id="playBtn">Play Loop</button>
-    <button id="resetBtn">Reset</button>
-    <button id="copyBtn">Copy</button>
-    <div id="methodToggle">
-      <button data-mode="pure" class="active">Math Pure</button>
-      <button data-mode="wavetable-pure">Wavetable Pure</button>
-      <button data-mode="streaming">Streaming</button>
+  <h2>Exact Repeating PM Period vs. Per-Sample Optimized Synthesis</h2>
+
+  <div class="controls">
+  
+    <div class="btn-row">
+      <button id="playBtn">Play Loop</button>
+      <div class="segmented-pill" id="methodToggle" role="group" aria-label="Synthesis Method">
+        <button type="button" data-mode="pure" class="active">Pure</button>
+        <button type="button" data-mode="wavetable-pure">Wavetable Pure</button>
+        <button type="button" data-mode="streaming">Streaming</button>
+      </div>
+      
     </div>
+    <label>
+      Volume: <span id="volVal">0.30</span>
+      <input type="range" id="vol" min="0" max="1" step="0.01" value="0.3">
+    </label>
+    <label>
+      Carrier Freq: <span id="freqVal">110</span> Hz
+      <input type="range" id="freq" min="20" max="1000" step="1" value="110">
+    </label>
+    <label>
+      Modulator Rate: <span id="modFreqVal">55.0</span> Hz
+      <input type="range" id="modFreq" min="0.5" max="1000" step="0.1" value="55.0">
+    </label>
+    <label>
+      Modulator Amplitude (Harmonics): <span id="modAmpVal">0.00</span> harmonics
+      <input type="range" id="modAmp" min="0" max="5" step="0.05" value="0">
+    </label>
+    <label>
+      PM Depth: <span id="pmDepthVal">1.00</span> cycles
+      <input type="range" id="pmDepth" min="0" max="4" step="0.01" value="1.0">
+    </label>
   </div>
 
-  <div class="row">
-    <label for="vol">Volume</label>
-    <input id="vol" type="range" min="0" max="1" step="0.01" value="0.5">
-    <span id="volVal">0.50</span>
-  </div>
-  <div class="row">
-    <label for="freq">Voice Freq</label>
-    <input id="freq" type="range" min="0" max="1000" step="1" value="247">
-    <span id="freqVal">110.0 Hz</span>
-  </div>
-  <div class="row">
-    <label for="pmDepth">PM Depth</label>
-    <input id="pmDepth" type="range" min="0" max="50" step="0.01" value="0">
-    <span id="pmDepthVal">0.00 cyc</span>
-  </div>
-  <div class="row">
-    <label for="pmRate">PM Rate</label>
-    <input id="pmRate" type="range" min="0.5" max="20000" step="0.1" value="0.5">
-    <span id="pmRateVal">0.5 Hz</span>
-  </div>
-  <div class="row">
-    <label for="pmDepthModDepth">PM-Depth Mod Depth</label>
-    <input id="pmDepthModDepth" type="range" min="0" max="50" step="0.01" value="0">
-    <span id="pmDepthModDepthVal">0.00 cyc</span>
-  </div>
-  <div class="row">
-    <label for="pmDepthModRate">PM-Depth Mod Rate</label>
-    <input id="pmDepthModRate" type="range" min="0.5" max="20000" step="0.1" value="0.5">
-    <span id="pmDepthModRateVal">0.5 Hz</span>
-  </div>
-  <div class="row">
-    <label for="harmDepth">Harmonic Mod Depth</label>
-    <input id="harmDepth" type="range" min="0" max="9" step="0.01" value="0">
-    <span id="harmDepthVal">0.00</span>
-  </div>
-  <div class="row">
-    <label for="harmRate">Harmonic Mod</label>
-    <input id="harmRate" type="range" min="0.5" max="20000" step="0.1" value="0.5">
-    <span id="harmRateVal">0.5 Hz</span>
+  <div id="optPanel" class="opt-panel disabled">
+    <h3>Per-Sample Optimizations (Artifact-Capable Single-Voice)</h3>
+    <ul class="opt-list">
+      <li><label><input type="checkbox" class="opt-cb" data-opt="quarterLut" checked> Quarter-sine LUT (Int16Array, 1024)</label></li>
+      <li><label><input type="checkbox" class="opt-cb" data-opt="floorWrap" checked> Floor phase wrapping (x -= Math.floor(x))</label></li>
+      <li><label><input type="checkbox" class="opt-cb" data-opt="singlePmWrap" checked> Single pmNorm wrap per sample</label></li>
+      <li><label><input type="checkbox" class="opt-cb" data-opt="invHarm" checked> Precomputed reciprocal / harmonic weights</label></li>
+      <li><label><input type="checkbox" class="opt-cb" data-opt="earlyStop" checked> Early harmonic loop stop (maxH)</label></li>
+      <li><label><input type="checkbox" class="opt-cb" data-opt="blockHoist" checked> Block-constant a-rate parameter hoist</label></li>
+      <li><label><input type="checkbox" class="opt-cb" data-opt="audioParam" checked> AudioParam rate automation</label></li>
+    </ul>
   </div>
 
-  <div id="optPanel">
-    <label><input type="checkbox" class="opt-cb" data-opt="audioParam" checked> audioParam</label>
-    <label><input type="checkbox" class="opt-cb" data-opt="blockHoist" checked> blockHoist</label>
-    <label><input type="checkbox" class="opt-cb" data-opt="quarterLut" checked> quarterLut</label>
-    <label><input type="checkbox" class="opt-cb" data-opt="floorWrap" checked> floorWrap</label>
-    <label><input type="checkbox" class="opt-cb" data-opt="singlePmWrap" checked> singlePmWrap</label>
-    <label><input type="checkbox" class="opt-cb" data-opt="invHarm" checked> invHarm</label>
-    <label><input type="checkbox" class="opt-cb" data-opt="earlyStop" checked> earlyStop</label>
-  </div>
+  <pre id="status">Ready.</pre>
 
-  <pre id="status"></pre>
-  <script src="./app.js"></script>
+  <script src="./app.js?v=5"></script>
 </body>
 </html>
