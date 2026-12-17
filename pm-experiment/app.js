@@ -33,9 +33,9 @@ function gcdInt(a, b) {
   return a || 1;
 }
 
-function computeRepeatingSampleCount(sr, freq, modFreq, pmDepth) {
+function computeRepeatingSampleCount(sr, freq, modFreq, pmDepth, modAmp) {
   const srScaled = Math.round(sr * FREQ_SCALE);
-  if (pmDepth === 0 || modFreq === 0) {
+  if ((pmDepth === 0 && modAmp === 0) || modFreq === 0) {
     const fScaled = Math.round(freq * FREQ_SCALE);
     const samples = srScaled / gcdInt(srScaled, fScaled);
     return { samples, periodMs: (samples / sr) * 1000 };
@@ -65,6 +65,7 @@ const optCheckboxes = Array.from(document.querySelectorAll('.opt-cb'));
 const volSlider = document.getElementById('vol');
 const freqSlider = document.getElementById('freq');
 const modFreqSlider = document.getElementById('modFreq');
+const modAmpSlider = document.getElementById('modAmp');
 const pmDepthSlider = document.getElementById('pmDepth');
 const statusEl = document.getElementById('status');
 
@@ -136,11 +137,13 @@ function startWorklet() {
   };
   const f = parseFloat(freqSlider.value);
   const m = parseFloat(modFreqSlider.value);
+  const a = parseFloat(modAmpSlider.value);
   const d = parseFloat(pmDepthSlider.value);
   node.parameters.get('freq').setValueAtTime(f, ctx.currentTime);
   node.parameters.get('modFreq').setValueAtTime(m, ctx.currentTime);
+  node.parameters.get('modAmp').setValueAtTime(a, ctx.currentTime);
   node.parameters.get('pmDepth').setValueAtTime(d, ctx.currentTime);
-  node.port.postMessage({ opts: getSelectedOpts(), freq: f, modFreq: m, pmDepth: d });
+  node.port.postMessage({ opts: getSelectedOpts(), freq: f, modFreq: m, modAmp: a, pmDepth: d });
   node.connect(gainNode);
   workletNode = node;
 }
@@ -149,18 +152,19 @@ function updateStatusText(elapsedMs = null) {
   const sr = ctx ? ctx.sampleRate : 48000;
   const freq = parseFloat(freqSlider.value);
   const modFreq = parseFloat(modFreqSlider.value);
+  const modAmp = parseFloat(modAmpSlider.value);
   const pmDepth = parseFloat(pmDepthSlider.value);
   const activeCount = optCheckboxes.filter((c) => c.checked).length;
 
   if (currentMode === 'streaming') {
-    statusEl.textContent = `Per-Sample Mode (${activeCount}/${optCheckboxes.length} artifact-capable optimizations active)\nCarrier: ${freq} Hz | Modulator: ${modFreq.toFixed(1)} Hz | PM Depth: ${pmDepth.toFixed(2)} cycles`;
+    statusEl.textContent = `Per-Sample Mode (${activeCount}/${optCheckboxes.length} artifact-capable optimizations active)\nCarrier: ${freq} Hz | Modulator: ${modFreq.toFixed(1)} Hz | Harmonics: ${modAmp.toFixed(2)} | PM Depth: ${pmDepth.toFixed(2)} cycles`;
     return;
   }
 
-  const { samples: count, periodMs } = computeRepeatingSampleCount(sr, freq, modFreq, pmDepth);
+  const { samples: count, periodMs } = computeRepeatingSampleCount(sr, freq, modFreq, pmDepth, modAmp);
   const label = currentMode === 'pure' ? 'Pure Repeating Buffer' : 'Wavetable Pure (1/4-Wave LUT)';
   const renderNote = elapsedMs !== null ? `rendered in ${elapsedMs} ms` : 'idle (renders on play)';
-  statusEl.textContent = `${label}: ${count.toLocaleString()} samples (${periodMs.toFixed(2)} ms @ ${sr} Hz) ${renderNote}\nCarrier: ${freq} Hz | Modulator: ${modFreq.toFixed(1)} Hz | PM Depth: ${pmDepth.toFixed(2)} cycles`;
+  statusEl.textContent = `${label}: ${count.toLocaleString()} samples (${periodMs.toFixed(2)} ms @ ${sr} Hz) ${renderNote}\nCarrier: ${freq} Hz | Modulator: ${modFreq.toFixed(1)} Hz | Harmonics: ${modAmp.toFixed(2)} | PM Depth: ${pmDepth.toFixed(2)} cycles`;
 }
 
 function scheduleBufferRender() {
@@ -181,9 +185,10 @@ function renderRepeatingBuffer() {
   const sr = ctx ? ctx.sampleRate : 48000;
   const freq = parseFloat(freqSlider.value);
   const modFreq = parseFloat(modFreqSlider.value);
+  const modAmp = parseFloat(modAmpSlider.value);
   const pmDepth = parseFloat(pmDepthSlider.value);
 
-  const { samples: count } = computeRepeatingSampleCount(sr, freq, modFreq, pmDepth);
+  const { samples: count } = computeRepeatingSampleCount(sr, freq, modFreq, pmDepth, modAmp);
 
   if (!audioBuffer || audioBuffer.sampleRate !== sr || audioBuffer.length !== count) {
     audioBuffer = ctx
@@ -208,7 +213,28 @@ function renderRepeatingBuffer() {
     let pmNorm = phase + modVal * pmDepth;
     pmNorm -= Math.floor(pmNorm);
 
-    data[i] = (useWavetable ? evalQuarterSine(pmNorm) : Math.sin(pmNorm * twoPi)) * 0.5;
+    let sample = useWavetable
+      ? evalQuarterSine(pmNorm)
+      : Math.sin(pmNorm * twoPi);
+
+    if (modAmp > 0) {
+      const rawLevel = 1 + modVal * modAmp;
+      const level = rawLevel < 1 ? 1 : (rawLevel > 10 ? 10 : rawLevel);
+      const maxH = Math.ceil(level) | 0;
+
+      for (let h = 2; h <= maxH; h++) {
+        const rem = level - (h - 1);
+        const weight = rem < 1 ? rem : 1;
+        let hPhase = pmNorm * h;
+        hPhase -= Math.floor(hPhase);
+        const hVal = useWavetable
+          ? evalQuarterSine(hPhase)
+          : Math.sin(hPhase * twoPi);
+        sample += weight * hVal / h;
+      }
+    }
+
+    data[i] = sample * 0.5;
   }
 
   const elapsed = (performance.now() - t0).toFixed(2);
@@ -315,16 +341,19 @@ volSlider.addEventListener('input', () => {
 function onParamInput() {
   const f = parseFloat(freqSlider.value);
   const m = parseFloat(modFreqSlider.value);
+  const a = parseFloat(modAmpSlider.value);
   const d = parseFloat(pmDepthSlider.value);
   document.getElementById('freqVal').textContent = f;
   document.getElementById('modFreqVal').textContent = m.toFixed(1);
+  document.getElementById('modAmpVal').textContent = a.toFixed(2);
   document.getElementById('pmDepthVal').textContent = d.toFixed(2);
 
   if (workletNode && ctx) {
-    workletNode.port.postMessage({ freq: f, modFreq: m, pmDepth: d });
+    workletNode.port.postMessage({ freq: f, modFreq: m, modAmp: a, pmDepth: d });
     if (getSelectedOpts().audioParam) {
       workletNode.parameters.get('freq').setTargetAtTime(f, ctx.currentTime, 0.01);
       workletNode.parameters.get('modFreq').setTargetAtTime(m, ctx.currentTime, 0.01);
+      workletNode.parameters.get('modAmp').setTargetAtTime(a, ctx.currentTime, 0.01);
       workletNode.parameters.get('pmDepth').setTargetAtTime(d, ctx.currentTime, 0.01);
     }
   }
@@ -334,6 +363,7 @@ function onParamInput() {
 
 freqSlider.addEventListener('input', onParamInput);
 modFreqSlider.addEventListener('input', onParamInput);
+modAmpSlider.addEventListener('input', onParamInput);
 pmDepthSlider.addEventListener('input', onParamInput);
 
 if ('serviceWorker' in navigator) {
