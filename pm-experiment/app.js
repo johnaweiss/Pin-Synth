@@ -122,30 +122,34 @@ function startBufferLoop() {
 function startWorklet() {
   if (!ctx || !workletReady || !gainNode) return;
   disconnectWorklet();
-  const node = new AudioWorkletNode(ctx, 'configurable-pm', {
-    numberOfInputs: 0,
-    numberOfOutputs: 1,
-    outputChannelCount: [1]
-  });
-  node.onprocessorerror = (ev) => {
-    reportError('Worklet processor error', ev && ev.message ? ev.message : ev);
-  };
-  node.port.onmessage = (e) => {
-    if (e && e.data && e.data.error) {
-      reportError('Worklet process() error', e.data.error);
-    }
-  };
-  const f = parseFloat(freqSlider.value);
-  const m = parseFloat(modFreqSlider.value);
-  const a = parseFloat(modAmpSlider.value);
-  const d = parseFloat(pmDepthSlider.value);
-  node.parameters.get('freq').setValueAtTime(f, ctx.currentTime);
-  node.parameters.get('modFreq').setValueAtTime(m, ctx.currentTime);
-  node.parameters.get('modAmp').setValueAtTime(a, ctx.currentTime);
-  node.parameters.get('pmDepth').setValueAtTime(d, ctx.currentTime);
-  node.port.postMessage({ opts: getSelectedOpts(), freq: f, modFreq: m, modAmp: a, pmDepth: d });
-  node.connect(gainNode);
-  workletNode = node;
+  try {
+    const node = new AudioWorkletNode(ctx, 'configurable-pm', {
+      numberOfInputs: 0,
+      numberOfOutputs: 1,
+      outputChannelCount: [1]
+    });
+    node.onprocessorerror = (ev) => {
+      reportError('Worklet processor error', ev && ev.message ? ev.message : ev);
+    };
+    node.port.onmessage = (e) => {
+      if (e && e.data && e.data.error) {
+        reportError('Worklet process() error', e.data.error);
+      }
+    };
+    const f = parseFloat(freqSlider.value);
+    const m = parseFloat(modFreqSlider.value);
+    const a = parseFloat(modAmpSlider.value);
+    const d = parseFloat(pmDepthSlider.value);
+    node.parameters.get('freq').setValueAtTime(f, ctx.currentTime);
+    node.parameters.get('modFreq').setValueAtTime(m, ctx.currentTime);
+    node.parameters.get('modAmp').setValueAtTime(a, ctx.currentTime);
+    node.parameters.get('pmDepth').setValueAtTime(d, ctx.currentTime);
+    node.port.postMessage({ opts: getSelectedOpts(), freq: f, modFreq: m, modAmp: a, pmDepth: d });
+    node.connect(gainNode);
+    workletNode = node;
+  } catch (err) {
+    reportError('startWorklet failed', err);
+  }
 }
 
 function updateStatusText(elapsedMs = null) {
@@ -257,7 +261,7 @@ async function ensureAudio() {
       if (!ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== 'function') {
         throw new Error('AudioWorklet requires a secure context (http://localhost or https://).');
       }
-      await ctx.audioWorklet.addModule('./worklet.js');
+      await ctx.audioWorklet.addModule('./worklet.js?v=3');
       workletReady = true;
     }
     if (ctx.state === 'suspended') {
