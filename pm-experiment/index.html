@@ -7,7 +7,11 @@
   <link rel="manifest" href="./manifest.json">
   <title>Exact Repeating PM Cycle vs. Per-Sample Optimizations</title>
   <style>
-    body { font-family: sans-serif; max-width: 680px; margin: 1.5rem auto; padding: 0 1rem; color: #222; }
+.segmented-pill { display: inline-flex; border: 1px solid #bbb; border-radius: 999px; overflow: hidden; background: #fff; }
+    .segmented-pill button { border: none; border-right: 1px solid #bbb; background: transparent; padding: 0.45rem 0.9rem; font-weight: bold; color: #333; border-radius: 0; }
+    .segmented-pill button:last-child { border-right: none; }
+    .segmented-pill button.active { background: #222; color: #fff; }
+        body { font-family: sans-serif; max-width: 680px; margin: 1.5rem auto; padding: 0 1rem; color: #222; }
     h2 { margin: 0 0 0.75rem 0; font-size: 1.15rem; border-bottom: 1px solid #ddd; padding-bottom: 0.35rem; }
     .controls { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-bottom: 1rem; background: #fafafa; padding: 1rem; border: 1px solid #e0e0e0; border-radius: 4px; }
     .btn-row { display: flex; flex-wrap: wrap; gap: 0.5rem; width: 100%; align-items: center; }
@@ -27,9 +31,15 @@
   <h2>Exact Repeating PM Period vs. Per-Sample Optimized Synthesis</h2>
 
   <div class="controls">
+  
     <div class="btn-row">
       <button id="playBtn">Play Loop</button>
-      <button id="methodToggleBtn">Method: Pure Repeating Buffer</button>
+      <div class="segmented-pill" id="methodToggle" role="group" aria-label="Synthesis Method">
+        <button type="button" data-mode="pure" class="active">Pure</button>
+        <button type="button" data-mode="wavetable-pure">Wavetable Pure</button>
+        <button type="button" data-mode="streaming">Streaming</button>
+      </div>
+      
     </div>
     <label>
       Volume: <span id="volVal">0.30</span>

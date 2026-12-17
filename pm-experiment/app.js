@@ -1,4 +1,26 @@
+const Q_SHIFT = 10;
+const Q_LEN = 1 << Q_SHIFT;
+const INV_MAX_16 = 1 / 32767;
 const FREQ_SCALE = 10;
+
+const quarterSine = new Int16Array(Q_LEN);
+for (let j = 0; j < Q_LEN; j++) {
+  quarterSine[j] = Math.round(Math.sin((j / Q_LEN) * Math.PI * 0.5) * 32767);
+}
+
+function evalQuarterSine(t) {
+  const scaled = t * 4;
+  const quad = scaled | 0;
+  const frac = scaled - quad;
+  const pos = (quad & 1) ? (1 - frac) : frac;
+  const fIdx = pos * Q_LEN;
+  const idx0 = fIdx | 0;
+  const sign = (quad & 2) ? -1 : 1;
+  if (idx0 >= Q_LEN) return sign;
+  const v0 = quarterSine[idx0];
+  const v1 = (idx0 + 1 < Q_LEN) ? quarterSine[idx0 + 1] : 32767;
+  return sign * (v0 + (v1 - v0) * (fIdx - idx0)) * INV_MAX_16;
+}
 
 function gcdInt(a, b) {
   a = Math.abs(Math.round(a));
@@ -32,10 +54,10 @@ let bufferSource = null;
 let workletNode = null;
 let gainNode = null;
 let isPlaying = false;
-let usePureBuffer = true;
+let currentMode = 'pure';
 
 const playBtn = document.getElementById('playBtn');
-const methodToggleBtn = document.getElementById('methodToggleBtn');
+const modeButtons = Array.from(document.querySelectorAll('#methodToggle button'));
 const optPanel = document.getElementById('optPanel');
 const optCheckboxes = Array.from(document.querySelectorAll('.opt-cb'));
 const volSlider = document.getElementById('vol');
@@ -58,13 +80,14 @@ function getSelectedOpts() {
 }
 
 function syncCheckboxState() {
-  optPanel.classList.toggle('disabled', usePureBuffer);
+  const isBufferMode = currentMode !== 'streaming';
+  optPanel.classList.toggle('disabled', isBufferMode);
   for (const cb of optCheckboxes) {
-    cb.disabled = usePureBuffer;
+    cb.disabled = isBufferMode;
   }
-  methodToggleBtn.textContent = usePureBuffer
-    ? 'Method: Pure Repeating Buffer'
-    : 'Method: Per-Sample Optimized';
+  for (const btn of modeButtons) {
+    btn.classList.toggle('active', btn.dataset.mode === currentMode);
+  }
 }
 
 function stopBufferSource() {
@@ -137,28 +160,35 @@ function renderRepeatingBuffer() {
   const data = audioBuffer.getChannelData(0);
   const invSr = 1 / sr;
   const twoPi = Math.PI * 2;
+  const useWavetable = currentMode === 'wavetable-pure';
 
   const t0 = performance.now();
 
   for (let i = 0; i < count; i++) {
     const phase = ((i * freq) * invSr) % 1;
     const modPhase = ((i * modFreq) * invSr) % 1;
-    const modVal = Math.sin(modPhase * twoPi);
+    const modVal = useWavetable
+      ? evalQuarterSine(modPhase)
+      : Math.sin(modPhase * twoPi);
 
     let pmNorm = phase + modVal * pmDepth;
     pmNorm -= Math.floor(pmNorm);
 
-    data[i] = Math.sin(pmNorm * twoPi) * 0.5;
+    data[i] = (useWavetable ? evalQuarterSine(pmNorm) : Math.sin(pmNorm * twoPi)) * 0.5;
   }
 
   const elapsed = (performance.now() - t0).toFixed(2);
   const activeCount = optCheckboxes.filter((c) => c.checked).length;
 
-  statusEl.textContent = usePureBuffer
-    ? `Pure Repeating Buffer: ${count.toLocaleString()} samples (${periodMs.toFixed(2)} ms @ ${sr} Hz) rendered in ${elapsed} ms\nCarrier: ${freq} Hz | Modulator: ${modFreq.toFixed(1)} Hz | PM Depth: ${pmDepth.toFixed(2)} cycles`
-    : `Per-Sample Mode (${activeCount}/${optCheckboxes.length} artifact-capable optimizations active)\nCarrier: ${freq} Hz | Modulator: ${modFreq.toFixed(1)} Hz | PM Depth: ${pmDepth.toFixed(2)} cycles`;
+  if (currentMode === 'pure') {
+    statusEl.textContent = `Pure Repeating Buffer: ${count.toLocaleString()} samples (${periodMs.toFixed(2)} ms @ ${sr} Hz) rendered in ${elapsed} ms\nCarrier: ${freq} Hz | Modulator: ${modFreq.toFixed(1)} Hz | PM Depth: ${pmDepth.toFixed(2)} cycles`;
+  } else if (currentMode === 'wavetable-pure') {
+    statusEl.textContent = `Wavetable Pure (1/4-Wave LUT): ${count.toLocaleString()} samples (${periodMs.toFixed(2)} ms @ ${sr} Hz) rendered in ${elapsed} ms\nCarrier: ${freq} Hz | Modulator: ${modFreq.toFixed(1)} Hz | PM Depth: ${pmDepth.toFixed(2)} cycles`;
+  } else {
+    statusEl.textContent = `Per-Sample Mode (${activeCount}/${optCheckboxes.length} artifact-capable optimizations active)\nCarrier: ${freq} Hz | Modulator: ${modFreq.toFixed(1)} Hz | PM Depth: ${pmDepth.toFixed(2)} cycles`;
+  }
 
-  if (isPlaying && usePureBuffer && ctx && ctx.state === 'running') {
+  if (isPlaying && currentMode !== 'streaming' && ctx && ctx.state === 'running') {
     startBufferLoop();
   }
 }
@@ -193,7 +223,7 @@ function applyActiveAudioState() {
   stopBufferSource();
   disconnectWorklet();
   if (!isPlaying || !ctx || ctx.state !== 'running') return;
-  if (usePureBuffer) startBufferLoop();
+  if (currentMode !== 'streaming') startBufferLoop();
   else startWorklet();
 }
 
@@ -212,16 +242,20 @@ async function togglePlay() {
   }
 }
 
-methodToggleBtn.addEventListener('click', async () => {
-  usePureBuffer = !usePureBuffer;
-  syncCheckboxState();
-  if (!usePureBuffer) {
-    const ok = await ensureAudio();
-    if (!ok) return;
-  }
-  renderRepeatingBuffer();
-  applyActiveAudioState();
-});
+for (const btn of modeButtons) {
+  btn.addEventListener('click', async () => {
+    const nextMode = btn.dataset.mode;
+    if (nextMode === currentMode) return;
+    currentMode = nextMode;
+    syncCheckboxState();
+    if (currentMode === 'streaming') {
+      const ok = await ensureAudio();
+      if (!ok) return;
+    }
+    renderRepeatingBuffer();
+    applyActiveAudioState();
+  });
+}
 
 for (const cb of optCheckboxes) {
   cb.addEventListener('change', () => {
