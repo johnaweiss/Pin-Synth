@@ -1,3 +1,5 @@
+const VOICE_COUNT = 10;
+const VOICE_GAIN = 0.5 / VOICE_COUNT;
 const Q_LEN = 1024;
 const Q_SCALE = Q_LEN * 4; // 4096
 const HALF_Q_SCALE = Q_LEN * 2; // 2048
@@ -68,18 +70,81 @@ const optPanel = document.getElementById('optPanel');
 const optCheckboxes = Array.from(document.querySelectorAll('.opt-cb'));
 const audioParamCb = optCheckboxes.find((cb) => cb.dataset.opt === 'audioParam') || null;
 const volSlider = document.getElementById('vol');
-const freqSlider = document.getElementById('freq');
-const modFreqSlider = document.getElementById('modFreq');
-const modAmpSlider = document.getElementById('modAmp');
-const pmDepthSlider = document.getElementById('pmDepth');
 const volValEl = document.getElementById('volVal');
-const freqValEl = document.getElementById('freqVal');
-const modFreqValEl = document.getElementById('modFreqVal');
-const modAmpValEl = document.getElementById('modAmpVal');
-const pmDepthValEl = document.getElementById('pmDepthVal');
+const voicesRow = document.getElementById('voicesRow');
 const statusEl = document.getElementById('status');
 
 const sinCosPair = new Float32Array(2);
+const voiceControls = [];
+
+function buildVoiceControls() {
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < VOICE_COUNT; i++) {
+    const n = i + 1;
+    const col = document.createElement('div');
+    col.className = 'voice-col';
+    col.innerHTML =
+      `<h4>Voice ${n}</h4>` +
+      `<label>Voice Frequency: <span id="freqVal${n}">110</span> Hz` +
+      `<input type="range" id="freq${n}" min="20" max="1000" step="1" value="110"></label>` +
+      `<label>PM Depth: <span id="pmDepthVal${n}">0.00</span> cycles` +
+      `<input type="range" id="pmDepth${n}" min="0" max="50" step="0.01" value="0"></label>` +
+      `<label>PM Rate: <span id="modFreqVal${n}">0.0</span> Hz` +
+      `<input type="range" id="modFreq${n}" min="0" max="1000" step="0.1" value="0"></label>` +
+      `<label>Harmonics: <span id="modAmpVal${n}">0.00</span> harmonics` +
+      `<input type="range" id="modAmp${n}" min="0" max="5" step="0.05" value="0"></label>`;
+    frag.appendChild(col);
+  }
+  voicesRow.appendChild(frag);
+
+  for (let i = 0; i < VOICE_COUNT; i++) {
+    const n = i + 1;
+    const vc = {
+      index: i,
+      num: n,
+      freqSlider: document.getElementById(`freq${n}`),
+      pmDepthSlider: document.getElementById(`pmDepth${n}`),
+      modFreqSlider: document.getElementById(`modFreq${n}`),
+      modAmpSlider: document.getElementById(`modAmp${n}`),
+      freqValEl: document.getElementById(`freqVal${n}`),
+      pmDepthValEl: document.getElementById(`pmDepthVal${n}`),
+      modFreqValEl: document.getElementById(`modFreqVal${n}`),
+      modAmpValEl: document.getElementById(`modAmpVal${n}`)
+    };
+    const handler = () => onVoiceInput(i);
+    vc.freqSlider.addEventListener('input', handler);
+    vc.pmDepthSlider.addEventListener('input', handler);
+    vc.modFreqSlider.addEventListener('input', handler);
+    vc.modAmpSlider.addEventListener('input', handler);
+    voiceControls.push(vc);
+  }
+}
+
+function readVoiceParams(i) {
+  const vc = voiceControls[i];
+  return {
+    freq: parseFloat(vc.freqSlider.value),
+    pmDepth: parseFloat(vc.pmDepthSlider.value),
+    modFreq: parseFloat(vc.modFreqSlider.value),
+    modAmp: parseFloat(vc.modAmpSlider.value)
+  };
+}
+
+function readAllVoiceParams() {
+  const list = new Array(VOICE_COUNT);
+  for (let i = 0; i < VOICE_COUNT; i++) {
+    list[i] = readVoiceParams(i);
+  }
+  return list;
+}
+
+function updateVoiceLabels(i, vp) {
+  const vc = voiceControls[i];
+  vc.freqValEl.textContent = vp.freq;
+  vc.pmDepthValEl.textContent = vp.pmDepth.toFixed(2);
+  vc.modFreqValEl.textContent = vp.modFreq.toFixed(1);
+  vc.modAmpValEl.textContent = vp.modAmp.toFixed(2);
+}
 
 function ensureQuarterSine() {
   if (quarterSine) return;
@@ -142,20 +207,25 @@ function gcdInt(a, b) {
   return a || 1;
 }
 
-function computeRepeatingSampleCount(sr, freq, modFreq, pmDepth) {
-  const key = `${sr}|${freq}|${pmDepth > 0 ? modFreq : 0}`;
-  if (key === cachedPeriodKey) return cachedPeriod;
-  const srScaled = Math.round(sr * FREQ_SCALE);
-  let samples;
-  if (pmDepth === 0 || modFreq === 0) {
-    const fScaled = Math.round(freq * FREQ_SCALE);
-    samples = srScaled / gcdInt(srScaled, fScaled);
-  } else {
-    const fScaled = Math.round(freq * FREQ_SCALE);
-    const mScaled = Math.round(modFreq * FREQ_SCALE);
-    const g = gcdInt(fScaled, mScaled);
-    samples = srScaled / gcdInt(srScaled, g);
+function computeRepeatingSampleCount(sr, voices) {
+  let key = `${sr}`;
+  for (let i = 0; i < VOICE_COUNT; i++) {
+    const vp = voices[i];
+    key += `|${vp.freq},${vp.pmDepth > 0 ? vp.modFreq : 0}`;
   }
+  if (key === cachedPeriodKey) return cachedPeriod;
+
+  const srScaled = Math.round(sr * FREQ_SCALE);
+  let g = 0;
+  for (let i = 0; i < VOICE_COUNT; i++) {
+    const vp = voices[i];
+    const fScaled = Math.round(vp.freq * FREQ_SCALE);
+    g = g === 0 ? fScaled : gcdInt(g, fScaled);
+    if (vp.pmDepth > 0 && vp.modFreq > 0) {
+      g = gcdInt(g, Math.round(vp.modFreq * FREQ_SCALE));
+    }
+  }
+  const samples = srScaled / gcdInt(srScaled, g || 1);
   cachedPeriodKey = key;
   cachedPeriod = { samples, periodMs: (samples / sr) * 1000 };
   return cachedPeriod;
@@ -395,15 +465,17 @@ function startWorklet() {
         reportError('Worklet process() error', d.error);
       }
     };
-    const f = parseFloat(freqSlider.value);
-    const m = parseFloat(modFreqSlider.value);
-    const a = parseFloat(modAmpSlider.value);
-    const d = parseFloat(pmDepthSlider.value);
-    node.parameters.get('freq').setValueAtTime(f, ctx.currentTime);
-    node.parameters.get('modFreq').setValueAtTime(m, ctx.currentTime);
-    node.parameters.get('modAmp').setValueAtTime(a, ctx.currentTime);
-    node.parameters.get('pmDepth').setValueAtTime(d, ctx.currentTime);
-    node.port.postMessage({ opts: getSelectedOpts(), freq: f, modFreq: m, modAmp: a, pmDepth: d });
+    const voices = readAllVoiceParams();
+    const t = ctx.currentTime;
+    for (let i = 0; i < VOICE_COUNT; i++) {
+      const n = i + 1;
+      const vp = voices[i];
+      node.parameters.get(`freq${n}`).setValueAtTime(vp.freq, t);
+      node.parameters.get(`modFreq${n}`).setValueAtTime(vp.modFreq, t);
+      node.parameters.get(`modAmp${n}`).setValueAtTime(vp.modAmp, t);
+      node.parameters.get(`pmDepth${n}`).setValueAtTime(vp.pmDepth, t);
+    }
+    node.port.postMessage({ opts: getSelectedOpts(), voices });
     node.connect(gainNode);
     workletNode = node;
   } catch (err) {
@@ -414,10 +486,14 @@ function startWorklet() {
 
 function updateStatusText() {
   const sr = ctx ? ctx.sampleRate : 48000;
-  const freq = parseFloat(freqSlider.value);
-  const modFreq = parseFloat(modFreqSlider.value);
-  const modAmp = parseFloat(modAmpSlider.value);
-  const pmDepth = parseFloat(pmDepthSlider.value);
+  const voices = readAllVoiceParams();
+  let activePm = 0;
+  let activeHarm = 0;
+  for (let i = 0; i < VOICE_COUNT; i++) {
+    if (voices[i].pmDepth > 0) activePm++;
+    if (voices[i].modAmp > 0) activeHarm++;
+  }
+  const summaryLine = `Voices: ${VOICE_COUNT} | Active PM: ${activePm}/${VOICE_COUNT} | Active Harmonics: ${activeHarm}/${VOICE_COUNT}`;
   const monLines = formatMonitorLines();
 
   if (currentMode === 'streaming') {
@@ -427,17 +503,17 @@ function updateStatusText() {
     }
     statusEl.textContent =
       `Per-Sample Mode (${activeCount}/${optCheckboxes.length} artifact-capable optimizations active)\n` +
-      `Voice Frequency: ${freq} Hz | PM Depth: ${pmDepth.toFixed(2)} cycles | PM Rate: ${modFreq.toFixed(1)} Hz | Harmonics: ${modAmp.toFixed(2)}\n` +
+      `${summaryLine}\n` +
       monLines;
     return;
   }
 
-  const { samples: count, periodMs } = computeRepeatingSampleCount(sr, freq, modFreq, pmDepth);
+  const { samples: count, periodMs } = computeRepeatingSampleCount(sr, voices);
   const label = currentMode === 'pure' ? 'Math Pure Repeating Buffer' : 'Wavetable Pure (1/4-Wave LUT)';
   const renderNote = monitor.lastRenderMs !== null ? `rendered in ${monitor.lastRenderMs} ms` : 'idle (renders on play)';
   statusEl.textContent =
     `${label}: ${count.toLocaleString()} samples (${periodMs.toFixed(2)} ms @ ${sr} Hz) ${renderNote}\n` +
-    `Voice Frequency: ${freq} Hz | PM Depth: ${pmDepth.toFixed(2)} cycles | PM Rate: ${modFreq.toFixed(1)} Hz | Harmonics: ${modAmp.toFixed(2)}\n` +
+    `${summaryLine}\n` +
     monLines;
 }
 
@@ -453,180 +529,192 @@ function scheduleBufferRender() {
 function renderRepeatingBuffer() {
   const t0 = performance.now();
   const sr = ctx.sampleRate;
-  const freq = parseFloat(freqSlider.value);
-  const modFreq = parseFloat(modFreqSlider.value);
-  const modAmp = parseFloat(modAmpSlider.value);
-  const pmDepth = parseFloat(pmDepthSlider.value);
-
-  const { samples: count } = computeRepeatingSampleCount(sr, freq, modFreq, pmDepth);
+  const voices = readAllVoiceParams();
+  const { samples: count } = computeRepeatingSampleCount(sr, voices);
 
   if (!audioBuffer || audioBuffer.sampleRate !== sr || audioBuffer.length !== count) {
     audioBuffer = ctx.createBuffer(1, count, sr);
   }
 
   const data = audioBuffer.getChannelData(0);
+  data.fill(0);
   const invSr = 1 / sr;
 
   if (currentMode === 'wavetable-pure') {
     ensureQuarterSine();
-    const pInc = freq * invSr;
-    const mInc = modFreq * invSr;
-    let phase = 0;
-    let modPhase = 0;
 
-    if (pmDepth === 0 && modAmp === 0) {
-      for (let i = 0; i < count; i++) {
-        data[i] = lutSine(phase) * 0.5;
-        phase += pInc;
-        if (phase >= 1) phase -= 1;
-      }
-    } else if (modAmp === 0) {
-      for (let i = 0; i < count; i++) {
-        const modVal = lutSine(modPhase);
-        let pmNorm = phase + modVal * pmDepth;
-        pmNorm -= Math.floor(pmNorm);
-        data[i] = lutSine(pmNorm) * 0.5;
-        phase += pInc;
-        if (phase >= 1) phase -= 1;
-        modPhase += mInc;
-        if (modPhase >= 1) modPhase -= 1;
-      }
-    } else if (pmDepth === 0) {
-      const rawLevel = 1 + modAmp;
-      const level = rawLevel > 10 ? 10 : rawLevel;
-      const maxH = Math.ceil(level) | 0;
-      const rem = level - (maxH - 1);
-      const lastW = rem < 1 ? rem : 1;
+    for (let v = 0; v < VOICE_COUNT; v++) {
+      const vp = voices[v];
+      const freq = vp.freq;
+      const modFreq = vp.modFreq;
+      const modAmp = vp.modAmp;
+      const pmDepth = vp.pmDepth;
+      const pInc = freq * invSr;
+      const mInc = modFreq * invSr;
+      let phase = 0;
+      let modPhase = 0;
 
-      for (let i = 0; i < count; i++) {
-        lutSinCos(phase, sinCosPair);
-        const s1 = sinCosPair[0];
-        const twoC = 2 * sinCosPair[1];
-        let prev2 = 0;
-        let prev1 = s1;
-        let sample = s1;
-
-        for (let h = 2; h < maxH; h++) {
-          const sH = twoC * prev1 - prev2;
-          prev2 = prev1;
-          prev1 = sH;
-          sample += sH * INV_HARM[h];
+      if (pmDepth === 0 && modAmp === 0) {
+        for (let i = 0; i < count; i++) {
+          data[i] += lutSine(phase) * VOICE_GAIN;
+          phase += pInc;
+          if (phase >= 1) phase -= 1;
         }
-        const sLast = twoC * prev1 - prev2;
-        sample += lastW * sLast * INV_HARM[maxH];
-
-        data[i] = sample * 0.5;
-        phase += pInc;
-        if (phase >= 1) phase -= 1;
-      }
-    } else {
-      const rawLevel = 1 + modAmp;
-      const level = rawLevel > 10 ? 10 : rawLevel;
-      const maxH = Math.ceil(level) | 0;
-      const rem = level - (maxH - 1);
-      const lastW = rem < 1 ? rem : 1;
-
-      for (let i = 0; i < count; i++) {
-        const modVal = lutSine(modPhase);
-        let pmNorm = phase + modVal * pmDepth;
-        pmNorm -= Math.floor(pmNorm);
-
-        lutSinCos(pmNorm, sinCosPair);
-        const s1 = sinCosPair[0];
-        const twoC = 2 * sinCosPair[1];
-        let prev2 = 0;
-        let prev1 = s1;
-        let sample = s1;
-
-        for (let h = 2; h < maxH; h++) {
-          const sH = twoC * prev1 - prev2;
-          prev2 = prev1;
-          prev1 = sH;
-          sample += sH * INV_HARM[h];
+      } else if (modAmp === 0) {
+        for (let i = 0; i < count; i++) {
+          const modVal = lutSine(modPhase);
+          let pmNorm = phase + modVal * pmDepth;
+          pmNorm -= Math.floor(pmNorm);
+          data[i] += lutSine(pmNorm) * VOICE_GAIN;
+          phase += pInc;
+          if (phase >= 1) phase -= 1;
+          modPhase += mInc;
+          if (modPhase >= 1) modPhase -= 1;
         }
-        const sLast = twoC * prev1 - prev2;
-        sample += lastW * sLast * INV_HARM[maxH];
+      } else if (pmDepth === 0) {
+        const rawLevel = 1 + modAmp;
+        const level = rawLevel > 10 ? 10 : rawLevel;
+        const maxH = Math.ceil(level) | 0;
+        const rem = level - (maxH - 1);
+        const lastW = rem < 1 ? rem : 1;
 
-        data[i] = sample * 0.5;
-        phase += pInc;
-        if (phase >= 1) phase -= 1;
-        modPhase += mInc;
-        if (modPhase >= 1) modPhase -= 1;
+        for (let i = 0; i < count; i++) {
+          lutSinCos(phase, sinCosPair);
+          const s1 = sinCosPair[0];
+          const twoC = 2 * sinCosPair[1];
+          let prev2 = 0;
+          let prev1 = s1;
+          let sample = s1;
+
+          for (let h = 2; h < maxH; h++) {
+            const sH = twoC * prev1 - prev2;
+            prev2 = prev1;
+            prev1 = sH;
+            sample += sH * INV_HARM[h];
+          }
+          const sLast = twoC * prev1 - prev2;
+          sample += lastW * sLast * INV_HARM[maxH];
+
+          data[i] += sample * VOICE_GAIN;
+          phase += pInc;
+          if (phase >= 1) phase -= 1;
+        }
+      } else {
+        const rawLevel = 1 + modAmp;
+        const level = rawLevel > 10 ? 10 : rawLevel;
+        const maxH = Math.ceil(level) | 0;
+        const rem = level - (maxH - 1);
+        const lastW = rem < 1 ? rem : 1;
+
+        for (let i = 0; i < count; i++) {
+          const modVal = lutSine(modPhase);
+          let pmNorm = phase + modVal * pmDepth;
+          pmNorm -= Math.floor(pmNorm);
+
+          lutSinCos(pmNorm, sinCosPair);
+          const s1 = sinCosPair[0];
+          const twoC = 2 * sinCosPair[1];
+          let prev2 = 0;
+          let prev1 = s1;
+          let sample = s1;
+
+          for (let h = 2; h < maxH; h++) {
+            const sH = twoC * prev1 - prev2;
+            prev2 = prev1;
+            prev1 = sH;
+            sample += sH * INV_HARM[h];
+          }
+          const sLast = twoC * prev1 - prev2;
+          sample += lastW * sLast * INV_HARM[maxH];
+
+          data[i] += sample * VOICE_GAIN;
+          phase += pInc;
+          if (phase >= 1) phase -= 1;
+          modPhase += mInc;
+          if (modPhase >= 1) modPhase -= 1;
+        }
       }
     }
   } else {
     // Math Pure mode: pre-multiply by 2*pi to eliminate per-sample wrapping and * TWO_PI
-    const pIncRad = freq * invSr * TWO_PI;
-    const mIncRad = modFreq * invSr * TWO_PI;
-    const pmRad = pmDepth * TWO_PI;
-    let phaseRad = 0;
-    let modRad = 0;
+    for (let v = 0; v < VOICE_COUNT; v++) {
+      const vp = voices[v];
+      const freq = vp.freq;
+      const modFreq = vp.modFreq;
+      const modAmp = vp.modAmp;
+      const pmDepth = vp.pmDepth;
+      const pIncRad = freq * invSr * TWO_PI;
+      const mIncRad = modFreq * invSr * TWO_PI;
+      const pmRad = pmDepth * TWO_PI;
+      let phaseRad = 0;
+      let modRad = 0;
 
-    if (pmDepth === 0 && modAmp === 0) {
-      for (let i = 0; i < count; i++) {
-        data[i] = Math.sin(phaseRad) * 0.5;
-        phaseRad += pIncRad;
-      }
-    } else if (modAmp === 0) {
-      for (let i = 0; i < count; i++) {
-        data[i] = Math.sin(phaseRad + Math.sin(modRad) * pmRad) * 0.5;
-        phaseRad += pIncRad;
-        modRad += mIncRad;
-      }
-    } else if (pmDepth === 0) {
-      const rawLevel = 1 + modAmp;
-      const level = rawLevel > 10 ? 10 : rawLevel;
-      const maxH = Math.ceil(level) | 0;
-      const rem = level - (maxH - 1);
-      const lastW = rem < 1 ? rem : 1;
-
-      for (let i = 0; i < count; i++) {
-        const s1 = Math.sin(phaseRad);
-        const twoC = 2 * Math.cos(phaseRad);
-        let prev2 = 0;
-        let prev1 = s1;
-        let sample = s1;
-
-        for (let h = 2; h < maxH; h++) {
-          const sH = twoC * prev1 - prev2;
-          prev2 = prev1;
-          prev1 = sH;
-          sample += sH * INV_HARM[h];
+      if (pmDepth === 0 && modAmp === 0) {
+        for (let i = 0; i < count; i++) {
+          data[i] += Math.sin(phaseRad) * VOICE_GAIN;
+          phaseRad += pIncRad;
         }
-        const sLast = twoC * prev1 - prev2;
-        sample += lastW * sLast * INV_HARM[maxH];
-
-        data[i] = sample * 0.5;
-        phaseRad += pIncRad;
-      }
-    } else {
-      const rawLevel = 1 + modAmp;
-      const level = rawLevel > 10 ? 10 : rawLevel;
-      const maxH = Math.ceil(level) | 0;
-      const rem = level - (maxH - 1);
-      const lastW = rem < 1 ? rem : 1;
-
-      for (let i = 0; i < count; i++) {
-        const modVal = Math.sin(modRad);
-        const rad = phaseRad + modVal * pmRad;
-        const s1 = Math.sin(rad);
-        const twoC = 2 * Math.cos(rad);
-        let prev2 = 0;
-        let prev1 = s1;
-        let sample = s1;
-
-        for (let h = 2; h < maxH; h++) {
-          const sH = twoC * prev1 - prev2;
-          prev2 = prev1;
-          prev1 = sH;
-          sample += sH * INV_HARM[h];
+      } else if (modAmp === 0) {
+        for (let i = 0; i < count; i++) {
+          data[i] += Math.sin(phaseRad + Math.sin(modRad) * pmRad) * VOICE_GAIN;
+          phaseRad += pIncRad;
+          modRad += mIncRad;
         }
-        const sLast = twoC * prev1 - prev2;
-        sample += lastW * sLast * INV_HARM[maxH];
+      } else if (pmDepth === 0) {
+        const rawLevel = 1 + modAmp;
+        const level = rawLevel > 10 ? 10 : rawLevel;
+        const maxH = Math.ceil(level) | 0;
+        const rem = level - (maxH - 1);
+        const lastW = rem < 1 ? rem : 1;
 
-        data[i] = sample * 0.5;
-        phaseRad += pIncRad;
-        modRad += mIncRad;
+        for (let i = 0; i < count; i++) {
+          const s1 = Math.sin(phaseRad);
+          const twoC = 2 * Math.cos(phaseRad);
+          let prev2 = 0;
+          let prev1 = s1;
+          let sample = s1;
+
+          for (let h = 2; h < maxH; h++) {
+            const sH = twoC * prev1 - prev2;
+            prev2 = prev1;
+            prev1 = sH;
+            sample += sH * INV_HARM[h];
+          }
+          const sLast = twoC * prev1 - prev2;
+          sample += lastW * sLast * INV_HARM[maxH];
+
+          data[i] += sample * VOICE_GAIN;
+          phaseRad += pIncRad;
+        }
+      } else {
+        const rawLevel = 1 + modAmp;
+        const level = rawLevel > 10 ? 10 : rawLevel;
+        const maxH = Math.ceil(level) | 0;
+        const rem = level - (maxH - 1);
+        const lastW = rem < 1 ? rem : 1;
+
+        for (let i = 0; i < count; i++) {
+          const modVal = Math.sin(modRad);
+          const rad = phaseRad + modVal * pmRad;
+          const s1 = Math.sin(rad);
+          const twoC = 2 * Math.cos(rad);
+          let prev2 = 0;
+          let prev1 = s1;
+          let sample = s1;
+
+          for (let h = 2; h < maxH; h++) {
+            const sH = twoC * prev1 - prev2;
+            prev2 = prev1;
+            prev1 = sH;
+            sample += sH * INV_HARM[h];
+          }
+          const sLast = twoC * prev1 - prev2;
+          sample += lastW * sLast * INV_HARM[maxH];
+
+          data[i] += sample * VOICE_GAIN;
+          phaseRad += pIncRad;
+          modRad += mIncRad;
+        }
       }
     }
   }
@@ -656,7 +744,7 @@ async function ensureAudio() {
       if (!ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== 'function') {
         throw new Error('AudioWorklet requires a secure context (http://localhost or https://).');
       }
-      await ctx.audioWorklet.addModule('./worklet.js?v=8');
+      await ctx.audioWorklet.addModule('./worklet.js?v=9');
       workletReady = true;
     }
     if (ctx.state === 'suspended') {
@@ -726,14 +814,20 @@ async function switchMode(nextMode) {
 
 function formatTomlSettings() {
   const lines = [
-    `vol = ${parseFloat(volSlider.value).toFixed(2)}`,
-    `freq = ${parseFloat(freqSlider.value)}`,
-    `pmDepth = ${parseFloat(pmDepthSlider.value).toFixed(2)}`,
-    `pmRate = ${parseFloat(modFreqSlider.value).toFixed(1)}`,
-    `harmonics = ${parseFloat(modAmpSlider.value).toFixed(2)}`,
-    '',
-    '[streaming optimizations]'
+    `vol = ${parseFloat(volSlider.value).toFixed(2)}`
   ];
+  for (let i = 0; i < VOICE_COUNT; i++) {
+    const vp = readVoiceParams(i);
+    lines.push(
+      '',
+      `[voice${i + 1}]`,
+      `freq = ${vp.freq}`,
+      `pmDepth = ${vp.pmDepth.toFixed(2)}`,
+      `pmRate = ${vp.modFreq.toFixed(1)}`,
+      `harmonics = ${vp.modAmp.toFixed(2)}`
+    );
+  }
+  lines.push('', '[streaming optimizations]');
   for (let i = 0; i < optCheckboxes.length; i++) {
     const cb = optCheckboxes[i];
     lines.push(`${cb.dataset.opt} = ${cb.checked ? 'true' : 'false'}`);
@@ -757,7 +851,7 @@ function stripTomlComment(line) {
 }
 
 function parseTomlSettings(text) {
-  const result = { opts: {}, count: 0 };
+  const result = { voices: {}, opts: {}, count: 0 };
   const lines = String(text || '').split(/\r?\n/);
   let section = '';
 
@@ -774,7 +868,7 @@ function parseTomlSettings(text) {
     if (eqIdx === -1) continue;
 
     const key = clean.slice(0, eqIdx).trim();
-    let rawVal = clean.slice(eqIdx + 1).trim();
+    const rawVal = clean.slice(eqIdx + 1).trim();
     let val;
 
     if ((rawVal.startsWith('"') && rawVal.endsWith('"')) || (rawVal.startsWith("'") && rawVal.endsWith("'"))) {
@@ -794,8 +888,27 @@ function parseTomlSettings(text) {
         result.opts[key] = val;
         result.count++;
       }
-    } else if (typeof val === 'number') {
-      result[key] = val;
+      continue;
+    }
+
+    const voiceMatch = /^voice\s*(\d+)$/.exec(section);
+    if (voiceMatch) {
+      const idx = parseInt(voiceMatch[1], 10) - 1;
+      if (idx >= 0 && idx < VOICE_COUNT && typeof val === 'number') {
+        if (!result.voices[idx]) result.voices[idx] = {};
+        result.voices[idx][key] = val;
+        result.count++;
+      }
+      continue;
+    }
+
+    if (typeof val === 'number') {
+      if (key === 'vol') {
+        result.vol = val;
+      } else {
+        if (!result.voices[0]) result.voices[0] = {};
+        result.voices[0][key] = val;
+      }
       result.count++;
     } else if (typeof val === 'boolean') {
       result.opts[key] = val;
@@ -833,6 +946,27 @@ async function copySettings() {
   }
 }
 
+function syncAllVoicesToAudio(includeOpts) {
+  const voices = readAllVoiceParams();
+  if (workletNode && ctx) {
+    const msg = includeOpts ? { opts: getSelectedOpts(), voices } : { voices };
+    workletNode.port.postMessage(msg);
+    if (audioParamCb && audioParamCb.checked) {
+      const t = ctx.currentTime;
+      for (let i = 0; i < VOICE_COUNT; i++) {
+        const n = i + 1;
+        const vp = voices[i];
+        workletNode.parameters.get(`freq${n}`).setTargetAtTime(vp.freq, t, 0.01);
+        workletNode.parameters.get(`modFreq${n}`).setTargetAtTime(vp.modFreq, t, 0.01);
+        workletNode.parameters.get(`modAmp${n}`).setTargetAtTime(vp.modAmp, t, 0.01);
+        workletNode.parameters.get(`pmDepth${n}`).setTargetAtTime(vp.pmDepth, t, 0.01);
+      }
+    }
+  }
+  updateStatusText();
+  scheduleBufferRender();
+}
+
 async function pasteSettings() {
   let text = '';
   try {
@@ -851,21 +985,28 @@ async function pasteSettings() {
   if (typeof parsed.vol === 'number') {
     volSlider.value = String(clampSlider(volSlider, parsed.vol));
   }
-  if (typeof parsed.freq === 'number') {
-    freqSlider.value = String(clampSlider(freqSlider, parsed.freq));
-  }
-  if (typeof parsed.pmDepth === 'number') {
-    pmDepthSlider.value = String(clampSlider(pmDepthSlider, parsed.pmDepth));
-  }
-  if (typeof parsed.pmRate === 'number') {
-    modFreqSlider.value = String(clampSlider(modFreqSlider, parsed.pmRate));
-  } else if (typeof parsed.modFreq === 'number') {
-    modFreqSlider.value = String(clampSlider(modFreqSlider, parsed.modFreq));
-  }
-  if (typeof parsed.harmonics === 'number') {
-    modAmpSlider.value = String(clampSlider(modAmpSlider, parsed.harmonics));
-  } else if (typeof parsed.modAmp === 'number') {
-    modAmpSlider.value = String(clampSlider(modAmpSlider, parsed.modAmp));
+
+  for (let i = 0; i < VOICE_COUNT; i++) {
+    const pv = parsed.voices[i];
+    if (!pv) continue;
+    const vc = voiceControls[i];
+    if (typeof pv.freq === 'number') {
+      vc.freqSlider.value = String(clampSlider(vc.freqSlider, pv.freq));
+    }
+    if (typeof pv.pmDepth === 'number') {
+      vc.pmDepthSlider.value = String(clampSlider(vc.pmDepthSlider, pv.pmDepth));
+    }
+    if (typeof pv.pmRate === 'number') {
+      vc.modFreqSlider.value = String(clampSlider(vc.modFreqSlider, pv.pmRate));
+    } else if (typeof pv.modFreq === 'number') {
+      vc.modFreqSlider.value = String(clampSlider(vc.modFreqSlider, pv.modFreq));
+    }
+    if (typeof pv.harmonics === 'number') {
+      vc.modAmpSlider.value = String(clampSlider(vc.modAmpSlider, pv.harmonics));
+    } else if (typeof pv.modAmp === 'number') {
+      vc.modAmpSlider.value = String(clampSlider(vc.modAmpSlider, pv.modAmp));
+    }
+    updateVoiceLabels(i, readVoiceParams(i));
   }
 
   for (let i = 0; i < optCheckboxes.length; i++) {
@@ -876,46 +1017,59 @@ async function pasteSettings() {
   }
 
   const v = parseFloat(volSlider.value);
-  const f = parseFloat(freqSlider.value);
-  const m = parseFloat(modFreqSlider.value);
-  const a = parseFloat(modAmpSlider.value);
-  const d = parseFloat(pmDepthSlider.value);
   volValEl.textContent = v.toFixed(2);
-  freqValEl.textContent = f;
-  modFreqValEl.textContent = m.toFixed(1);
-  modAmpValEl.textContent = a.toFixed(2);
-  pmDepthValEl.textContent = d.toFixed(2);
-
   if (gainNode && ctx) {
     gainNode.gain.setTargetAtTime(v, ctx.currentTime, 0.01);
   }
-  if (workletNode && ctx) {
-    workletNode.port.postMessage({ opts: getSelectedOpts(), freq: f, modFreq: m, modAmp: a, pmDepth: d });
-    if (audioParamCb && audioParamCb.checked) {
-      const t = ctx.currentTime;
-      workletNode.parameters.get('freq').setTargetAtTime(f, t, 0.01);
-      workletNode.parameters.get('modFreq').setTargetAtTime(m, t, 0.01);
-      workletNode.parameters.get('modAmp').setTargetAtTime(a, t, 0.01);
-      workletNode.parameters.get('pmDepth').setTargetAtTime(d, t, 0.01);
-    }
-  }
-  updateStatusText();
-  scheduleBufferRender();
 
+  syncAllVoicesToAudio(true);
   flashButton(pasteBtn, 'Pasted', 'Paste');
 }
 
 function resetSliders() {
+  const t0 = performance.now();
   volSlider.value = '0.3';
-  freqSlider.value = '110';
-  pmDepthSlider.value = '0';
-  modFreqSlider.value = '0';
-  modAmpSlider.value = '0';
   volValEl.textContent = '0.30';
   if (gainNode && ctx) {
     gainNode.gain.setTargetAtTime(0.3, ctx.currentTime, 0.01);
   }
-  onParamInput();
+  for (let i = 0; i < VOICE_COUNT; i++) {
+    const vc = voiceControls[i];
+    vc.freqSlider.value = '110';
+    vc.pmDepthSlider.value = '0';
+    vc.modFreqSlider.value = '0';
+    vc.modAmpSlider.value = '0';
+    updateVoiceLabels(i, readVoiceParams(i));
+  }
+  syncAllVoicesToAudio(false);
+  monitor.mainCpuMsWindow += (performance.now() - t0);
+}
+
+function onVoiceInput(i) {
+  const t0 = performance.now();
+  const vp = readVoiceParams(i);
+  updateVoiceLabels(i, vp);
+
+  if (workletNode && ctx) {
+    workletNode.port.postMessage({
+      voice: i,
+      freq: vp.freq,
+      modFreq: vp.modFreq,
+      modAmp: vp.modAmp,
+      pmDepth: vp.pmDepth
+    });
+    if (audioParamCb && audioParamCb.checked) {
+      const n = i + 1;
+      const t = ctx.currentTime;
+      workletNode.parameters.get(`freq${n}`).setTargetAtTime(vp.freq, t, 0.01);
+      workletNode.parameters.get(`modFreq${n}`).setTargetAtTime(vp.modFreq, t, 0.01);
+      workletNode.parameters.get(`modAmp${n}`).setTargetAtTime(vp.modAmp, t, 0.01);
+      workletNode.parameters.get(`pmDepth${n}`).setTargetAtTime(vp.pmDepth, t, 0.01);
+    }
+  }
+  monitor.mainCpuMsWindow += (performance.now() - t0);
+  updateStatusText();
+  scheduleBufferRender();
 }
 
 for (let i = 0; i < modeButtons.length; i++) {
@@ -945,43 +1099,13 @@ volSlider.addEventListener('input', () => {
   }
 });
 
-function onParamInput() {
-  const t0 = performance.now();
-  const f = parseFloat(freqSlider.value);
-  const m = parseFloat(modFreqSlider.value);
-  const a = parseFloat(modAmpSlider.value);
-  const d = parseFloat(pmDepthSlider.value);
-  freqValEl.textContent = f;
-  modFreqValEl.textContent = m.toFixed(1);
-  modAmpValEl.textContent = a.toFixed(2);
-  pmDepthValEl.textContent = d.toFixed(2);
-
-  if (workletNode && ctx) {
-    workletNode.port.postMessage({ freq: f, modFreq: m, modAmp: a, pmDepth: d });
-    if (audioParamCb && audioParamCb.checked) {
-      const t = ctx.currentTime;
-      workletNode.parameters.get('freq').setTargetAtTime(f, t, 0.01);
-      workletNode.parameters.get('modFreq').setTargetAtTime(m, t, 0.01);
-      workletNode.parameters.get('modAmp').setTargetAtTime(a, t, 0.01);
-      workletNode.parameters.get('pmDepth').setTargetAtTime(d, t, 0.01);
-    }
-  }
-  monitor.mainCpuMsWindow += (performance.now() - t0);
-  updateStatusText();
-  scheduleBufferRender();
-}
-
-freqSlider.addEventListener('input', onParamInput);
-modFreqSlider.addEventListener('input', onParamInput);
-modAmpSlider.addEventListener('input', onParamInput);
-pmDepthSlider.addEventListener('input', onParamInput);
-
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.getRegistrations().then((regs) => {
     for (const r of regs) r.unregister();
   });
 }
 
+buildVoiceControls();
 syncCheckboxState();
 resetMonitor();
 updateStatusText();
