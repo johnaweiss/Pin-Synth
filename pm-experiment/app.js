@@ -7,7 +7,6 @@ const RENDER_DEBOUNCE_MS = 80;
 const MONITOR_INTERVAL_MS = 1000;
 const WORKER_IDLE_MS = 120000;
 
-// Flat Float64Array(40) voice parameter offsets
 const P_FREQ = 0;
 const P_PM_DEPTH = 1;
 const P_MOD_FREQ = 2;
@@ -56,12 +55,14 @@ function unrolledHarmonics(s1, twoC, maxH, lastScale) {
 
 self.onmessage = (e) => {
   const { id, mode, sr, count, voices, buf } = e.data;
-  const t0 = performance.now();
   const neededBytes = count * 4;
   const data = (buf && buf.byteLength >= neededBytes)
     ? new Float32Array(buf, 0, count)
     : new Float32Array(count);
   const invSr = 1 / sr;
+
+  // Timer wraps strictly whole-waveform computation
+  const t0 = performance.now();
 
   if (mode === 'wavetable-pure') {
     const q = ensureQuarterSine();
@@ -281,23 +282,26 @@ let renderTimer = null;
 let monitorTimer = null;
 let modeEpoch = 0;
 
-// Reused single-voice Float64Array(5) message buffer: [voice, freq, pmDepth, modFreq, modAmp]
 const voiceMsgBuf = new Float64Array(5);
 
-// Period cache with dirty flag
 let periodDirty = true;
 let cachedPeriodSr = 0;
 let cachedPeriod = { samples: 0, periodMs: 0 };
 
-// rAF coalescing for slider inputs
 let rafPending = false;
 const dirtyVoices = new Uint8Array(VOICE_COUNT);
 
-// Pre-allocated mode average records (mutated in place to avoid 1 Hz object allocations)
 const modeAverages = {
   pure: { hasData: false, synthBytes: 0, heapBytes: null, cpuPct: 0 },
   'wavetable-pure': { hasData: false, synthBytes: 0, heapBytes: null, cpuPct: 0 },
   streaming: { hasData: false, synthBytes: 0, heapBytes: null, cpuPct: 0 }
+};
+
+// Persistent compute-time running avg & max across renders/samples
+const computeStats = {
+  pure: { count: 0, sumMs: 0, maxMs: 0 },
+  'wavetable-pure': { count: 0, sumMs: 0, maxMs: 0 },
+  streaming: { frames: 0, sumMs: 0, maxPerSampleMs: 0 }
 };
 
 const monitor = {
@@ -379,6 +383,11 @@ function ensureRenderWorker() {
       }
       return;
     }
+    const cs = computeStats[currentMode];
+    cs.count += 1;
+    cs.sumMs += elapsedMs;
+    if (elapsedMs > cs.maxMs) cs.maxMs = elapsedMs;
+
     workerLutBytes = currentMode === 'wavetable-pure' ? LUT_BYTES : 0;
     if (!audioBuffer || audioBuffer.sampleRate !== sr || audioBuffer.length !== count) {
       audioBuffer = ctx.createBuffer(1, count, sr);
@@ -436,7 +445,6 @@ function buildVoiceControls() {
     voiceParams[base + P_MOD_AMP] = 0;
   }
 
-  // Single delegated listener for all 40 voice sliders
   voicesRow.addEventListener('input', (e) => {
     const el = e.target;
     if (!el || el.tagName !== 'INPUT') return;
@@ -567,6 +575,15 @@ function resetMetrics() {
   modeAverages.pure.hasData = false;
   modeAverages['wavetable-pure'].hasData = false;
   modeAverages.streaming.hasData = false;
+  computeStats.pure.count = 0;
+  computeStats.pure.sumMs = 0;
+  computeStats.pure.maxMs = 0;
+  computeStats['wavetable-pure'].count = 0;
+  computeStats['wavetable-pure'].sumMs = 0;
+  computeStats['wavetable-pure'].maxMs = 0;
+  computeStats.streaming.frames = 0;
+  computeStats.streaming.sumMs = 0;
+  computeStats.streaming.maxPerSampleMs = 0;
   resetMonitor();
 }
 
@@ -600,6 +617,21 @@ function refreshMonitorText() {
       text += `\n  ${label}: ${formatBytes(avg.synthBytes)} synth | JS Heap: ${formatBytes(avg.heapBytes)} | CPU: ${avg.cpuPct.toFixed(2)}%`;
     }
   }
+
+  const cp = computeStats.pure;
+  const cw = computeStats['wavetable-pure'];
+  const cs = computeStats.streaming;
+  text += '\nCompute Time:';
+  text += cp.count > 0
+    ? `\n  Math Pure (wave): avg ${(cp.sumMs / cp.count).toFixed(2)} ms | max ${cp.maxMs.toFixed(2)} ms (n=${cp.count})`
+    : '\n  Math Pure (wave): --';
+  text += cw.count > 0
+    ? `\n  Wavetable Pure (wave): avg ${(cw.sumMs / cw.count).toFixed(2)} ms | max ${cw.maxMs.toFixed(2)} ms (n=${cw.count})`
+    : '\n  Wavetable Pure (wave): --';
+  text += cs.frames > 0
+    ? `\n  Streaming (sample): avg ${((cs.sumMs / cs.frames) * 1000).toFixed(4)} us | max ${(cs.maxPerSampleMs * 1000).toFixed(4)} us (${cs.frames.toLocaleString()} samples)`
+    : '\n  Streaming (sample): --';
+
   stMonitorEl.textContent = text;
 }
 
@@ -749,6 +781,12 @@ function startWorklet() {
       if (d instanceof Float64Array) {
         monitor.workletBusyMsWindow += d[0];
         monitor.workletAudioMsWindow += d[1];
+        if (d.length >= 4) {
+          const cs = computeStats.streaming;
+          cs.sumMs += d[0];
+          cs.frames += d[2];
+          if (d[3] > cs.maxPerSampleMs) cs.maxPerSampleMs = d[3];
+        }
         return;
       }
       if (d.meta) {
@@ -848,7 +886,7 @@ async function ensureAudio() {
       if (!ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== 'function') {
         throw new Error('AudioWorklet requires a secure context (http://localhost or https://).');
       }
-      await ctx.audioWorklet.addModule('./worklet.js?v=13');
+      await ctx.audioWorklet.addModule('./worklet.js?v=14');
       workletReady = true;
     }
     if (ctx.state === 'suspended') {
@@ -924,13 +962,11 @@ async function switchMode(nextMode) {
 }
 
 function formatTomlSettings() {
-  const lines = [
-    `vol = ${parseFloat(volSlider.value).toFixed(2)}`
-  ];
+  const lines = [];
   for (let i = 0; i < VOICE_COUNT; i++) {
     const base = i * 4;
+    if (i > 0) lines.push('');
     lines.push(
-      '',
       `[voice${i + 1}]`,
       `freq = ${voiceParams[base + P_FREQ]}`,
       `pmDepth = ${voiceParams[base + P_PM_DEPTH].toFixed(2)}`,
@@ -1014,12 +1050,9 @@ function parseTomlSettings(text) {
     }
 
     if (typeof val === 'number') {
-      if (key === 'vol') {
-        result.vol = val;
-      } else {
-        if (!result.voices[0]) result.voices[0] = {};
-        result.voices[0][key] = val;
-      }
+      if (key === 'vol') continue;
+      if (!result.voices[0]) result.voices[0] = {};
+      result.voices[0][key] = val;
       result.count++;
     } else if (typeof val === 'boolean') {
       result.opts[key] = val;
@@ -1083,10 +1116,6 @@ async function pasteSettings() {
     return;
   }
 
-  if (typeof parsed.vol === 'number') {
-    volSlider.value = String(clampSlider(volSlider, parsed.vol));
-  }
-
   for (let i = 0; i < VOICE_COUNT; i++) {
     const pv = parsed.voices[i];
     if (!pv) continue;
@@ -1129,12 +1158,6 @@ async function pasteSettings() {
     if (cb.dataset.opt in parsed.opts) {
       cb.checked = parsed.opts[cb.dataset.opt];
     }
-  }
-
-  const v = parseFloat(volSlider.value);
-  volValEl.textContent = v.toFixed(2);
-  if (gainNode && ctx) {
-    gainNode.gain.setTargetAtTime(v, ctx.currentTime, 0.01);
   }
 
   syncAllVoicesToAudio(true);

@@ -97,7 +97,6 @@ function unrolledHarmonics(s1, twoC, maxH, lastScale) {
   return s1 + s2 * 0.5 + s3 * 0.3333333333333333 + s4 * 0.25 + s5 * 0.2 + s6 * lastScale;
 }
 
-// Monomorphic fast-path kernels (accumulate unscaled into Float64Array mix)
 function kernelPureSine(mix, len, phase, pInc) {
   const q = QUARTER_SINE;
   for (let i = 0; i < len; i++) {
@@ -218,7 +217,6 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
     this.smoothAlpha = 1 - Math.exp(-1 / (0.01 * sampleRate)); // 10 ms one-pole smoother
     this.reportFrames = sampleRate;
 
-    // Single contiguous Float64Array for all per-voice phases and parameters
     this.voiceState = new Float64Array(VOICE_COUNT * VOICE_STRIDE);
     for (let v = 0; v < VOICE_COUNT; v++) {
       const off = v * VOICE_STRIDE;
@@ -240,7 +238,9 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
 
     this.statBusyMs = 0;
     this.statFrames = 0;
-    this.statsBuf = new Float64Array(2);
+    this.statMaxPerSampleMs = 0;
+    // [busyMs, audioMs, frames, maxPerSampleMs]
+    this.statsBuf = new Float64Array(4);
 
     this.useSmooth = true;
     this.useHoist = true;
@@ -259,7 +259,6 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
       const d = e.data;
       const vs = this.voiceState;
 
-      // Single-voice Float64Array(5) update: [voice, freq, pmDepth, modFreq, modAmp]
       if (d instanceof Float64Array) {
         if (d.length >= 5) {
           const v = d[0] | 0;
@@ -326,7 +325,6 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
 
   process(inputs, outputs) {
     if (this.stopped) return false;
-    const t0 = HAS_PERF ? performance.now() : Date.now();
 
     try {
       const out = outputs[0] && outputs[0][0];
@@ -337,6 +335,9 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
         this.mixBuf = new Float64Array(len);
       }
       const mix = this.mixBuf;
+
+      // Timer wraps strictly the per-block DSP computation
+      const t0 = HAS_PERF ? performance.now() : Date.now();
       mix.fill(0, 0, len);
 
       const invSr = this.invSr;
@@ -386,7 +387,6 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
         let phase = vs[off + S_PHASE];
         let modPhase = vs[off + S_MOD_PHASE];
 
-        // Fast path: all optimizations enabled + settled parameters
         if (allFastOpts && !fVary && !mVary && !aVary && !dVary) {
           const pInc = f * invSr;
           const mInc = m * invSr;
@@ -416,7 +416,6 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
             modPhase = pp[1];
           }
         } else {
-          // Configurable / actively smoothing path
           const pmActive = dVary || d !== 0;
           const harmActive = !useEarlyStop || aVary || (1 + a) > 1;
           const hoistHarm = harmActive && useHoist && !aVary;
@@ -527,14 +526,21 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
       }
 
       const t1 = HAS_PERF ? performance.now() : Date.now();
-      this.statBusyMs += (t1 - t0);
+      const blockMs = t1 - t0;
+      const perSampleMs = blockMs / len;
+      this.statBusyMs += blockMs;
       this.statFrames += len;
+      if (perSampleMs > this.statMaxPerSampleMs) this.statMaxPerSampleMs = perSampleMs;
+
       if (this.statFrames >= this.reportFrames) {
         this.statsBuf[0] = this.statBusyMs;
         this.statsBuf[1] = (this.statFrames * invSr) * 1000;
+        this.statsBuf[2] = this.statFrames;
+        this.statsBuf[3] = this.statMaxPerSampleMs;
         this.port.postMessage(this.statsBuf);
         this.statBusyMs = 0;
         this.statFrames = 0;
+        this.statMaxPerSampleMs = 0;
       }
 
       return true;
