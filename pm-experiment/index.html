@@ -17,9 +17,8 @@
     .btn-row { display: flex; flex-wrap: wrap; gap: 0.5rem; width: 100%; align-items: center; }
     .vol-label { width: 646px; max-width: 100%; font-size: 0.9rem; }
     .vol-label input[type="range"] { width: 100%; display: block; margin-top: 0.25rem; }
-    .vol-label span, .voice-col span { font-variant-numeric: tabular-nums; }
     .voices-row { display: flex; flex-direction: row; flex-wrap: nowrap; gap: 0.6rem; overflow-x: auto; padding-bottom: 0.35rem; }
-    .voice-col { flex: 0 0 auto; width: 184px; background: #1a2330; border: 1px solid #303f54; border-radius: 4px; padding: 0.6rem; box-sizing: border-box; display: flex; flex-direction: column; gap: 0.65rem; contain: layout style; }
+    .voice-col { flex: 0 0 auto; width: 184px; background: #1a2330; border: 1px solid #303f54; border-radius: 4px; padding: 0.6rem; box-sizing: border-box; display: flex; flex-direction: column; gap: 0.65rem; }
     .voice-col h4 { margin: 0; font-size: 0.88rem; border-bottom: 1px solid #2d3a4d; padding-bottom: 0.25rem; color: #c8d3e3; }
     .voice-col label { display: block; font-size: 0.78rem; line-height: 1.3; }
     .voice-col input[type="range"] { width: 160px; display: block; margin-top: 0.25rem; }
@@ -30,7 +29,7 @@
     .opt-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.45rem 1rem; }
     .opt-list label { display: flex; align-items: center; gap: 0.45rem; font-size: 0.88rem; cursor: pointer; }
     .opt-panel.disabled label { cursor: not-allowed; }
-    pre { background: #131a24; border: 1px solid #2d3a4d; color: #dde4ee; padding: 0.6rem; font-size: 0.82rem; margin: 0; white-space: pre-wrap; contain: layout style; }
+    pre { background: #131a24; border: 1px solid #2d3a4d; color: #dde4ee; padding: 0.6rem; font-size: 0.82rem; margin: 0; white-space: pre-wrap; }
   </style>
 </head>
 <body>
@@ -58,19 +57,18 @@
   <div id="optPanel" class="opt-panel disabled">
     <h3>Per-Sample Optimizations (Artifact-Capable 10-Voice)</h3>
     <ul class="opt-list">
-      <li><label><input type="checkbox" class="opt-cb" data-opt="quarterLut" checked> Quarter-sine LUT (1024)</label></li>
+      <li><label><input type="checkbox" class="opt-cb" data-opt="quarterLut" checked> Quarter-sine LUT (Int16Array, 1024)</label></li>
       <li><label><input type="checkbox" class="opt-cb" data-opt="floorWrap" checked> Floor phase wrapping (x -= Math.floor(x))</label></li>
+      <li><label><input type="checkbox" class="opt-cb" data-opt="singlePmWrap" checked> Single pmNorm wrap per sample</label></li>
       <li><label><input type="checkbox" class="opt-cb" data-opt="invHarm" checked> Precomputed reciprocal / harmonic weights</label></li>
       <li><label><input type="checkbox" class="opt-cb" data-opt="earlyStop" checked> Early harmonic loop stop (maxH)</label></li>
-      <li><label><input type="checkbox" class="opt-cb" data-opt="blockHoist" checked> Block-constant parameter hoist</label></li>
-      <li><label><input type="checkbox" class="opt-cb" data-opt="audioParam" checked> Manual one-pole parameter smoothing (10 ms)</label></li>
+      <li><label><input type="checkbox" class="opt-cb" data-opt="blockHoist" checked> Block-constant a-rate parameter hoist</label></li>
+      <li><label><input type="checkbox" class="opt-cb" data-opt="audioParam" checked> AudioParam rate automation</label></li>
     </ul>
   </div>
 
-  <pre id="status"><span id="stHeader">Ready.</span>
-<span id="stSummary"></span>
-<span id="stMonitor"></span></pre>
+  <pre id="status">Ready.</pre>
 
-<script src="./app.js?v=14"></script>  
+  <script src="./app.js?v=9t"></script>
 </body>
 </html>
