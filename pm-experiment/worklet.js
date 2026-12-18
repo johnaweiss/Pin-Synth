@@ -6,6 +6,19 @@ const HALF_Q_SCALE = Q_LEN * 2; // 2048
 const TWO_PI = Math.PI * 2;
 const SMOOTH_EPS = 1e-9;
 
+// Contiguous per-voice state layout inside Float64Array(VOICE_COUNT * 10)
+const VOICE_STRIDE = 10;
+const S_PHASE = 0;
+const S_MOD_PHASE = 1;
+const S_CUR_FREQ = 2;
+const S_CUR_MOD_FREQ = 3;
+const S_CUR_MOD_AMP = 4;
+const S_CUR_PM_DEPTH = 5;
+const S_TGT_FREQ = 6;
+const S_TGT_MOD_FREQ = 7;
+const S_TGT_MOD_AMP = 8;
+const S_TGT_PM_DEPTH = 9;
+
 const HAS_PERF = typeof performance !== 'undefined' && typeof performance.now === 'function';
 const WORKLET_CLOCK = HAS_PERF ? 'perf' : 'Date.now';
 
@@ -205,32 +218,22 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
     this.smoothAlpha = 1 - Math.exp(-1 / (0.01 * sampleRate)); // 10 ms one-pole smoother
     this.reportFrames = sampleRate;
 
-    this.phases = new Float64Array(VOICE_COUNT);
-    this.modPhases = new Float64Array(VOICE_COUNT);
-    this.curFreq = new Float64Array(VOICE_COUNT);
-    this.curModFreq = new Float64Array(VOICE_COUNT);
-    this.curModAmp = new Float64Array(VOICE_COUNT);
-    this.curPmDepth = new Float64Array(VOICE_COUNT);
-    this.tgtFreq = new Float64Array(VOICE_COUNT);
-    this.tgtModFreq = new Float64Array(VOICE_COUNT);
-    this.tgtModAmp = new Float64Array(VOICE_COUNT);
-    this.tgtPmDepth = new Float64Array(VOICE_COUNT);
-    this.curFreq.fill(110);
-    this.tgtFreq.fill(110);
+    // Single contiguous Float64Array for all per-voice phases and parameters
+    this.voiceState = new Float64Array(VOICE_COUNT * VOICE_STRIDE);
+    for (let v = 0; v < VOICE_COUNT; v++) {
+      const off = v * VOICE_STRIDE;
+      this.voiceState[off + S_CUR_FREQ] = 110;
+      this.voiceState[off + S_TGT_FREQ] = 110;
+    }
 
-    this.sharedParams = null;
     this.mixBuf = new Float64Array(128);
     this.phasePair = new Float64Array(2);
     this.sinCosPair = new Float64Array(2);
     this.harmWeights = new Float64Array(11);
 
     this.memBytes = QUARTER_SINE.byteLength + INV_HARM.byteLength +
-      this.phases.byteLength + this.modPhases.byteLength +
-      this.curFreq.byteLength + this.curModFreq.byteLength +
-      this.curModAmp.byteLength + this.curPmDepth.byteLength +
-      this.tgtFreq.byteLength + this.tgtModFreq.byteLength +
-      this.tgtModAmp.byteLength + this.tgtPmDepth.byteLength +
-      this.mixBuf.byteLength + this.harmWeights.byteLength;
+      this.voiceState.byteLength + this.mixBuf.byteLength +
+      this.harmWeights.byteLength;
 
     this.reportedError = false;
     this.stopped = false;
@@ -243,7 +246,6 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
     this.useHoist = true;
     this.useLut = true;
     this.useFloor = true;
-    this.useSingleWrap = true;
     this.useInvHarm = true;
     this.useEarlyStop = true;
     this.allFastOpts = true;
@@ -255,12 +257,36 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
     this.port.onmessage = (e) => {
       if (!e || !e.data) return;
       const d = e.data;
+      const vs = this.voiceState;
+
+      // Single-voice Float64Array(5) update: [voice, freq, pmDepth, modFreq, modAmp]
+      if (d instanceof Float64Array) {
+        if (d.length >= 5) {
+          const v = d[0] | 0;
+          if (v >= 0 && v < VOICE_COUNT) {
+            const off = v * VOICE_STRIDE;
+            const freq = d[1];
+            const pmDepth = d[2];
+            const modFreq = d[3];
+            const modAmp = d[4];
+            vs[off + S_TGT_FREQ] = freq;
+            vs[off + S_TGT_PM_DEPTH] = pmDepth;
+            vs[off + S_TGT_MOD_FREQ] = modFreq;
+            vs[off + S_TGT_MOD_AMP] = modAmp;
+            if (!this.useSmooth) {
+              vs[off + S_CUR_FREQ] = freq;
+              vs[off + S_CUR_PM_DEPTH] = pmDepth;
+              vs[off + S_CUR_MOD_FREQ] = modFreq;
+              vs[off + S_CUR_MOD_AMP] = modAmp;
+            }
+          }
+        }
+        return;
+      }
+
       if (d.stop) {
         this.stopped = true;
         return;
-      }
-      if (d.sharedBuf) {
-        this.sharedParams = new Float64Array(d.sharedBuf);
       }
       if (d.opts) {
         const o = d.opts;
@@ -268,53 +294,31 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
         if ('blockHoist' in o) this.useHoist = Boolean(o.blockHoist);
         if ('quarterLut' in o) this.useLut = Boolean(o.quarterLut);
         if ('floorWrap' in o) this.useFloor = Boolean(o.floorWrap);
-        if ('singlePmWrap' in o) this.useSingleWrap = Boolean(o.singlePmWrap);
         if ('invHarm' in o) this.useInvHarm = Boolean(o.invHarm);
         if ('earlyStop' in o) this.useEarlyStop = Boolean(o.earlyStop);
         this.allFastOpts = this.useHoist && this.useLut && this.useFloor &&
-          this.useSingleWrap && this.useInvHarm && this.useEarlyStop;
+          this.useInvHarm && this.useEarlyStop;
       }
-      if (Array.isArray(d.voices)) {
-        const n = Math.min(VOICE_COUNT, d.voices.length);
+      if (d.voices instanceof Float64Array && d.voices.length >= VOICE_COUNT * 4) {
+        const src = d.voices;
         const snap = Boolean(d.snap) || !this.useSmooth;
-        for (let v = 0; v < n; v++) {
-          const vp = d.voices[v];
-          if (!vp) continue;
-          if (typeof vp.freq === 'number') {
-            this.tgtFreq[v] = vp.freq;
-            if (snap) this.curFreq[v] = vp.freq;
+        for (let v = 0; v < VOICE_COUNT; v++) {
+          const base = v * 4;
+          const off = v * VOICE_STRIDE;
+          const freq = src[base];
+          const pmDepth = src[base + 1];
+          const modFreq = src[base + 2];
+          const modAmp = src[base + 3];
+          vs[off + S_TGT_FREQ] = freq;
+          vs[off + S_TGT_PM_DEPTH] = pmDepth;
+          vs[off + S_TGT_MOD_FREQ] = modFreq;
+          vs[off + S_TGT_MOD_AMP] = modAmp;
+          if (snap) {
+            vs[off + S_CUR_FREQ] = freq;
+            vs[off + S_CUR_PM_DEPTH] = pmDepth;
+            vs[off + S_CUR_MOD_FREQ] = modFreq;
+            vs[off + S_CUR_MOD_AMP] = modAmp;
           }
-          if (typeof vp.modFreq === 'number') {
-            this.tgtModFreq[v] = vp.modFreq;
-            if (snap) this.curModFreq[v] = vp.modFreq;
-          }
-          if (typeof vp.modAmp === 'number') {
-            this.tgtModAmp[v] = vp.modAmp;
-            if (snap) this.curModAmp[v] = vp.modAmp;
-          }
-          if (typeof vp.pmDepth === 'number') {
-            this.tgtPmDepth[v] = vp.pmDepth;
-            if (snap) this.curPmDepth[v] = vp.pmDepth;
-          }
-        }
-      } else if (typeof d.voice === 'number' && d.voice >= 0 && d.voice < VOICE_COUNT) {
-        const v = d.voice;
-        const snap = !this.useSmooth;
-        if (typeof d.freq === 'number') {
-          this.tgtFreq[v] = d.freq;
-          if (snap) this.curFreq[v] = d.freq;
-        }
-        if (typeof d.modFreq === 'number') {
-          this.tgtModFreq[v] = d.modFreq;
-          if (snap) this.curModFreq[v] = d.modFreq;
-        }
-        if (typeof d.modAmp === 'number') {
-          this.tgtModAmp[v] = d.modAmp;
-          if (snap) this.curModAmp[v] = d.modAmp;
-        }
-        if (typeof d.pmDepth === 'number') {
-          this.tgtPmDepth[v] = d.pmDepth;
-          if (snap) this.curPmDepth[v] = d.pmDepth;
         }
       }
     };
@@ -345,49 +349,33 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
       const useEarlyStop = this.useEarlyStop;
       const allFastOpts = this.allFastOpts;
 
-      const phases = this.phases;
-      const modPhases = this.modPhases;
-      const curFreq = this.curFreq;
-      const curModFreq = this.curModFreq;
-      const curModAmp = this.curModAmp;
-      const curPmDepth = this.curPmDepth;
-      const tgtFreq = this.tgtFreq;
-      const tgtModFreq = this.tgtModFreq;
-      const tgtModAmp = this.tgtModAmp;
-      const tgtPmDepth = this.tgtPmDepth;
-      const shared = this.sharedParams;
+      const vs = this.voiceState;
       const sc = this.sinCosPair;
       const pp = this.phasePair;
       const harmWeights = this.harmWeights;
 
-      if (shared) {
-        for (let v = 0; v < VOICE_COUNT; v++) {
-          const base = v * 4;
-          tgtFreq[v] = shared[base];
-          tgtPmDepth[v] = shared[base + 1];
-          tgtModFreq[v] = shared[base + 2];
-          tgtModAmp[v] = shared[base + 3];
-        }
-      }
-
       for (let v = 0; v < VOICE_COUNT; v++) {
-        let f = curFreq[v];
-        let m = curModFreq[v];
-        let a = curModAmp[v];
-        let d = curPmDepth[v];
-        const tf = tgtFreq[v];
-        const tm = tgtModFreq[v];
-        const ta = tgtModAmp[v];
-        const td = tgtPmDepth[v];
+        const off = v * VOICE_STRIDE;
+        let f = vs[off + S_CUR_FREQ];
+        let m = vs[off + S_CUR_MOD_FREQ];
+        let a = vs[off + S_CUR_MOD_AMP];
+        let d = vs[off + S_CUR_PM_DEPTH];
+        const tf = vs[off + S_TGT_FREQ];
+        const tm = vs[off + S_TGT_MOD_FREQ];
+        const ta = vs[off + S_TGT_MOD_AMP];
+        const td = vs[off + S_TGT_PM_DEPTH];
 
         if (!useSmooth) {
           f = tf; m = tm; a = ta; d = td;
-          curFreq[v] = f; curModFreq[v] = m; curModAmp[v] = a; curPmDepth[v] = d;
+          vs[off + S_CUR_FREQ] = f;
+          vs[off + S_CUR_MOD_FREQ] = m;
+          vs[off + S_CUR_MOD_AMP] = a;
+          vs[off + S_CUR_PM_DEPTH] = d;
         } else {
-          if (Math.abs(tf - f) < SMOOTH_EPS) { f = tf; curFreq[v] = f; }
-          if (Math.abs(tm - m) < SMOOTH_EPS) { m = tm; curModFreq[v] = m; }
-          if (Math.abs(ta - a) < SMOOTH_EPS) { a = ta; curModAmp[v] = a; }
-          if (Math.abs(td - d) < SMOOTH_EPS) { d = td; curPmDepth[v] = d; }
+          if (Math.abs(tf - f) < SMOOTH_EPS) { f = tf; vs[off + S_CUR_FREQ] = f; }
+          if (Math.abs(tm - m) < SMOOTH_EPS) { m = tm; vs[off + S_CUR_MOD_FREQ] = m; }
+          if (Math.abs(ta - a) < SMOOTH_EPS) { a = ta; vs[off + S_CUR_MOD_AMP] = a; }
+          if (Math.abs(td - d) < SMOOTH_EPS) { d = td; vs[off + S_CUR_PM_DEPTH] = d; }
         }
 
         const fVary = useSmooth && f !== tf;
@@ -395,8 +383,8 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
         const aVary = useSmooth && a !== ta;
         const dVary = useSmooth && d !== td;
 
-        let phase = phases[v];
-        let modPhase = modPhases[v];
+        let phase = vs[off + S_PHASE];
+        let modPhase = vs[off + S_MOD_PHASE];
 
         // Fast path: all optimizations enabled + settled parameters
         if (allFastOpts && !fVary && !mVary && !aVary && !dVary) {
@@ -524,14 +512,14 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
             }
           }
 
-          curFreq[v] = f;
-          curModFreq[v] = m;
-          curModAmp[v] = a;
-          curPmDepth[v] = d;
+          vs[off + S_CUR_FREQ] = f;
+          vs[off + S_CUR_MOD_FREQ] = m;
+          vs[off + S_CUR_MOD_AMP] = a;
+          vs[off + S_CUR_PM_DEPTH] = d;
         }
 
-        phases[v] = phase;
-        modPhases[v] = modPhase;
+        vs[off + S_PHASE] = phase;
+        vs[off + S_MOD_PHASE] = modPhase;
       }
 
       for (let i = 0; i < len; i++) {

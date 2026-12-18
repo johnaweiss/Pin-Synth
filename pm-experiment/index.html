@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#18202c">
   <link rel="manifest" href="./manifest.json">
-  <link rel="preload" href="./worklet.js?v=11" as="script">
   <title>Exact Repeating PM Cycle vs. Per-Sample Optimizations</title>
   <style>
 .segmented-pill { display: inline-flex; border: 1px solid #3c4f6b; border-radius: 999px; overflow: hidden; background: #1d2633; }
@@ -61,7 +60,6 @@
     <ul class="opt-list">
       <li><label><input type="checkbox" class="opt-cb" data-opt="quarterLut" checked> Quarter-sine LUT (1024)</label></li>
       <li><label><input type="checkbox" class="opt-cb" data-opt="floorWrap" checked> Floor phase wrapping (x -= Math.floor(x))</label></li>
-      <li><label><input type="checkbox" class="opt-cb" data-opt="singlePmWrap" checked> Single pmNorm wrap per sample</label></li>
       <li><label><input type="checkbox" class="opt-cb" data-opt="invHarm" checked> Precomputed reciprocal / harmonic weights</label></li>
       <li><label><input type="checkbox" class="opt-cb" data-opt="earlyStop" checked> Early harmonic loop stop (maxH)</label></li>
       <li><label><input type="checkbox" class="opt-cb" data-opt="blockHoist" checked> Block-constant parameter hoist</label></li>
@@ -73,6 +71,6 @@
 <span id="stSummary"></span>
 <span id="stMonitor"></span></pre>
 
-  <script src="./app.js?v=11"></script>
+  <script src="./app.js?v=13"></script>
 </body>
 </html>

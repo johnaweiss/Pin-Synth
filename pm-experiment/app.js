@@ -1,9 +1,17 @@
 const VOICE_COUNT = 10;
 const VOICE_GAIN = 0.5 / VOICE_COUNT;
 const Q_LEN = 1024;
+const LUT_BYTES = (Q_LEN + 3) * 4;
 const FREQ_SCALE = 10;
 const RENDER_DEBOUNCE_MS = 80;
 const MONITOR_INTERVAL_MS = 1000;
+const WORKER_IDLE_MS = 120000;
+
+// Flat Float64Array(40) voice parameter offsets
+const P_FREQ = 0;
+const P_PM_DEPTH = 1;
+const P_MOD_FREQ = 2;
+const P_MOD_AMP = 3;
 
 const MODE_LABELS = [
   ['pure', 'Math Pure'],
@@ -18,9 +26,6 @@ const Q_LEN = 1024;
 const Q_SCALE = Q_LEN * 4;
 const HALF_Q_SCALE = Q_LEN * 2;
 const TWO_PI = Math.PI * 2;
-
-const INV_HARM = new Float64Array(11);
-for (let h = 1; h <= 10; h++) INV_HARM[h] = 1 / h;
 
 let quarterSine = null;
 function ensureQuarterSine() {
@@ -50,22 +55,23 @@ function unrolledHarmonics(s1, twoC, maxH, lastScale) {
 }
 
 self.onmessage = (e) => {
-  const { id, mode, sr, count, voices } = e.data;
+  const { id, mode, sr, count, voices, buf } = e.data;
   const t0 = performance.now();
-  const data = new Float32Array(count);
+  const neededBytes = count * 4;
+  const data = (buf && buf.byteLength >= neededBytes)
+    ? new Float32Array(buf, 0, count)
+    : new Float32Array(count);
   const invSr = 1 / sr;
-  let lutBytes = 0;
 
   if (mode === 'wavetable-pure') {
     const q = ensureQuarterSine();
-    lutBytes = q.byteLength;
 
     for (let v = 0; v < VOICE_COUNT; v++) {
-      const vp = voices[v];
-      const pInc = vp.freq * invSr;
-      const mInc = vp.modFreq * invSr;
-      const pmDepth = vp.pmDepth;
-      const modAmp = vp.modAmp;
+      const base = v * 4;
+      const pInc = voices[base] * invSr;
+      const pmDepth = voices[base + 1];
+      const mInc = voices[base + 2] * invSr;
+      const modAmp = voices[base + 3];
       const first = v === 0;
       let phase = 0;
       let modPhase = 0;
@@ -118,7 +124,7 @@ self.onmessage = (e) => {
         const level = rawLevel > 6 ? 6 : rawLevel;
         const maxH = Math.ceil(level) | 0;
         const rem = level - (maxH - 1);
-        const lastScale = (rem < 1 ? rem : 1) * INV_HARM[maxH];
+        const lastScale = (rem < 1 ? rem : 1) / maxH;
 
         for (let i = 0; i < count; i++) {
           let u = phase * Q_SCALE;
@@ -145,7 +151,7 @@ self.onmessage = (e) => {
         const level = rawLevel > 6 ? 6 : rawLevel;
         const maxH = Math.ceil(level) | 0;
         const rem = level - (maxH - 1);
-        const lastScale = (rem < 1 ? rem : 1) * INV_HARM[maxH];
+        const lastScale = (rem < 1 ? rem : 1) / maxH;
 
         for (let i = 0; i < count; i++) {
           let mu = modPhase * Q_SCALE;
@@ -185,16 +191,17 @@ self.onmessage = (e) => {
     }
   } else {
     for (let v = 0; v < VOICE_COUNT; v++) {
-      const vp = voices[v];
-      const pIncRad = vp.freq * invSr * TWO_PI;
-      const mIncRad = vp.modFreq * invSr * TWO_PI;
-      const pmRad = vp.pmDepth * TWO_PI;
-      const modAmp = vp.modAmp;
+      const base = v * 4;
+      const pIncRad = voices[base] * invSr * TWO_PI;
+      const pmDepth = voices[base + 1];
+      const pmRad = pmDepth * TWO_PI;
+      const mIncRad = voices[base + 2] * invSr * TWO_PI;
+      const modAmp = voices[base + 3];
       const first = v === 0;
       let phaseRad = 0;
       let modRad = 0;
 
-      if (vp.pmDepth === 0 && modAmp === 0) {
+      if (pmDepth === 0 && modAmp === 0) {
         for (let i = 0; i < count; i++) {
           const val = Math.sin(phaseRad);
           if (first) data[i] = val; else data[i] += val;
@@ -210,12 +217,12 @@ self.onmessage = (e) => {
           modRad += mIncRad;
           if (modRad >= TWO_PI) modRad -= TWO_PI;
         }
-      } else if (vp.pmDepth === 0) {
+      } else if (pmDepth === 0) {
         const rawLevel = 1 + modAmp;
         const level = rawLevel > 6 ? 6 : rawLevel;
         const maxH = Math.ceil(level) | 0;
         const rem = level - (maxH - 1);
-        const lastScale = (rem < 1 ? rem : 1) * INV_HARM[maxH];
+        const lastScale = (rem < 1 ? rem : 1) / maxH;
 
         for (let i = 0; i < count; i++) {
           const s1 = Math.sin(phaseRad);
@@ -230,7 +237,7 @@ self.onmessage = (e) => {
         const level = rawLevel > 6 ? 6 : rawLevel;
         const maxH = Math.ceil(level) | 0;
         const rem = level - (maxH - 1);
-        const lastScale = (rem < 1 ? rem : 1) * INV_HARM[maxH];
+        const lastScale = (rem < 1 ? rem : 1) / maxH;
 
         for (let i = 0; i < count; i++) {
           const rad = phaseRad + Math.sin(modRad) * pmRad;
@@ -252,13 +259,15 @@ self.onmessage = (e) => {
   }
 
   const elapsedMs = performance.now() - t0;
-  self.postMessage({ id, sr, count, elapsedMs, lutBytes, buffer: data.buffer }, [data.buffer]);
+  self.postMessage({ id, sr, count, elapsedMs, buffer: data.buffer }, [data.buffer]);
 };
 `;
 
 let renderWorker = null;
 let renderJobId = 0;
+let renderBuf = null;
 let workerLutBytes = 0;
+let workerIdleTimer = null;
 
 let ctx = null;
 let workletReady = false;
@@ -272,28 +281,23 @@ let renderTimer = null;
 let monitorTimer = null;
 let modeEpoch = 0;
 
-// SharedArrayBuffer when crossOriginIsolated, otherwise null (uses postMessage fallback)
-const sharedBuf = (typeof SharedArrayBuffer !== 'undefined' && self.crossOriginIsolated)
-  ? new SharedArrayBuffer(VOICE_COUNT * 4 * 8)
-  : null;
-const sharedParams = sharedBuf ? new Float64Array(sharedBuf) : null;
+// Reused single-voice Float64Array(5) message buffer: [voice, freq, pmDepth, modFreq, modAmp]
+const voiceMsgBuf = new Float64Array(5);
 
 // Period cache with dirty flag
 let periodDirty = true;
 let cachedPeriodSr = 0;
 let cachedPeriod = { samples: 0, periodMs: 0 };
 
-// Cached monitor text between 1-second ticks
-let cachedMonitorText = '';
-
 // rAF coalescing for slider inputs
 let rafPending = false;
 const dirtyVoices = new Uint8Array(VOICE_COUNT);
 
+// Pre-allocated mode average records (mutated in place to avoid 1 Hz object allocations)
 const modeAverages = {
-  pure: null,
-  'wavetable-pure': null,
-  streaming: null
+  pure: { hasData: false, synthBytes: 0, heapBytes: null, cpuPct: 0 },
+  'wavetable-pure': { hasData: false, synthBytes: 0, heapBytes: null, cpuPct: 0 },
+  streaming: { hasData: false, synthBytes: 0, heapBytes: null, cpuPct: 0 }
 };
 
 const monitor = {
@@ -319,9 +323,9 @@ const playBtn = document.getElementById('playBtn');
 const resetBtn = document.getElementById('resetBtn');
 const copyBtn = document.getElementById('copyBtn');
 const pasteBtn = document.getElementById('pasteBtn');
-const modeButtons = Array.from(document.querySelectorAll('#methodToggle button'));
+const modeButtons = document.querySelectorAll('#methodToggle button');
 const optPanel = document.getElementById('optPanel');
-const optCheckboxes = Array.from(document.querySelectorAll('.opt-cb'));
+const optCheckboxes = document.querySelectorAll('.opt-cb');
 const volSlider = document.getElementById('vol');
 const volValEl = document.getElementById('volVal');
 const voicesRow = document.getElementById('voicesRow');
@@ -330,7 +334,36 @@ const stSummaryEl = document.getElementById('stSummary');
 const stMonitorEl = document.getElementById('stMonitor');
 
 const voiceControls = [];
-const voiceParams = new Array(VOICE_COUNT);
+const voiceParams = new Float64Array(VOICE_COUNT * 4);
+
+function clearWorkerIdleTimer() {
+  if (workerIdleTimer !== null) {
+    clearTimeout(workerIdleTimer);
+    workerIdleTimer = null;
+  }
+}
+
+function terminateRenderWorker() {
+  clearWorkerIdleTimer();
+  if (renderWorker) {
+    renderWorker.onmessage = null;
+    renderWorker.terminate();
+    renderWorker = null;
+  }
+  renderBuf = null;
+  workerLutBytes = 0;
+}
+
+function scheduleWorkerIdleRelease() {
+  clearWorkerIdleTimer();
+  if (!isPlaying || currentMode === 'streaming') return;
+  workerIdleTimer = setTimeout(() => {
+    workerIdleTimer = null;
+    if (isPlaying && currentMode !== 'streaming' && !renderTimer) {
+      terminateRenderWorker();
+    }
+  }, WORKER_IDLE_MS);
+}
 
 function ensureRenderWorker() {
   if (renderWorker) return renderWorker;
@@ -339,13 +372,19 @@ function ensureRenderWorker() {
   renderWorker = new Worker(url);
   URL.revokeObjectURL(url);
   renderWorker.onmessage = (e) => {
-    const { id, sr, count, elapsedMs, lutBytes, buffer } = e.data;
-    if (id !== renderJobId || !isPlaying || currentMode === 'streaming' || !ctx) return;
-    workerLutBytes = lutBytes;
+    const { id, sr, count, elapsedMs, buffer } = e.data;
+    if (id !== renderJobId || !isPlaying || currentMode === 'streaming' || !ctx) {
+      if (isPlaying && currentMode !== 'streaming' && buffer && (!renderBuf || buffer.byteLength > renderBuf.byteLength)) {
+        renderBuf = buffer;
+      }
+      return;
+    }
+    workerLutBytes = currentMode === 'wavetable-pure' ? LUT_BYTES : 0;
     if (!audioBuffer || audioBuffer.sampleRate !== sr || audioBuffer.length !== count) {
       audioBuffer = ctx.createBuffer(1, count, sr);
     }
-    audioBuffer.copyToChannel(new Float32Array(buffer), 0);
+    audioBuffer.copyToChannel(new Float32Array(buffer, 0, count), 0);
+    renderBuf = buffer;
     monitor.mainCpuMsWindow += elapsedMs;
     monitor.lastRenderMs = elapsedMs.toFixed(2);
     monitor.curSynthBytes = getTrackedSynthBytes();
@@ -353,6 +392,7 @@ function ensureRenderWorker() {
     if (ctx.state === 'running') {
       startBufferLoop();
     }
+    scheduleWorkerIdleRelease();
   };
   return renderWorker;
 }
@@ -366,19 +406,20 @@ function buildVoiceControls() {
     col.innerHTML =
       `<h4>Voice ${n}</h4>` +
       `<label>Voice Frequency: <span id="freqVal${n}">110</span> Hz` +
-      `<input type="range" id="freq${n}" data-voice="${i}" data-param="freq" min="20" max="1000" step="1" value="110"></label>` +
+      `<input type="range" id="freq${n}" data-voice="${i}" data-param="${P_FREQ}" min="20" max="1000" step="1" value="110"></label>` +
       `<label>PM Depth: <span id="pmDepthVal${n}">0.00</span> cycles` +
-      `<input type="range" id="pmDepth${n}" data-voice="${i}" data-param="pmDepth" min="0" max="50" step="0.01" value="0"></label>` +
+      `<input type="range" id="pmDepth${n}" data-voice="${i}" data-param="${P_PM_DEPTH}" min="0" max="50" step="0.01" value="0"></label>` +
       `<label>PM Rate: <span id="modFreqVal${n}">0.0</span> Hz` +
-      `<input type="range" id="modFreq${n}" data-voice="${i}" data-param="modFreq" min="0" max="1000" step="0.1" value="0"></label>` +
+      `<input type="range" id="modFreq${n}" data-voice="${i}" data-param="${P_MOD_FREQ}" min="0" max="1000" step="0.1" value="0"></label>` +
       `<label>Harmonics: <span id="modAmpVal${n}">0.00</span> harmonics` +
-      `<input type="range" id="modAmp${n}" data-voice="${i}" data-param="modAmp" min="0" max="5" step="0.05" value="0"></label>`;
+      `<input type="range" id="modAmp${n}" data-voice="${i}" data-param="${P_MOD_AMP}" min="0" max="5" step="0.05" value="0"></label>`;
     frag.appendChild(col);
   }
   voicesRow.appendChild(frag);
 
   for (let i = 0; i < VOICE_COUNT; i++) {
     const n = i + 1;
+    const base = i * 4;
     voiceControls.push({
       freqSlider: document.getElementById(`freq${n}`),
       pmDepthSlider: document.getElementById(`pmDepth${n}`),
@@ -389,8 +430,10 @@ function buildVoiceControls() {
       modFreqValEl: document.getElementById(`modFreqVal${n}`),
       modAmpValEl: document.getElementById(`modAmpVal${n}`)
     });
-    voiceParams[i] = { freq: 110, pmDepth: 0, modFreq: 0, modAmp: 0 };
-    writeSharedVoice(i);
+    voiceParams[base + P_FREQ] = 110;
+    voiceParams[base + P_PM_DEPTH] = 0;
+    voiceParams[base + P_MOD_FREQ] = 0;
+    voiceParams[base + P_MOD_AMP] = 0;
   }
 
   // Single delegated listener for all 40 voice sliders
@@ -398,11 +441,10 @@ function buildVoiceControls() {
     const el = e.target;
     if (!el || el.tagName !== 'INPUT') return;
     const v = parseInt(el.dataset.voice, 10);
-    if (Number.isNaN(v)) return;
-    const param = el.dataset.param;
-    const val = parseFloat(el.value);
-    voiceParams[v][param] = val;
-    if (param !== 'modAmp') periodDirty = true;
+    const pOff = parseInt(el.dataset.param, 10);
+    if (Number.isNaN(v) || Number.isNaN(pOff)) return;
+    voiceParams[v * 4 + pOff] = parseFloat(el.value);
+    if (pOff !== P_MOD_AMP) periodDirty = true;
     dirtyVoices[v] = 1;
     if (!rafPending) {
       rafPending = true;
@@ -411,23 +453,13 @@ function buildVoiceControls() {
   });
 }
 
-function writeSharedVoice(i) {
-  if (!sharedParams) return;
-  const vp = voiceParams[i];
-  const base = i * 4;
-  sharedParams[base] = vp.freq;
-  sharedParams[base + 1] = vp.pmDepth;
-  sharedParams[base + 2] = vp.modFreq;
-  sharedParams[base + 3] = vp.modAmp;
-}
-
 function updateVoiceLabels(i) {
   const vc = voiceControls[i];
-  const vp = voiceParams[i];
-  vc.freqValEl.textContent = vp.freq;
-  vc.pmDepthValEl.textContent = vp.pmDepth.toFixed(2);
-  vc.modFreqValEl.textContent = vp.modFreq.toFixed(1);
-  vc.modAmpValEl.textContent = vp.modAmp.toFixed(2);
+  const base = i * 4;
+  vc.freqValEl.textContent = voiceParams[base + P_FREQ];
+  vc.pmDepthValEl.textContent = voiceParams[base + P_PM_DEPTH].toFixed(2);
+  vc.modFreqValEl.textContent = voiceParams[base + P_MOD_FREQ].toFixed(1);
+  vc.modAmpValEl.textContent = voiceParams[base + P_MOD_AMP].toFixed(2);
 }
 
 function flushDirtyVoices() {
@@ -437,17 +469,14 @@ function flushDirtyVoices() {
     if (!dirtyVoices[i]) continue;
     dirtyVoices[i] = 0;
     updateVoiceLabels(i);
-    if (sharedParams) {
-      writeSharedVoice(i);
-    } else if (workletNode) {
-      const vp = voiceParams[i];
-      workletNode.port.postMessage({
-        voice: i,
-        freq: vp.freq,
-        modFreq: vp.modFreq,
-        modAmp: vp.modAmp,
-        pmDepth: vp.pmDepth
-      });
+    if (workletNode) {
+      const base = i * 4;
+      voiceMsgBuf[0] = i;
+      voiceMsgBuf[1] = voiceParams[base + P_FREQ];
+      voiceMsgBuf[2] = voiceParams[base + P_PM_DEPTH];
+      voiceMsgBuf[3] = voiceParams[base + P_MOD_FREQ];
+      voiceMsgBuf[4] = voiceParams[base + P_MOD_AMP];
+      workletNode.port.postMessage(voiceMsgBuf);
     }
   }
   monitor.mainCpuMsWindow += (performance.now() - t0);
@@ -471,11 +500,11 @@ function computeRepeatingSampleCount(sr) {
   const srScaled = Math.round(sr * FREQ_SCALE);
   let g = 0;
   for (let i = 0; i < VOICE_COUNT; i++) {
-    const vp = voiceParams[i];
-    const fScaled = Math.round(vp.freq * FREQ_SCALE);
+    const base = i * 4;
+    const fScaled = Math.round(voiceParams[base + P_FREQ] * FREQ_SCALE);
     g = g === 0 ? fScaled : gcdInt(g, fScaled);
-    if (vp.pmDepth > 0 && vp.modFreq > 0) {
-      g = gcdInt(g, Math.round(vp.modFreq * FREQ_SCALE));
+    if (voiceParams[base + P_PM_DEPTH] > 0 && voiceParams[base + P_MOD_FREQ] > 0) {
+      g = gcdInt(g, Math.round(voiceParams[base + P_MOD_FREQ] * FREQ_SCALE));
     }
   }
   const samples = srScaled / gcdInt(srScaled, g || 1);
@@ -535,13 +564,14 @@ function resetMonitor() {
 }
 
 function resetMetrics() {
-  modeAverages.pure = null;
-  modeAverages['wavetable-pure'] = null;
-  modeAverages.streaming = null;
+  modeAverages.pure.hasData = false;
+  modeAverages['wavetable-pure'].hasData = false;
+  modeAverages.streaming.hasData = false;
   resetMonitor();
 }
 
 function refreshMonitorText() {
+  if (document.hidden) return;
   const n = monitor.samples;
   const avgSynth = n > 0 ? monitor.sumSynthBytes / n : monitor.curSynthBytes;
   const avgCpu = n > 0 ? monitor.sumCpuPct / n : 0;
@@ -559,14 +589,18 @@ function refreshMonitorText() {
   const clockTag = (currentMode === 'streaming' && monitor.workletClock) ? ` [${monitor.workletClock}]` : '';
   const cpuLine = `CPU: avg ${avgCpu.toFixed(2)}% | Main: avg ${avgMainCpu.toFixed(2)}% | Worklet: avg ${avgWorkletCpu.toFixed(2)}%${clockTag}`;
 
-  const avgLines = MODE_LABELS.map(([key, label]) => {
+  let text = `${ramLine}\n${cpuLine}\nRecent Averages:`;
+  for (let i = 0; i < MODE_LABELS.length; i++) {
+    const key = MODE_LABELS[i][0];
+    const label = MODE_LABELS[i][1];
     const avg = modeAverages[key];
-    if (!avg) return `  ${label}: --`;
-    return `  ${label}: ${formatBytes(avg.synthBytes)} synth | JS Heap: ${formatBytes(avg.heapBytes)} | CPU: ${avg.cpuPct.toFixed(2)}%`;
-  });
-
-  cachedMonitorText = `${ramLine}\n${cpuLine}\nRecent Averages:\n${avgLines.join('\n')}`;
-  stMonitorEl.textContent = cachedMonitorText;
+    if (!avg.hasData) {
+      text += `\n  ${label}: --`;
+    } else {
+      text += `\n  ${label}: ${formatBytes(avg.synthBytes)} synth | JS Heap: ${formatBytes(avg.heapBytes)} | CPU: ${avg.cpuPct.toFixed(2)}%`;
+    }
+  }
+  stMonitorEl.textContent = text;
 }
 
 function sampleMonitor() {
@@ -604,11 +638,11 @@ function sampleMonitor() {
   monitor.sumWorkletCpuPct += workletCpuPct;
   monitor.sumCpuPct += totalCpuPct;
 
-  modeAverages[currentMode] = {
-    synthBytes: monitor.sumSynthBytes / monitor.samples,
-    heapBytes: monitor.curHeapBytes !== null ? (monitor.sumHeapBytes / monitor.samples) : null,
-    cpuPct: monitor.sumCpuPct / monitor.samples
-  };
+  const avg = modeAverages[currentMode];
+  avg.hasData = true;
+  avg.synthBytes = monitor.sumSynthBytes / monitor.samples;
+  avg.heapBytes = monitor.curHeapBytes !== null ? (monitor.sumHeapBytes / monitor.samples) : null;
+  avg.cpuPct = monitor.sumCpuPct / monitor.samples;
 
   refreshMonitorText();
 }
@@ -659,6 +693,7 @@ function disconnectWorklet() {
 
 async function resetModeResources() {
   stopMonitorTimer();
+  clearWorkerIdleTimer();
   renderJobId++;
   if (renderTimer) {
     clearTimeout(renderTimer);
@@ -667,7 +702,11 @@ async function resetModeResources() {
   stopBufferSource();
   disconnectWorklet();
   audioBuffer = null;
+  renderBuf = null;
   workerLutBytes = 0;
+  if (currentMode === 'streaming') {
+    terminateRenderWorker();
+  }
   workletReady = false;
   gainNode = null;
 
@@ -721,12 +760,7 @@ function startWorklet() {
         reportError('Worklet process() error', d.error);
       }
     };
-    if (sharedBuf) {
-      for (let i = 0; i < VOICE_COUNT; i++) writeSharedVoice(i);
-      node.port.postMessage({ opts: getSelectedOpts(), sharedBuf, voices: voiceParams, snap: true });
-    } else {
-      node.port.postMessage({ opts: getSelectedOpts(), voices: voiceParams, snap: true });
-    }
+    node.port.postMessage({ opts: getSelectedOpts(), voices: voiceParams, snap: true });
     node.connect(gainNode);
     workletNode = node;
   } catch (err) {
@@ -740,8 +774,9 @@ function updateStatusText() {
   let activePm = 0;
   let activeHarm = 0;
   for (let i = 0; i < VOICE_COUNT; i++) {
-    if (voiceParams[i].pmDepth > 0) activePm++;
-    if (voiceParams[i].modAmp > 0) activeHarm++;
+    const base = i * 4;
+    if (voiceParams[base + P_PM_DEPTH] > 0) activePm++;
+    if (voiceParams[base + P_MOD_AMP] > 0) activeHarm++;
   }
   stSummaryEl.textContent = `Voices: ${VOICE_COUNT} | Active PM: ${activePm}/${VOICE_COUNT} | Active Harmonics: ${activeHarm}/${VOICE_COUNT}`;
 
@@ -763,6 +798,7 @@ function updateStatusText() {
 function scheduleBufferRender() {
   if (renderTimer) clearTimeout(renderTimer);
   if (!isPlaying || currentMode === 'streaming') return;
+  clearWorkerIdleTimer();
   renderTimer = setTimeout(() => {
     renderTimer = null;
     renderRepeatingBuffer();
@@ -770,17 +806,32 @@ function scheduleBufferRender() {
 }
 
 function renderRepeatingBuffer() {
+  clearWorkerIdleTimer();
   const sr = ctx.sampleRate;
   const { samples: count } = computeRepeatingSampleCount(sr);
   const worker = ensureRenderWorker();
   const id = ++renderJobId;
-  worker.postMessage({
-    id,
-    mode: currentMode,
-    sr,
-    count,
-    voices: voiceParams
-  });
+  const buf = renderBuf;
+  if (buf) {
+    renderBuf = null;
+    worker.postMessage({
+      id,
+      mode: currentMode,
+      sr,
+      count,
+      voices: voiceParams,
+      buf
+    }, [buf]);
+  } else {
+    worker.postMessage({
+      id,
+      mode: currentMode,
+      sr,
+      count,
+      voices: voiceParams,
+      buf: null
+    });
+  }
 }
 
 async function ensureAudio() {
@@ -797,7 +848,7 @@ async function ensureAudio() {
       if (!ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== 'function') {
         throw new Error('AudioWorklet requires a secure context (http://localhost or https://).');
       }
-      await ctx.audioWorklet.addModule('./worklet.js?v=11');
+      await ctx.audioWorklet.addModule('./worklet.js?v=13');
       workletReady = true;
     }
     if (ctx.state === 'suspended') {
@@ -841,10 +892,16 @@ async function togglePlay() {
   } else {
     isPlaying = false;
     renderJobId++;
+    if (renderTimer) {
+      clearTimeout(renderTimer);
+      renderTimer = null;
+    }
     stopMonitorTimer();
     playBtn.textContent = 'Play Loop';
     stopBufferSource();
     disconnectWorklet();
+    terminateRenderWorker();
+    audioBuffer = null;
     updateStatusText();
   }
 }
@@ -871,14 +928,14 @@ function formatTomlSettings() {
     `vol = ${parseFloat(volSlider.value).toFixed(2)}`
   ];
   for (let i = 0; i < VOICE_COUNT; i++) {
-    const vp = voiceParams[i];
+    const base = i * 4;
     lines.push(
       '',
       `[voice${i + 1}]`,
-      `freq = ${vp.freq}`,
-      `pmDepth = ${vp.pmDepth.toFixed(2)}`,
-      `pmRate = ${vp.modFreq.toFixed(1)}`,
-      `harmonics = ${vp.modAmp.toFixed(2)}`
+      `freq = ${voiceParams[base + P_FREQ]}`,
+      `pmDepth = ${voiceParams[base + P_PM_DEPTH].toFixed(2)}`,
+      `pmRate = ${voiceParams[base + P_MOD_FREQ].toFixed(1)}`,
+      `harmonics = ${voiceParams[base + P_MOD_AMP].toFixed(2)}`
     );
   }
   lines.push('', '[streaming optimizations]');
@@ -1001,13 +1058,10 @@ async function copySettings() {
 }
 
 function syncAllVoicesToAudio(includeOpts) {
-  if (sharedParams) {
-    for (let i = 0; i < VOICE_COUNT; i++) writeSharedVoice(i);
-    if (includeOpts && workletNode) {
-      workletNode.port.postMessage({ opts: getSelectedOpts() });
-    }
-  } else if (workletNode) {
-    const msg = includeOpts ? { opts: getSelectedOpts(), voices: voiceParams } : { voices: voiceParams };
+  if (workletNode) {
+    const msg = includeOpts
+      ? { opts: getSelectedOpts(), voices: voiceParams }
+      : { voices: voiceParams };
     workletNode.port.postMessage(msg);
   }
   updateStatusText();
@@ -1037,28 +1091,34 @@ async function pasteSettings() {
     const pv = parsed.voices[i];
     if (!pv) continue;
     const vc = voiceControls[i];
-    const vp = voiceParams[i];
+    const base = i * 4;
     if (typeof pv.freq === 'number') {
-      vp.freq = clampSlider(vc.freqSlider, pv.freq);
-      vc.freqSlider.value = String(vp.freq);
+      const vFreq = clampSlider(vc.freqSlider, pv.freq);
+      voiceParams[base + P_FREQ] = vFreq;
+      vc.freqSlider.value = String(vFreq);
     }
     if (typeof pv.pmDepth === 'number') {
-      vp.pmDepth = clampSlider(vc.pmDepthSlider, pv.pmDepth);
-      vc.pmDepthSlider.value = String(vp.pmDepth);
+      const vPmDepth = clampSlider(vc.pmDepthSlider, pv.pmDepth);
+      voiceParams[base + P_PM_DEPTH] = vPmDepth;
+      vc.pmDepthSlider.value = String(vPmDepth);
     }
     if (typeof pv.pmRate === 'number') {
-      vp.modFreq = clampSlider(vc.modFreqSlider, pv.pmRate);
-      vc.modFreqSlider.value = String(vp.modFreq);
+      const vModFreq = clampSlider(vc.modFreqSlider, pv.pmRate);
+      voiceParams[base + P_MOD_FREQ] = vModFreq;
+      vc.modFreqSlider.value = String(vModFreq);
     } else if (typeof pv.modFreq === 'number') {
-      vp.modFreq = clampSlider(vc.modFreqSlider, pv.modFreq);
-      vc.modFreqSlider.value = String(vp.modFreq);
+      const vModFreq = clampSlider(vc.modFreqSlider, pv.modFreq);
+      voiceParams[base + P_MOD_FREQ] = vModFreq;
+      vc.modFreqSlider.value = String(vModFreq);
     }
     if (typeof pv.harmonics === 'number') {
-      vp.modAmp = clampSlider(vc.modAmpSlider, pv.harmonics);
-      vc.modAmpSlider.value = String(vp.modAmp);
+      const vModAmp = clampSlider(vc.modAmpSlider, pv.harmonics);
+      voiceParams[base + P_MOD_AMP] = vModAmp;
+      vc.modAmpSlider.value = String(vModAmp);
     } else if (typeof pv.modAmp === 'number') {
-      vp.modAmp = clampSlider(vc.modAmpSlider, pv.modAmp);
-      vc.modAmpSlider.value = String(vp.modAmp);
+      const vModAmp = clampSlider(vc.modAmpSlider, pv.modAmp);
+      voiceParams[base + P_MOD_AMP] = vModAmp;
+      vc.modAmpSlider.value = String(vModAmp);
     }
     updateVoiceLabels(i);
   }
@@ -1090,11 +1150,11 @@ function resetSliders() {
   }
   for (let i = 0; i < VOICE_COUNT; i++) {
     const vc = voiceControls[i];
-    const vp = voiceParams[i];
-    vp.freq = 110;
-    vp.pmDepth = 0;
-    vp.modFreq = 0;
-    vp.modAmp = 0;
+    const base = i * 4;
+    voiceParams[base + P_FREQ] = 110;
+    voiceParams[base + P_PM_DEPTH] = 0;
+    voiceParams[base + P_MOD_FREQ] = 0;
+    voiceParams[base + P_MOD_AMP] = 0;
     vc.freqSlider.value = '110';
     vc.pmDepthSlider.value = '0';
     vc.modFreqSlider.value = '0';
@@ -1131,6 +1191,10 @@ volSlider.addEventListener('input', () => {
   if (gainNode && ctx) {
     gainNode.gain.setTargetAtTime(v, ctx.currentTime, 0.01);
   }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) refreshMonitorText();
 });
 
 if ('serviceWorker' in navigator) {
