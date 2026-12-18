@@ -1,8 +1,8 @@
 const VOICE_COUNT = 10;
 const VOICE_GAIN = 0.5 / VOICE_COUNT;
 const Q_LEN = 1024;
-const Q_SCALE = Q_LEN * 4; // 4096
-const HALF_Q_SCALE = Q_LEN * 2; // 2048
+const Q_MASK = Q_LEN - 1;
+const Q_SCALE = Q_LEN * 4;
 const TWO_PI = Math.PI * 2;
 const SMOOTH_EPS = 1e-9;
 
@@ -22,14 +22,12 @@ const S_TGT_PM_DEPTH = 9;
 const HAS_PERF = typeof performance !== 'undefined' && typeof performance.now === 'function';
 const WORKLET_CLOCK = HAS_PERF ? 'perf' : 'Date.now';
 
-// Leading-zero padded quarter-sine table (1027 entries eliminates all bounds checks)
-const QUARTER_SINE = new Float32Array(Q_LEN + 3);
-QUARTER_SINE[0] = 0.0;
+// Exact 1025-entry quarter-sine table (indices 0..1024, no padding needed for branchless fold)
+const QUARTER_SINE = new Float32Array(Q_LEN + 1);
 for (let j = 0; j < Q_LEN; j++) {
-  QUARTER_SINE[j + 1] = Math.sin((j / Q_LEN) * Math.PI * 0.5);
+  QUARTER_SINE[j] = Math.sin((j / Q_LEN) * Math.PI * 0.5);
 }
-QUARTER_SINE[Q_LEN + 1] = 1.0;
-QUARTER_SINE[Q_LEN + 2] = 1.0;
+QUARTER_SINE[Q_LEN] = 1.0;
 
 const INV_HARM = new Float64Array(11);
 for (let h = 1; h <= 10; h++) {
@@ -37,42 +35,29 @@ for (let h = 1; h <= 10; h++) {
 }
 
 function lutSine(t) {
-  let u = t * Q_SCALE;
-  let sign = 1;
-  if (u >= HALF_Q_SCALE) {
-    u -= HALF_Q_SCALE;
-    sign = -1;
-  }
-  if (u > Q_LEN) {
-    u = HALF_Q_SCALE - u;
-  }
-  const idx = u | 0;
-  const sIdx = idx + 1;
-  const v0 = QUARTER_SINE[sIdx];
-  return sign * (v0 + (QUARTER_SINE[sIdx + 1] - v0) * (u - idx));
+  const u = t * Q_SCALE;
+  const qi = u | 0;
+  const quad = qi >>> 10;
+  const odd = quad & 1;
+  const step = 1 - (odd << 1);
+  const idx = ((qi ^ -odd) & Q_MASK) + odd;
+  const v0 = QUARTER_SINE[idx];
+  return (1 - (quad & 2)) * (v0 + (QUARTER_SINE[idx + step] - v0) * (u - qi));
 }
 
 function lutSinCos(t, outPair) {
-  let u = t * Q_SCALE;
-  let sinSign = 1;
-  let cosSign = 1;
-  if (u >= HALF_Q_SCALE) {
-    u -= HALF_Q_SCALE;
-    sinSign = -1;
-    cosSign = -1;
-  }
-  if (u > Q_LEN) {
-    u = HALF_Q_SCALE - u;
-    cosSign = -cosSign;
-  }
-  const idx = u | 0;
-  const frac = u - idx;
-  const sIdx = idx + 1;
-  const cIdx = Q_LEN + 1 - idx;
+  const u = t * Q_SCALE;
+  const qi = u | 0;
+  const frac = u - qi;
+  const quad = qi >>> 10;
+  const odd = quad & 1;
+  const step = 1 - (odd << 1);
+  const sIdx = ((qi ^ -odd) & Q_MASK) + odd;
+  const cIdx = Q_LEN - sIdx;
   const s0 = QUARTER_SINE[sIdx];
   const c0 = QUARTER_SINE[cIdx];
-  outPair[0] = sinSign * (s0 + (QUARTER_SINE[sIdx + 1] - s0) * frac);
-  outPair[1] = cosSign * (c0 + (QUARTER_SINE[cIdx - 1] - c0) * frac);
+  outPair[0] = (1 - (quad & 2)) * (s0 + (QUARTER_SINE[sIdx + step] - s0) * frac);
+  outPair[1] = (1 - ((quad + 1) & 2)) * (c0 + (QUARTER_SINE[cIdx - step] - c0) * frac);
 }
 
 function wrapPhaseFloor(x) {
@@ -100,14 +85,14 @@ function unrolledHarmonics(s1, twoC, maxH, lastScale) {
 function kernelPureSine(mix, len, phase, pInc) {
   const q = QUARTER_SINE;
   for (let i = 0; i < len; i++) {
-    let u = phase * Q_SCALE;
-    let sign = 1;
-    if (u >= HALF_Q_SCALE) { u -= HALF_Q_SCALE; sign = -1; }
-    if (u > Q_LEN) u = HALF_Q_SCALE - u;
-    const idx = u | 0;
-    const sIdx = idx + 1;
-    const v0 = q[sIdx];
-    mix[i] += sign * (v0 + (q[sIdx + 1] - v0) * (u - idx));
+    const u = phase * Q_SCALE;
+    const qi = u | 0;
+    const quad = qi >>> 10;
+    const odd = quad & 1;
+    const step = 1 - (odd << 1);
+    const idx = ((qi ^ -odd) & Q_MASK) + odd;
+    const v0 = q[idx];
+    mix[i] += (1 - (quad & 2)) * (v0 + (q[idx + step] - v0) * (u - qi));
     phase += pInc;
     if (phase >= 1) phase -= 1;
   }
@@ -117,26 +102,26 @@ function kernelPureSine(mix, len, phase, pInc) {
 function kernelPmOnly(mix, len, phase, pInc, modPhase, mInc, d, outPhases) {
   const q = QUARTER_SINE;
   for (let i = 0; i < len; i++) {
-    let mu = modPhase * Q_SCALE;
-    let mSign = 1;
-    if (mu >= HALF_Q_SCALE) { mu -= HALF_Q_SCALE; mSign = -1; }
-    if (mu > Q_LEN) mu = HALF_Q_SCALE - mu;
-    const mIdx = mu | 0;
-    const msIdx = mIdx + 1;
-    const mv0 = q[msIdx];
-    const modVal = mSign * (mv0 + (q[msIdx + 1] - mv0) * (mu - mIdx));
+    const mu = modPhase * Q_SCALE;
+    const mqi = mu | 0;
+    const mQuad = mqi >>> 10;
+    const mOdd = mQuad & 1;
+    const mStep = 1 - (mOdd << 1);
+    const mIdx = ((mqi ^ -mOdd) & Q_MASK) + mOdd;
+    const mv0 = q[mIdx];
+    const modVal = (1 - (mQuad & 2)) * (mv0 + (q[mIdx + mStep] - mv0) * (mu - mqi));
 
     let pmNorm = phase + modVal * d;
     pmNorm -= Math.floor(pmNorm);
 
-    let u = pmNorm * Q_SCALE;
-    let sign = 1;
-    if (u >= HALF_Q_SCALE) { u -= HALF_Q_SCALE; sign = -1; }
-    if (u > Q_LEN) u = HALF_Q_SCALE - u;
-    const idx = u | 0;
-    const sIdx = idx + 1;
-    const v0 = q[sIdx];
-    mix[i] += sign * (v0 + (q[sIdx + 1] - v0) * (u - idx));
+    const u = pmNorm * Q_SCALE;
+    const qi = u | 0;
+    const quad = qi >>> 10;
+    const odd = quad & 1;
+    const step = 1 - (odd << 1);
+    const idx = ((qi ^ -odd) & Q_MASK) + odd;
+    const v0 = q[idx];
+    mix[i] += (1 - (quad & 2)) * (v0 + (q[idx + step] - v0) * (u - qi));
 
     phase += pInc;
     if (phase >= 1) phase -= 1;
@@ -150,19 +135,18 @@ function kernelPmOnly(mix, len, phase, pInc, modPhase, mInc, d, outPhases) {
 function kernelHarmOnly(mix, len, phase, pInc, maxH, lastScale) {
   const q = QUARTER_SINE;
   for (let i = 0; i < len; i++) {
-    let u = phase * Q_SCALE;
-    let sinSign = 1;
-    let cosSign = 1;
-    if (u >= HALF_Q_SCALE) { u -= HALF_Q_SCALE; sinSign = -1; cosSign = -1; }
-    if (u > Q_LEN) { u = HALF_Q_SCALE - u; cosSign = -cosSign; }
-    const idx = u | 0;
-    const frac = u - idx;
-    const sIdx = idx + 1;
-    const cIdx = Q_LEN + 1 - idx;
+    const u = phase * Q_SCALE;
+    const qi = u | 0;
+    const frac = u - qi;
+    const quad = qi >>> 10;
+    const odd = quad & 1;
+    const step = 1 - (odd << 1);
+    const sIdx = ((qi ^ -odd) & Q_MASK) + odd;
+    const cIdx = Q_LEN - sIdx;
     const s0 = q[sIdx];
     const c0 = q[cIdx];
-    const s1 = sinSign * (s0 + (q[sIdx + 1] - s0) * frac);
-    const twoC = 2 * cosSign * (c0 + (q[cIdx - 1] - c0) * frac);
+    const s1 = (1 - (quad & 2)) * (s0 + (q[sIdx + step] - s0) * frac);
+    const twoC = ((1 - ((quad + 1) & 2)) << 1) * (c0 + (q[cIdx - step] - c0) * frac);
 
     mix[i] += unrolledHarmonics(s1, twoC, maxH, lastScale);
     phase += pInc;
@@ -174,31 +158,30 @@ function kernelHarmOnly(mix, len, phase, pInc, maxH, lastScale) {
 function kernelPmHarm(mix, len, phase, pInc, modPhase, mInc, d, maxH, lastScale, outPhases) {
   const q = QUARTER_SINE;
   for (let i = 0; i < len; i++) {
-    let mu = modPhase * Q_SCALE;
-    let mSign = 1;
-    if (mu >= HALF_Q_SCALE) { mu -= HALF_Q_SCALE; mSign = -1; }
-    if (mu > Q_LEN) mu = HALF_Q_SCALE - mu;
-    const mIdx = mu | 0;
-    const msIdx = mIdx + 1;
-    const mv0 = q[msIdx];
-    const modVal = mSign * (mv0 + (q[msIdx + 1] - mv0) * (mu - mIdx));
+    const mu = modPhase * Q_SCALE;
+    const mqi = mu | 0;
+    const mQuad = mqi >>> 10;
+    const mOdd = mQuad & 1;
+    const mStep = 1 - (mOdd << 1);
+    const mIdx = ((mqi ^ -mOdd) & Q_MASK) + mOdd;
+    const mv0 = q[mIdx];
+    const modVal = (1 - (mQuad & 2)) * (mv0 + (q[mIdx + mStep] - mv0) * (mu - mqi));
 
     let pmNorm = phase + modVal * d;
     pmNorm -= Math.floor(pmNorm);
 
-    let u = pmNorm * Q_SCALE;
-    let sinSign = 1;
-    let cosSign = 1;
-    if (u >= HALF_Q_SCALE) { u -= HALF_Q_SCALE; sinSign = -1; cosSign = -1; }
-    if (u > Q_LEN) { u = HALF_Q_SCALE - u; cosSign = -cosSign; }
-    const idx = u | 0;
-    const frac = u - idx;
-    const sIdx = idx + 1;
-    const cIdx = Q_LEN + 1 - idx;
+    const u = pmNorm * Q_SCALE;
+    const qi = u | 0;
+    const frac = u - qi;
+    const quad = qi >>> 10;
+    const odd = quad & 1;
+    const step = 1 - (odd << 1);
+    const sIdx = ((qi ^ -odd) & Q_MASK) + odd;
+    const cIdx = Q_LEN - sIdx;
     const s0 = q[sIdx];
     const c0 = q[cIdx];
-    const s1 = sinSign * (s0 + (q[sIdx + 1] - s0) * frac);
-    const twoC = 2 * cosSign * (c0 + (q[cIdx - 1] - c0) * frac);
+    const s1 = (1 - (quad & 2)) * (s0 + (q[sIdx + step] - s0) * frac);
+    const twoC = ((1 - ((quad + 1) & 2)) << 1) * (c0 + (q[cIdx - step] - c0) * frac);
 
     mix[i] += unrolledHarmonics(s1, twoC, maxH, lastScale);
     phase += pInc;
@@ -336,7 +319,6 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
       }
       const mix = this.mixBuf;
 
-      // Timer wraps strictly the per-block DSP computation
       const t0 = HAS_PERF ? performance.now() : Date.now();
       mix.fill(0, 0, len);
 

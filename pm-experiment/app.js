@@ -1,7 +1,6 @@
 const VOICE_COUNT = 10;
-const VOICE_GAIN = 0.5 / VOICE_COUNT;
 const Q_LEN = 1024;
-const LUT_BYTES = (Q_LEN + 3) * 4;
+const LUT_BYTES = (Q_LEN + 1) * 4;
 const FREQ_SCALE = 10;
 const RENDER_DEBOUNCE_MS = 80;
 const MONITOR_INTERVAL_MS = 1000;
@@ -17,252 +16,6 @@ const MODE_LABELS = [
   ['wavetable-pure', 'Wavetable Pure'],
   ['streaming', 'Streaming']
 ];
-
-const WORKER_SRC = `
-const VOICE_COUNT = 10;
-const VOICE_GAIN = 0.5 / VOICE_COUNT;
-const Q_LEN = 1024;
-const Q_SCALE = Q_LEN * 4;
-const HALF_Q_SCALE = Q_LEN * 2;
-const TWO_PI = Math.PI * 2;
-
-let quarterSine = null;
-function ensureQuarterSine() {
-  if (quarterSine) return quarterSine;
-  const tbl = new Float32Array(Q_LEN + 3);
-  tbl[0] = 0.0;
-  for (let j = 0; j < Q_LEN; j++) {
-    tbl[j + 1] = Math.sin((j / Q_LEN) * Math.PI * 0.5);
-  }
-  tbl[Q_LEN + 1] = 1.0;
-  tbl[Q_LEN + 2] = 1.0;
-  quarterSine = tbl;
-  return tbl;
-}
-
-function unrolledHarmonics(s1, twoC, maxH, lastScale) {
-  const s2 = twoC * s1;
-  if (maxH === 2) return s1 + s2 * lastScale;
-  const s3 = twoC * s2 - s1;
-  if (maxH === 3) return s1 + s2 * 0.5 + s3 * lastScale;
-  const s4 = twoC * s3 - s2;
-  if (maxH === 4) return s1 + s2 * 0.5 + s3 * 0.3333333333333333 + s4 * lastScale;
-  const s5 = twoC * s4 - s3;
-  if (maxH === 5) return s1 + s2 * 0.5 + s3 * 0.3333333333333333 + s4 * 0.25 + s5 * lastScale;
-  const s6 = twoC * s5 - s4;
-  return s1 + s2 * 0.5 + s3 * 0.3333333333333333 + s4 * 0.25 + s5 * 0.2 + s6 * lastScale;
-}
-
-self.onmessage = (e) => {
-  const { id, mode, sr, count, voices, buf } = e.data;
-  const neededBytes = count * 4;
-  const data = (buf && buf.byteLength >= neededBytes)
-    ? new Float32Array(buf, 0, count)
-    : new Float32Array(count);
-  const invSr = 1 / sr;
-
-  // Timer wraps strictly whole-waveform computation
-  const t0 = performance.now();
-
-  if (mode === 'wavetable-pure') {
-    const q = ensureQuarterSine();
-
-    for (let v = 0; v < VOICE_COUNT; v++) {
-      const base = v * 4;
-      const pInc = voices[base] * invSr;
-      const pmDepth = voices[base + 1];
-      const mInc = voices[base + 2] * invSr;
-      const modAmp = voices[base + 3];
-      const first = v === 0;
-      let phase = 0;
-      let modPhase = 0;
-
-      if (pmDepth === 0 && modAmp === 0) {
-        for (let i = 0; i < count; i++) {
-          let u = phase * Q_SCALE;
-          let sign = 1;
-          if (u >= HALF_Q_SCALE) { u -= HALF_Q_SCALE; sign = -1; }
-          if (u > Q_LEN) u = HALF_Q_SCALE - u;
-          const idx = u | 0;
-          const sIdx = idx + 1;
-          const v0 = q[sIdx];
-          const val = sign * (v0 + (q[sIdx + 1] - v0) * (u - idx));
-          if (first) data[i] = val; else data[i] += val;
-          phase += pInc;
-          if (phase >= 1) phase -= 1;
-        }
-      } else if (modAmp === 0) {
-        for (let i = 0; i < count; i++) {
-          let mu = modPhase * Q_SCALE;
-          let mSign = 1;
-          if (mu >= HALF_Q_SCALE) { mu -= HALF_Q_SCALE; mSign = -1; }
-          if (mu > Q_LEN) mu = HALF_Q_SCALE - mu;
-          const mIdx = mu | 0;
-          const msIdx = mIdx + 1;
-          const mv0 = q[msIdx];
-          const modVal = mSign * (mv0 + (q[msIdx + 1] - mv0) * (mu - mIdx));
-
-          let pmNorm = phase + modVal * pmDepth;
-          pmNorm -= Math.floor(pmNorm);
-
-          let u = pmNorm * Q_SCALE;
-          let sign = 1;
-          if (u >= HALF_Q_SCALE) { u -= HALF_Q_SCALE; sign = -1; }
-          if (u > Q_LEN) u = HALF_Q_SCALE - u;
-          const idx = u | 0;
-          const sIdx = idx + 1;
-          const v0 = q[sIdx];
-          const val = sign * (v0 + (q[sIdx + 1] - v0) * (u - idx));
-          if (first) data[i] = val; else data[i] += val;
-
-          phase += pInc;
-          if (phase >= 1) phase -= 1;
-          modPhase += mInc;
-          if (modPhase >= 1) modPhase -= 1;
-        }
-      } else if (pmDepth === 0) {
-        const rawLevel = 1 + modAmp;
-        const level = rawLevel > 6 ? 6 : rawLevel;
-        const maxH = Math.ceil(level) | 0;
-        const rem = level - (maxH - 1);
-        const lastScale = (rem < 1 ? rem : 1) / maxH;
-
-        for (let i = 0; i < count; i++) {
-          let u = phase * Q_SCALE;
-          let sinSign = 1;
-          let cosSign = 1;
-          if (u >= HALF_Q_SCALE) { u -= HALF_Q_SCALE; sinSign = -1; cosSign = -1; }
-          if (u > Q_LEN) { u = HALF_Q_SCALE - u; cosSign = -cosSign; }
-          const idx = u | 0;
-          const frac = u - idx;
-          const sIdx = idx + 1;
-          const cIdx = Q_LEN + 1 - idx;
-          const s0 = q[sIdx];
-          const c0 = q[cIdx];
-          const s1 = sinSign * (s0 + (q[sIdx + 1] - s0) * frac);
-          const twoC = 2 * cosSign * (c0 + (q[cIdx - 1] - c0) * frac);
-          const val = unrolledHarmonics(s1, twoC, maxH, lastScale);
-          if (first) data[i] = val; else data[i] += val;
-
-          phase += pInc;
-          if (phase >= 1) phase -= 1;
-        }
-      } else {
-        const rawLevel = 1 + modAmp;
-        const level = rawLevel > 6 ? 6 : rawLevel;
-        const maxH = Math.ceil(level) | 0;
-        const rem = level - (maxH - 1);
-        const lastScale = (rem < 1 ? rem : 1) / maxH;
-
-        for (let i = 0; i < count; i++) {
-          let mu = modPhase * Q_SCALE;
-          let mSign = 1;
-          if (mu >= HALF_Q_SCALE) { mu -= HALF_Q_SCALE; mSign = -1; }
-          if (mu > Q_LEN) mu = HALF_Q_SCALE - mu;
-          const mIdx = mu | 0;
-          const msIdx = mIdx + 1;
-          const mv0 = q[msIdx];
-          const modVal = mSign * (mv0 + (q[msIdx + 1] - mv0) * (mu - mIdx));
-
-          let pmNorm = phase + modVal * pmDepth;
-          pmNorm -= Math.floor(pmNorm);
-
-          let u = pmNorm * Q_SCALE;
-          let sinSign = 1;
-          let cosSign = 1;
-          if (u >= HALF_Q_SCALE) { u -= HALF_Q_SCALE; sinSign = -1; cosSign = -1; }
-          if (u > Q_LEN) { u = HALF_Q_SCALE - u; cosSign = -cosSign; }
-          const idx = u | 0;
-          const frac = u - idx;
-          const sIdx = idx + 1;
-          const cIdx = Q_LEN + 1 - idx;
-          const s0 = q[sIdx];
-          const c0 = q[cIdx];
-          const s1 = sinSign * (s0 + (q[sIdx + 1] - s0) * frac);
-          const twoC = 2 * cosSign * (c0 + (q[cIdx - 1] - c0) * frac);
-          const val = unrolledHarmonics(s1, twoC, maxH, lastScale);
-          if (first) data[i] = val; else data[i] += val;
-
-          phase += pInc;
-          if (phase >= 1) phase -= 1;
-          modPhase += mInc;
-          if (modPhase >= 1) modPhase -= 1;
-        }
-      }
-    }
-  } else {
-    for (let v = 0; v < VOICE_COUNT; v++) {
-      const base = v * 4;
-      const pIncRad = voices[base] * invSr * TWO_PI;
-      const pmDepth = voices[base + 1];
-      const pmRad = pmDepth * TWO_PI;
-      const mIncRad = voices[base + 2] * invSr * TWO_PI;
-      const modAmp = voices[base + 3];
-      const first = v === 0;
-      let phaseRad = 0;
-      let modRad = 0;
-
-      if (pmDepth === 0 && modAmp === 0) {
-        for (let i = 0; i < count; i++) {
-          const val = Math.sin(phaseRad);
-          if (first) data[i] = val; else data[i] += val;
-          phaseRad += pIncRad;
-          if (phaseRad >= TWO_PI) phaseRad -= TWO_PI;
-        }
-      } else if (modAmp === 0) {
-        for (let i = 0; i < count; i++) {
-          const val = Math.sin(phaseRad + Math.sin(modRad) * pmRad);
-          if (first) data[i] = val; else data[i] += val;
-          phaseRad += pIncRad;
-          if (phaseRad >= TWO_PI) phaseRad -= TWO_PI;
-          modRad += mIncRad;
-          if (modRad >= TWO_PI) modRad -= TWO_PI;
-        }
-      } else if (pmDepth === 0) {
-        const rawLevel = 1 + modAmp;
-        const level = rawLevel > 6 ? 6 : rawLevel;
-        const maxH = Math.ceil(level) | 0;
-        const rem = level - (maxH - 1);
-        const lastScale = (rem < 1 ? rem : 1) / maxH;
-
-        for (let i = 0; i < count; i++) {
-          const s1 = Math.sin(phaseRad);
-          const twoC = 2 * Math.cos(phaseRad);
-          const val = unrolledHarmonics(s1, twoC, maxH, lastScale);
-          if (first) data[i] = val; else data[i] += val;
-          phaseRad += pIncRad;
-          if (phaseRad >= TWO_PI) phaseRad -= TWO_PI;
-        }
-      } else {
-        const rawLevel = 1 + modAmp;
-        const level = rawLevel > 6 ? 6 : rawLevel;
-        const maxH = Math.ceil(level) | 0;
-        const rem = level - (maxH - 1);
-        const lastScale = (rem < 1 ? rem : 1) / maxH;
-
-        for (let i = 0; i < count; i++) {
-          const rad = phaseRad + Math.sin(modRad) * pmRad;
-          const s1 = Math.sin(rad);
-          const twoC = 2 * Math.cos(rad);
-          const val = unrolledHarmonics(s1, twoC, maxH, lastScale);
-          if (first) data[i] = val; else data[i] += val;
-          phaseRad += pIncRad;
-          if (phaseRad >= TWO_PI) phaseRad -= TWO_PI;
-          modRad += mIncRad;
-          if (modRad >= TWO_PI) modRad -= TWO_PI;
-        }
-      }
-    }
-  }
-
-  for (let i = 0; i < count; i++) {
-    data[i] *= VOICE_GAIN;
-  }
-
-  const elapsedMs = performance.now() - t0;
-  self.postMessage({ id, sr, count, elapsedMs, buffer: data.buffer }, [data.buffer]);
-};
-`;
 
 let renderWorker = null;
 let renderJobId = 0;
@@ -297,7 +50,6 @@ const modeAverages = {
   streaming: { hasData: false, synthBytes: 0, heapBytes: null, cpuPct: 0 }
 };
 
-// Persistent compute-time running avg & max across renders/samples
 const computeStats = {
   pure: { count: 0, sumMs: 0, maxMs: 0 },
   'wavetable-pure': { count: 0, sumMs: 0, maxMs: 0 },
@@ -371,10 +123,7 @@ function scheduleWorkerIdleRelease() {
 
 function ensureRenderWorker() {
   if (renderWorker) return renderWorker;
-  const blob = new Blob([WORKER_SRC], { type: 'application/javascript' });
-  const url = URL.createObjectURL(blob);
-  renderWorker = new Worker(url);
-  URL.revokeObjectURL(url);
+  renderWorker = new Worker('./buffer-worker.js?v=15');
   renderWorker.onmessage = (e) => {
     const { id, sr, count, elapsedMs, buffer } = e.data;
     if (id !== renderJobId || !isPlaying || currentMode === 'streaming' || !ctx) {
@@ -383,6 +132,7 @@ function ensureRenderWorker() {
       }
       return;
     }
+
     const cs = computeStats[currentMode];
     cs.count += 1;
     cs.sumMs += elapsedMs;
@@ -886,7 +636,7 @@ async function ensureAudio() {
       if (!ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== 'function') {
         throw new Error('AudioWorklet requires a secure context (http://localhost or https://).');
       }
-      await ctx.audioWorklet.addModule('./worklet.js?v=14');
+      await ctx.audioWorklet.addModule('./worklet.js?v=15');
       workletReady = true;
     }
     if (ctx.state === 'suspended') {
