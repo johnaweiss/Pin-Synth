@@ -2,6 +2,11 @@ const VOICE_COUNT = 10;
 const Q_LEN = 1024;
 const LUT_BYTES = (Q_LEN + 1) * 4;
 const FREQ_SCALE = 10;
+const FREQ_MIN = 20;
+const FREQ_MAX = 20000;
+const FREQ_RATIO = FREQ_MAX / FREQ_MIN; // 1000
+const LOG2_FREQ_RATIO = Math.log2(FREQ_RATIO);
+const DEFAULT_FREQ = 110;
 const RENDER_DEBOUNCE_MS = 80;
 const MONITOR_INTERVAL_MS = 1000;
 const WORKER_IDLE_MS = 120000;
@@ -92,6 +97,20 @@ const stMonitorEl = document.getElementById('stMonitor');
 const voiceControls = [];
 const voiceParams = new Float64Array(VOICE_COUNT * 4);
 
+function freqFromNorm(t) {
+  const f = FREQ_MIN * Math.pow(FREQ_RATIO, t);
+  return Math.min(FREQ_MAX, Math.max(FREQ_MIN, Math.round(f * FREQ_SCALE) / FREQ_SCALE));
+}
+
+function freqToNorm(f) {
+  const clamped = Math.min(FREQ_MAX, Math.max(FREQ_MIN, f));
+  return Math.log2(clamped / FREQ_MIN) / LOG2_FREQ_RATIO;
+}
+
+function formatFreq(f) {
+  return f.toFixed(1);
+}
+
 function clearWorkerIdleTimer() {
   if (workerIdleTimer !== null) {
     clearTimeout(workerIdleTimer);
@@ -123,7 +142,7 @@ function scheduleWorkerIdleRelease() {
 
 function ensureRenderWorker() {
   if (renderWorker) return renderWorker;
-  renderWorker = new Worker('./buffer-worker.js?v=15');
+  renderWorker = new Worker('./buffer-worker.js?v=16');
   renderWorker.onmessage = (e) => {
     const { id, sr, count, elapsedMs, buffer } = e.data;
     if (id !== renderJobId || !isPlaying || currentMode === 'streaming' || !ctx) {
@@ -157,6 +176,7 @@ function ensureRenderWorker() {
 }
 
 function buildVoiceControls() {
+  const defaultNorm = freqToNorm(DEFAULT_FREQ).toFixed(4);
   const frag = document.createDocumentFragment();
   for (let i = 0; i < VOICE_COUNT; i++) {
     const n = i + 1;
@@ -164,10 +184,10 @@ function buildVoiceControls() {
     col.className = 'voice-col';
     col.innerHTML =
       `<h4>Voice ${n}</h4>` +
-      `<label>Voice Frequency: <span id="freqVal${n}">110</span> Hz` +
-      `<input type="range" id="freq${n}" data-voice="${i}" data-param="${P_FREQ}" min="20" max="1000" step="1" value="110"></label>` +
+      `<label>Voice Frequency: <span id="freqVal${n}">${formatFreq(DEFAULT_FREQ)}</span> Hz` +
+      `<input type="range" id="freq${n}" data-voice="${i}" data-param="${P_FREQ}" min="0" max="1" step="0.001" value="${defaultNorm}"></label>` +
       `<label>PM Depth: <span id="pmDepthVal${n}">0.00</span> cycles` +
-      `<input type="range" id="pmDepth${n}" data-voice="${i}" data-param="${P_PM_DEPTH}" min="0" max="50" step="0.01" value="0"></label>` +
+      `<input type="range" id="pmDepth${n}" data-voice="${i}" data-param="${P_PM_DEPTH}" min="0" max="5" step="0.01" value="0"></label>` +
       `<label>PM Rate: <span id="modFreqVal${n}">0.0</span> Hz` +
       `<input type="range" id="modFreq${n}" data-voice="${i}" data-param="${P_MOD_FREQ}" min="0" max="1000" step="0.1" value="0"></label>` +
       `<label>Harmonics: <span id="modAmpVal${n}">0.00</span> harmonics` +
@@ -189,7 +209,7 @@ function buildVoiceControls() {
       modFreqValEl: document.getElementById(`modFreqVal${n}`),
       modAmpValEl: document.getElementById(`modAmpVal${n}`)
     });
-    voiceParams[base + P_FREQ] = 110;
+    voiceParams[base + P_FREQ] = DEFAULT_FREQ;
     voiceParams[base + P_PM_DEPTH] = 0;
     voiceParams[base + P_MOD_FREQ] = 0;
     voiceParams[base + P_MOD_AMP] = 0;
@@ -201,7 +221,8 @@ function buildVoiceControls() {
     const v = parseInt(el.dataset.voice, 10);
     const pOff = parseInt(el.dataset.param, 10);
     if (Number.isNaN(v) || Number.isNaN(pOff)) return;
-    voiceParams[v * 4 + pOff] = parseFloat(el.value);
+    const rawVal = parseFloat(el.value);
+    voiceParams[v * 4 + pOff] = pOff === P_FREQ ? freqFromNorm(rawVal) : rawVal;
     if (pOff !== P_MOD_AMP) periodDirty = true;
     dirtyVoices[v] = 1;
     if (!rafPending) {
@@ -214,7 +235,7 @@ function buildVoiceControls() {
 function updateVoiceLabels(i) {
   const vc = voiceControls[i];
   const base = i * 4;
-  vc.freqValEl.textContent = voiceParams[base + P_FREQ];
+  vc.freqValEl.textContent = formatFreq(voiceParams[base + P_FREQ]);
   vc.pmDepthValEl.textContent = voiceParams[base + P_PM_DEPTH].toFixed(2);
   vc.modFreqValEl.textContent = voiceParams[base + P_MOD_FREQ].toFixed(1);
   vc.modAmpValEl.textContent = voiceParams[base + P_MOD_AMP].toFixed(2);
@@ -234,13 +255,6 @@ function flushDirtyVoices() {
       voiceMsgBuf[2] = voiceParams[base + P_PM_DEPTH];
       voiceMsgBuf[3] = voiceParams[base + P_MOD_FREQ];
       voiceMsgBuf[4] = voiceParams[base + P_MOD_AMP];
-      console.log('[APP] flushDirtyVoices -> worklet', {
-        v: i + 1,
-        freq: voiceMsgBuf[1],
-        pmDepth: voiceMsgBuf[2],
-        pmRate: voiceMsgBuf[3],
-        harm: voiceMsgBuf[4]
-      });
       workletNode.port.postMessage(voiceMsgBuf);
     }
   }
@@ -527,7 +541,11 @@ function startWorklet() {
     const node = new AudioWorkletNode(ctx, 'configurable-pm', {
       numberOfInputs: 0,
       numberOfOutputs: 1,
-      outputChannelCount: [1]
+      outputChannelCount: [1],
+      processorOptions: {
+        opts: getSelectedOpts(),
+        voices: voiceParams
+      }
     });
     node.onprocessorerror = (ev) => {
       reportError('Worklet processor error', ev && ev.message ? ev.message : ev);
@@ -551,25 +569,10 @@ function startWorklet() {
         monitor.workletClock = d.meta.clock;
         return;
       }
-      if (d.debug) {
-        console.log(`[WORKLET] ${d.debug.event} (block=${d.debug.block})`, d.debug);
-        if (d.debug.voices) console.table(d.debug.voices);
-        return;
-      }
       if (d.error) {
         reportError('Worklet process() error', d.error);
       }
     };
-    console.log('[APP] startWorklet -> postMessage (snap=true)', {
-      sr: ctx.sampleRate,
-      opts: getSelectedOpts(),
-      v1_4: [0, 1, 2, 3].map((i) => ({
-        v: i + 1,
-        freq: voiceParams[i * 4 + P_FREQ],
-        harm: voiceParams[i * 4 + P_MOD_AMP]
-      }))
-    });
-    node.port.postMessage({ opts: getSelectedOpts(), voices: voiceParams, snap: true });
     node.connect(gainNode);
     workletNode = node;
   } catch (err) {
@@ -621,17 +624,6 @@ function renderRepeatingBuffer() {
   const worker = ensureRenderWorker();
   const id = ++renderJobId;
   const buf = renderBuf;
-  console.log('[APP] renderRepeatingBuffer', {
-    id,
-    mode: currentMode,
-    sr,
-    count,
-    v1_4: [0, 1, 2, 3].map((i) => ({
-      v: i + 1,
-      freq: voiceParams[i * 4 + P_FREQ],
-      harm: voiceParams[i * 4 + P_MOD_AMP]
-    }))
-  });
   if (buf) {
     renderBuf = null;
     worker.postMessage({
@@ -668,7 +660,7 @@ async function ensureAudio() {
       if (!ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== 'function') {
         throw new Error('AudioWorklet requires a secure context (http://localhost or https://).');
       }
-      await ctx.audioWorklet.addModule('./worklet.js?v=15');
+      await ctx.audioWorklet.addModule('./worklet.js?v=16');
       workletReady = true;
     }
     if (ctx.state === 'suspended') {
@@ -728,7 +720,6 @@ async function togglePlay() {
 
 async function switchMode(nextMode) {
   if (nextMode === currentMode) return;
-  console.log(`[APP] switchMode: ${currentMode} -> ${nextMode} (isPlaying=${isPlaying})`);
   const epoch = ++modeEpoch;
   currentMode = nextMode;
   syncCheckboxState();
@@ -751,7 +742,7 @@ function formatTomlSettings() {
     if (i > 0) lines.push('');
     lines.push(
       `[voice${i + 1}]`,
-      `freq = ${voiceParams[base + P_FREQ]}`,
+      `freq = ${Number(voiceParams[base + P_FREQ].toFixed(1))}`,
       `pmDepth = ${voiceParams[base + P_PM_DEPTH].toFixed(2)}`,
       `pmRate = ${voiceParams[base + P_MOD_FREQ].toFixed(1)}`,
       `harmonics = ${voiceParams[base + P_MOD_AMP].toFixed(2)}`
@@ -878,14 +869,6 @@ function syncAllVoicesToAudio(includeOpts) {
     const msg = includeOpts
       ? { opts: getSelectedOpts(), voices: voiceParams }
       : { voices: voiceParams };
-    console.log('[APP] syncAllVoicesToAudio -> worklet (snap=false)', {
-      includeOpts,
-      v1_4: [0, 1, 2, 3].map((i) => ({
-        v: i + 1,
-        freq: voiceParams[i * 4 + P_FREQ],
-        harm: voiceParams[i * 4 + P_MOD_AMP]
-      }))
-    });
     workletNode.port.postMessage(msg);
   }
   updateStatusText();
@@ -913,9 +896,9 @@ async function pasteSettings() {
     const vc = voiceControls[i];
     const base = i * 4;
     if (typeof pv.freq === 'number') {
-      const vFreq = clampSlider(vc.freqSlider, pv.freq);
+      const vFreq = Math.min(FREQ_MAX, Math.max(FREQ_MIN, Math.round(pv.freq * FREQ_SCALE) / FREQ_SCALE));
       voiceParams[base + P_FREQ] = vFreq;
-      vc.freqSlider.value = String(vFreq);
+      vc.freqSlider.value = String(freqToNorm(vFreq));
     }
     if (typeof pv.pmDepth === 'number') {
       const vPmDepth = clampSlider(vc.pmDepthSlider, pv.pmDepth);
@@ -962,14 +945,15 @@ function resetSliders() {
   if (gainNode && ctx) {
     gainNode.gain.setTargetAtTime(0.3, ctx.currentTime, 0.01);
   }
+  const defaultNorm = String(freqToNorm(DEFAULT_FREQ));
   for (let i = 0; i < VOICE_COUNT; i++) {
     const vc = voiceControls[i];
     const base = i * 4;
-    voiceParams[base + P_FREQ] = 110;
+    voiceParams[base + P_FREQ] = DEFAULT_FREQ;
     voiceParams[base + P_PM_DEPTH] = 0;
     voiceParams[base + P_MOD_FREQ] = 0;
     voiceParams[base + P_MOD_AMP] = 0;
-    vc.freqSlider.value = '110';
+    vc.freqSlider.value = defaultNorm;
     vc.pmDepthSlider.value = '0';
     vc.modFreqSlider.value = '0';
     vc.modAmpSlider.value = '0';
