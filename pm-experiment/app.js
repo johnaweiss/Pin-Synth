@@ -26,6 +26,8 @@ const MODE_LABELS = [
   ['streaming', 'Streaming']
 ];
 
+const VALID_PM_ROLLOFFS = ['none', 'gradual', 'brick'];
+
 let renderWorker = null;
 let renderJobId = 0;
 let renderBuf = null;
@@ -42,6 +44,7 @@ let workletPaused = false;
 let gainNode = null;
 let isPlaying = false;
 let currentMode = 'pure';
+let pmRolloff = 'none';
 let renderTimer = null;
 let monitorTimer = null;
 let modeEpoch = 0;
@@ -96,6 +99,7 @@ const copyBtn = document.getElementById('copyBtn');
 const pasteBtn = document.getElementById('pasteBtn');
 const snapPasteBtn = document.getElementById('snapPasteBtn');
 const modeButtons = document.querySelectorAll('#methodToggle button');
+const rolloffButtons = document.querySelectorAll('#pmRolloffToggle button');
 const optPanel = document.getElementById('optPanel');
 const optCheckboxes = document.querySelectorAll('.opt-cb');
 const volSlider = document.getElementById('vol');
@@ -173,7 +177,7 @@ function scheduleWorkerIdleRelease() {
 
 function ensureRenderWorker() {
   if (renderWorker) return renderWorker;
-  renderWorker = new Worker('./buffer-worker.js?v=18');
+  renderWorker = new Worker('./buffer-worker.js?v=19');
   renderWorker.onerror = (ev) => {
     reportError('Buffer worker error', ev && ev.message ? ev.message : 'Failed to load ./buffer-worker.js');
   };
@@ -521,6 +525,13 @@ function syncPauseWorkletBtn() {
   pauseWorkletBtn.classList.toggle('active', canPause && workletPaused);
 }
 
+function syncRolloffButtons() {
+  for (let i = 0; i < rolloffButtons.length; i++) {
+    const btn = rolloffButtons[i];
+    btn.classList.toggle('active', btn.dataset.rolloff === pmRolloff);
+  }
+}
+
 function syncCheckboxState() {
   const isBufferMode = currentMode !== 'streaming';
   optPanel.classList.toggle('disabled', isBufferMode);
@@ -531,6 +542,7 @@ function syncCheckboxState() {
     const btn = modeButtons[i];
     btn.classList.toggle('active', btn.dataset.mode === currentMode);
   }
+  syncRolloffButtons();
   syncPauseWorkletBtn();
 }
 
@@ -611,7 +623,8 @@ function startWorklet() {
       processorOptions: {
         opts: getSelectedOpts(),
         voices: voiceParams,
-        detune: detuneCents
+        detune: detuneCents,
+        pmRolloff
       }
     });
     node.onprocessorerror = (ev) => {
@@ -686,7 +699,7 @@ function updateStatusText() {
     if (voiceParams[base + P_PM_DEPTH] > 0) activePm++;
     if (voiceParams[base + P_MOD_AMP] > 0) activeHarm++;
   }
-  stSummaryEl.textContent = `Active Voices: ${activeVoices}/${VOICE_COUNT} | Active PM: ${activePm}/${VOICE_COUNT} | Active Harmonics: ${activeHarm}/${VOICE_COUNT}`;
+  stSummaryEl.textContent = `Active Voices: ${activeVoices}/${VOICE_COUNT} | Active PM: ${activePm}/${VOICE_COUNT} | Active Harmonics: ${activeHarm}/${VOICE_COUNT} | PM Roll-off: ${pmRolloff}`;
 
   if (currentMode === 'streaming') {
     let activeCount = 0;
@@ -729,6 +742,7 @@ function renderRepeatingBuffer() {
       sr,
       count,
       voices: voiceParams,
+      pmRolloff,
       buf
     }, [buf]);
   } else {
@@ -738,6 +752,7 @@ function renderRepeatingBuffer() {
       sr,
       count,
       voices: voiceParams,
+      pmRolloff,
       buf: null
     });
   }
@@ -757,7 +772,7 @@ async function ensureAudio() {
       if (!ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== 'function') {
         throw new Error('AudioWorklet requires a secure context (http://localhost or https://).');
       }
-      await ctx.audioWorklet.addModule('./worklet.js?v=18');
+      await ctx.audioWorklet.addModule('./worklet.js?v=19');
       workletReady = true;
     }
     if (ctx.state === 'suspended') {
@@ -841,10 +856,22 @@ async function switchMode(nextMode) {
   }
 }
 
+function setPmRolloff(nextRolloff) {
+  if (nextRolloff === pmRolloff || !VALID_PM_ROLLOFFS.includes(nextRolloff)) return;
+  pmRolloff = nextRolloff;
+  syncRolloffButtons();
+  if (workletNode) {
+    workletNode.port.postMessage({ pmRolloff });
+  }
+  updateStatusText();
+  scheduleBufferRender();
+}
+
 function formatTomlSettings() {
   const lines = [
     `vol = ${parseFloat(volSlider.value).toFixed(2)}`,
-    `detune = ${detuneCents}`
+    `detune = ${detuneCents}`,
+    `pmRolloff = "${pmRolloff}"`
   ];
   for (let i = 0; i < VOICE_COUNT; i++) {
     const base = i * VOICE_PARAM_STRIDE;
@@ -882,7 +909,7 @@ function stripTomlComment(line) {
 }
 
 function parseTomlSettings(text) {
-  const result = { masterVol: null, detune: null, voices: {}, opts: {}, count: 0 };
+  const result = { masterVol: null, detune: null, pmRolloff: null, voices: {}, opts: {}, count: 0 };
   const lines = String(text || '').split(/\r?\n/);
   let section = '';
 
@@ -948,6 +975,12 @@ function parseTomlSettings(text) {
     } else if (typeof val === 'boolean') {
       result.opts[key] = val;
       result.count++;
+    } else if (typeof val === 'string' && key === 'pmRolloff') {
+      const norm = val.toLowerCase();
+      if (VALID_PM_ROLLOFFS.includes(norm)) {
+        result.pmRolloff = norm;
+        result.count++;
+      }
     }
   }
 
@@ -984,8 +1017,8 @@ async function copySettings() {
 function syncAllVoicesToAudio(includeOpts) {
   if (workletNode) {
     const msg = includeOpts
-      ? { opts: getSelectedOpts(), voices: voiceParams, detune: detuneCents }
-      : { voices: voiceParams, detune: detuneCents };
+      ? { opts: getSelectedOpts(), voices: voiceParams, detune: detuneCents, pmRolloff }
+      : { voices: voiceParams, detune: detuneCents, pmRolloff };
     workletNode.port.postMessage(msg);
   }
   updateStatusText();
@@ -1024,6 +1057,11 @@ async function pasteSettings() {
     if (bufferSource && ctx) {
       bufferSource.detune.setTargetAtTime(dVal, ctx.currentTime, 0.01);
     }
+  }
+
+  if (parsed.pmRolloff !== null) {
+    pmRolloff = parsed.pmRolloff;
+    syncRolloffButtons();
   }
 
   for (let i = 0; i < VOICE_COUNT; i++) {
@@ -1120,6 +1158,11 @@ function resetSliders() {
 for (let i = 0; i < modeButtons.length; i++) {
   const btn = modeButtons[i];
   btn.addEventListener('click', () => switchMode(btn.dataset.mode));
+}
+
+for (let i = 0; i < rolloffButtons.length; i++) {
+  const btn = rolloffButtons[i];
+  btn.addEventListener('click', () => setPmRolloff(btn.dataset.rolloff));
 }
 
 for (let i = 0; i < optCheckboxes.length; i++) {

@@ -12,6 +12,11 @@ const SYNC_XFADE_SEC = 0.035;
 const PHASE_SYNC_EPS = 1e-4;
 const RATIO_MAX = 12;
 const RATIO_TOL_HZ = 0.01;
+const ROLLOFF_MIN_HZ = 20;
+
+const PM_ROLLOFF_NONE = 0;
+const PM_ROLLOFF_GRADUAL = 1;
+const PM_ROLLOFF_BRICK = 2;
 
 // Contiguous per-voice state layout inside Float64Array(VOICE_COUNT * 12)
 const VOICE_STRIDE = 12;
@@ -20,12 +25,12 @@ const S_MOD_PHASE = 1;
 const S_CUR_FREQ = 2;
 const S_CUR_MOD_FREQ = 3;
 const S_CUR_MOD_AMP = 4;
-const S_CUR_PM_DEPTH = 5;
+const S_CUR_PM_DEPTH = 5; // effective (post-rolloff) smoothed PM depth
 const S_CUR_VOL = 6;
 const S_TGT_FREQ = 7;
 const S_TGT_MOD_FREQ = 8;
 const S_TGT_MOD_AMP = 9;
-const S_TGT_PM_DEPTH = 10;
+const S_TGT_PM_DEPTH = 10; // raw slider PM depth
 const S_TGT_VOL = 11;
 
 // Fading-out voice snapshot layout inside Float64Array(VOICE_COUNT * 7)
@@ -51,6 +56,21 @@ QUARTER_SINE[Q_LEN] = 1.0;
 const INV_HARM = new Float64Array(11);
 for (let h = 1; h <= 10; h++) {
   INV_HARM[h] = 1 / h;
+}
+
+function parsePmRolloff(val) {
+  if (val === 'gradual' || val === PM_ROLLOFF_GRADUAL) return PM_ROLLOFF_GRADUAL;
+  if (val === 'brick' || val === PM_ROLLOFF_BRICK) return PM_ROLLOFF_BRICK;
+  return PM_ROLLOFF_NONE;
+}
+
+function applyPmRolloff(depth, effFreq, effModFreq, nyq, mode) {
+  if (depth <= 0 || mode === PM_ROLLOFF_NONE) return depth;
+  const fRef = effFreq >= effModFreq ? effFreq : effModFreq;
+  if (fRef >= nyq) return 0;
+  if (mode === PM_ROLLOFF_BRICK) return depth;
+  if (fRef <= ROLLOFF_MIN_HZ) return depth;
+  return depth * ((nyq - fRef) / (nyq - ROLLOFF_MIN_HZ));
 }
 
 function lutSine(t) {
@@ -347,6 +367,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super(options);
     this.invSr = 1 / sampleRate;
+    this.nyq = sampleRate * 0.5;
     this.smoothAlpha = 1 - Math.exp(-1 / (0.003 * sampleRate)); // 3 ms one-pole smoother
     this.reportFrames = sampleRate;
     this.idleSamples = Math.max(1, Math.round(SLIDER_IDLE_SEC * sampleRate));
@@ -358,6 +379,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
     this.effSampleRem = 0;
     this.curDetuneMul = 1;
     this.tgtDetuneMul = 1;
+    this.pmRolloff = PM_ROLLOFF_NONE;
 
     this.voiceState = new Float64Array(VOICE_COUNT * VOICE_STRIDE);
     for (let v = 0; v < VOICE_COUNT; v++) {
@@ -434,15 +456,22 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
       this.curDetuneMul = mul;
       this.tgtDetuneMul = mul;
     }
+    if (po && po.pmRolloff !== undefined) {
+      this.pmRolloff = parsePmRolloff(po.pmRolloff);
+    }
     if (po && po.voices && po.voices.length >= VOICE_COUNT * VOICE_PARAM_STRIDE) {
       const src = po.voices;
       const vs = this.voiceState;
       for (let v = 0; v < VOICE_COUNT; v++) {
         const base = v * VOICE_PARAM_STRIDE;
         const off = v * VOICE_STRIDE;
-        vs[off + S_CUR_FREQ] = vs[off + S_TGT_FREQ] = src[base];
-        vs[off + S_CUR_PM_DEPTH] = vs[off + S_TGT_PM_DEPTH] = src[base + 1];
-        vs[off + S_CUR_MOD_FREQ] = vs[off + S_TGT_MOD_FREQ] = src[base + 2];
+        const f = src[base];
+        const d = src[base + 1];
+        const m = src[base + 2];
+        vs[off + S_CUR_FREQ] = vs[off + S_TGT_FREQ] = f;
+        vs[off + S_TGT_PM_DEPTH] = d;
+        vs[off + S_CUR_PM_DEPTH] = applyPmRolloff(d, f * this.curDetuneMul, m * this.curDetuneMul, this.nyq, this.pmRolloff);
+        vs[off + S_CUR_MOD_FREQ] = vs[off + S_TGT_MOD_FREQ] = m;
         vs[off + S_CUR_MOD_AMP] = vs[off + S_TGT_MOD_AMP] = src[base + 3];
         vs[off + S_CUR_VOL] = vs[off + S_TGT_VOL] = src[base + 4];
       }
@@ -481,7 +510,9 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
             // Never mutate an active fading-in branch mid-fade
             if (!this.useSmooth && this.xfadeRem[v] === 0) {
               vs[off + S_CUR_FREQ] = freq;
-              vs[off + S_CUR_PM_DEPTH] = pmDepth;
+              vs[off + S_CUR_PM_DEPTH] = applyPmRolloff(
+                pmDepth, freq * this.curDetuneMul, modFreq * this.curDetuneMul, this.nyq, this.pmRolloff
+              );
               vs[off + S_CUR_MOD_FREQ] = modFreq;
               vs[off + S_CUR_MOD_AMP] = modAmp;
               vs[off + S_CUR_VOL] = vol;
@@ -522,6 +553,9 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
         if ('earlyStop' in o) this.useEarlyStop = Boolean(o.earlyStop);
         this.allFastOpts = this.useHoist && this.useLut && this.useFloor &&
           this.useInvHarm && this.useEarlyStop;
+      }
+      if (d.pmRolloff !== undefined) {
+        this.pmRolloff = parsePmRolloff(d.pmRolloff);
       }
       if (typeof d.detune === 'number' && Number.isFinite(d.detune)) {
         const mul = Math.pow(2, d.detune / 1200);
@@ -576,15 +610,19 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
     const curP = vs[off + S_PHASE];
     const curMP = vs[off + S_MOD_PHASE];
 
+    const effPmDepth = applyPmRolloff(
+      pmDepth, freq * this.curDetuneMul, modFreq * this.curDetuneMul, this.nyq, this.pmRolloff
+    );
+
     const syncPhase = calcSyncedPhase(secInt, sampleRem, invSr, freq);
     const syncModPhase = (pmDepth > 0 && modFreq > 0)
       ? calcSyncedPhase(secInt, sampleRem, invSr, modFreq)
       : 0;
 
-    const paramChanged = freq !== curF || pmDepth !== curD ||
+    const paramChanged = freq !== curF || effPmDepth !== curD ||
       modFreq !== curM || modAmp !== curA || vol !== curV;
     const phaseOff = curV > 0 && vol > 0 && circularPhaseDiff(curP, syncPhase) > PHASE_SYNC_EPS;
-    const modPhaseOff = curV > 0 && vol > 0 && (pmDepth > 0 && modFreq > 0) &&
+    const modPhaseOff = curV > 0 && vol > 0 && (effPmDepth > 0 && modFreq > 0) &&
       circularPhaseDiff(curMP, syncModPhase) > PHASE_SYNC_EPS;
 
     vs[off + S_TGT_FREQ] = freq;
@@ -598,7 +636,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
 
     if ((curV <= 0 && vol <= 0) || !this.useSmooth) {
       vs[off + S_CUR_FREQ] = freq;
-      vs[off + S_CUR_PM_DEPTH] = pmDepth;
+      vs[off + S_CUR_PM_DEPTH] = effPmDepth;
       vs[off + S_CUR_MOD_FREQ] = modFreq;
       vs[off + S_CUR_MOD_AMP] = modAmp;
       vs[off + S_CUR_VOL] = vol;
@@ -619,7 +657,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
     old[oOff + O_VOL] = curV;
 
     vs[off + S_CUR_FREQ] = freq;
-    vs[off + S_CUR_PM_DEPTH] = pmDepth;
+    vs[off + S_CUR_PM_DEPTH] = effPmDepth;
     vs[off + S_CUR_MOD_FREQ] = modFreq;
     vs[off + S_CUR_MOD_AMP] = modAmp;
     vs[off + S_CUR_VOL] = vol;
@@ -671,10 +709,12 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
     return related;
   }
 
-  processNormalVoice(v, mix, pos, segLen, effInvSr, detuneVary) {
+  processNormalVoice(v, mix, pos, segLen, curDetune, effInvSr, detuneVary) {
     const vs = this.voiceState;
     const off = v * VOICE_STRIDE;
     const invSr = this.invSr;
+    const nyq = this.nyq;
+    const pmRolloff = this.pmRolloff;
     const alpha = this.smoothAlpha;
     const useSmooth = this.useSmooth;
     const useHoist = this.useHoist;
@@ -696,11 +736,12 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
     const tf = vs[off + S_TGT_FREQ];
     const tm = vs[off + S_TGT_MOD_FREQ];
     const ta = vs[off + S_TGT_MOD_AMP];
-    const td = vs[off + S_TGT_PM_DEPTH];
+    const rawTd = vs[off + S_TGT_PM_DEPTH];
     const tv = vs[off + S_TGT_VOL];
+    const effTd = applyPmRolloff(rawTd, tf * curDetune, tm * curDetune, nyq, pmRolloff);
 
     if (!useSmooth) {
-      f = tf; m = tm; a = ta; d = td; vol = tv;
+      f = tf; m = tm; a = ta; d = effTd; vol = tv;
       vs[off + S_CUR_FREQ] = f;
       vs[off + S_CUR_MOD_FREQ] = m;
       vs[off + S_CUR_MOD_AMP] = a;
@@ -710,14 +751,14 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
       if (Math.abs(tf - f) < SMOOTH_EPS) { f = tf; vs[off + S_CUR_FREQ] = f; }
       if (Math.abs(tm - m) < SMOOTH_EPS) { m = tm; vs[off + S_CUR_MOD_FREQ] = m; }
       if (Math.abs(ta - a) < SMOOTH_EPS) { a = ta; vs[off + S_CUR_MOD_AMP] = a; }
-      if (Math.abs(td - d) < SMOOTH_EPS) { d = td; vs[off + S_CUR_PM_DEPTH] = d; }
+      if (!detuneVary && Math.abs(effTd - d) < SMOOTH_EPS) { d = effTd; vs[off + S_CUR_PM_DEPTH] = d; }
       if (Math.abs(tv - vol) < SMOOTH_EPS) { vol = tv; vs[off + S_CUR_VOL] = vol; }
     }
 
     const fVary = useSmooth && f !== tf;
     const mVary = useSmooth && m !== tm;
     const aVary = useSmooth && a !== ta;
-    const dVary = useSmooth && d !== td;
+    const dVary = useSmooth && (d !== effTd || (pmRolloff !== PM_ROLLOFF_NONE && rawTd > 0 && (detuneVary || fVary || mVary)));
     const vVary = useSmooth && vol !== tv;
 
     if (vol <= 0 && !vVary) return;
@@ -778,10 +819,16 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
       }
 
       for (let i = 0; i < segLen; i++) {
+        const stepDetune = detuneVary ? detuneMulBuf[pos + i] : curDetune;
         if (fVary) f += (tf - f) * alpha;
         if (mVary) m += (tm - m) * alpha;
         if (aVary) a += (ta - a) * alpha;
-        if (dVary) d += (td - d) * alpha;
+        if (dVary) {
+          const targetD = pmRolloff === PM_ROLLOFF_NONE
+            ? rawTd
+            : applyPmRolloff(rawTd, f * stepDetune, m * stepDetune, nyq, pmRolloff);
+          d += (targetD - d) * alpha;
+        }
         if (vVary) vol += (tv - vol) * alpha;
 
         let fundPhase;
@@ -851,7 +898,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
         }
 
         mix[pos + i] += sample * vol;
-        const stepInvSr = detuneVary ? (invSr * detuneMulBuf[pos + i]) : effInvSr;
+        const stepInvSr = detuneVary ? (invSr * stepDetune) : effInvSr;
         phase = useFloor ? wrapPhaseFloor(phase + f * stepInvSr) : wrapPhaseMod(phase + f * stepInvSr);
         if (pmActive) {
           modPhase = useFloor ? wrapPhaseFloor(modPhase + m * stepInvSr) : wrapPhaseMod(modPhase + m * stepInvSr);
@@ -895,6 +942,8 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
       mix.fill(0, 0, len);
 
       const invSr = this.invSr;
+      const nyq = this.nyq;
+      const pmRolloff = this.pmRolloff;
       const alpha = this.smoothAlpha;
       const useSmooth = this.useSmooth;
       const useLut = this.useLut;
@@ -978,7 +1027,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
           vs[off + S_CUR_FREQ] = tf;
           vs[off + S_CUR_MOD_FREQ] = tm;
           vs[off + S_CUR_MOD_AMP] = ta;
-          vs[off + S_CUR_PM_DEPTH] = td;
+          vs[off + S_CUR_PM_DEPTH] = applyPmRolloff(td, tf * curDetune, tm * curDetune, nyq, pmRolloff);
           vs[off + S_PHASE] = calcSyncedPhase(blockSecInt, blockSampleRem, invSr, tf);
           vs[off + S_MOD_PHASE] = (td > 0 && tm > 0)
             ? calcSyncedPhase(blockSecInt, blockSampleRem, invSr, tm)
@@ -1013,12 +1062,13 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
           const curP = vs[off + S_PHASE];
           const curMP = vs[off + S_MOD_PHASE];
 
+          const effTd = applyPmRolloff(td, tf * curDetune, tm * curDetune, nyq, pmRolloff);
           const syncPhase = calcSyncedPhase(blockSecInt, blockSampleRem, invSr, tf);
           const syncModPhase = (td > 0 && tm > 0)
             ? calcSyncedPhase(blockSecInt, blockSampleRem, invSr, tm)
             : 0;
           const phaseOff = circularPhaseDiff(curP, syncPhase) > PHASE_SYNC_EPS;
-          const modPhaseOff = (td > 0 && tm > 0) &&
+          const modPhaseOff = (effTd > 0 && tm > 0) &&
             circularPhaseDiff(curMP, syncModPhase) > PHASE_SYNC_EPS;
 
           outOfSync[v] = 0;
@@ -1035,7 +1085,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
             vs[off + S_CUR_FREQ] = tf;
             vs[off + S_CUR_MOD_FREQ] = tm;
             vs[off + S_CUR_MOD_AMP] = ta;
-            vs[off + S_CUR_PM_DEPTH] = td;
+            vs[off + S_CUR_PM_DEPTH] = effTd;
             vs[off + S_CUR_VOL] = tv;
             vs[off + S_PHASE] = syncPhase;
             vs[off + S_MOD_PHASE] = syncModPhase;
@@ -1051,7 +1101,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
         for (let v = 0; v < VOICE_COUNT; v++) {
           const off = v * VOICE_STRIDE;
           if (vs[off + S_CUR_VOL] <= 0 && vs[off + S_TGT_VOL] <= 0) continue;
-          this.processNormalVoice(v, mix, 0, len, effInvSr, detuneVary);
+          this.processNormalVoice(v, mix, 0, len, curDetune, effInvSr, detuneVary);
         }
       } else {
         // Segmented multivoice cross-fade: simultaneous and staggered groups each share one C2 blend
@@ -1070,7 +1120,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
             if (rem === 0) {
               const off = v * VOICE_STRIDE;
               if (vs[off + S_CUR_VOL] > 0 || vs[off + S_TGT_VOL] > 0) {
-                this.processNormalVoice(v, mix, pos, stepLen, effInvSr, detuneVary);
+                this.processNormalVoice(v, mix, pos, stepLen, curDetune, effInvSr, detuneVary);
               }
               continue;
             }

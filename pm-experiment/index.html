@@ -11,6 +11,7 @@
     .segmented-pill button { border: none; border-right: 1px solid #3c4f6b; background: transparent; padding: 0.45rem 0.9rem; font-weight: bold; color: #c8d3e3; border-radius: 0; }
     .segmented-pill button:last-child { border-right: none; }
     .segmented-pill button.active { background: #3a5170; color: #fff; }
+    .pill-label { font-size: 0.85rem; color: #c8d3e3; font-weight: bold; }
     body { font-family: sans-serif; max-width: 100%; margin: 1.5rem auto; padding: 0 1rem; background: #18202c; color: #dde4ee; }
     h2 { margin: 0 0 0.75rem 0; font-size: 1.15rem; border-bottom: 1px solid #2d3a4d; padding-bottom: 0.35rem; }
     .controls { display: flex; flex-direction: column; gap: 1rem; align-items: stretch; margin-bottom: 1rem; background: #202a38; padding: 1rem; border: 1px solid #303f54; border-radius: 4px; }
@@ -56,6 +57,14 @@
       <button type="button" id="pasteBtn">Paste</button>
       <button type="button" id="snapPasteBtn" aria-pressed="false">Snap Paste: Off</button>
     </div>
+    <div class="btn-row">
+      <span class="pill-label">PM Depth Roll-off:</span>
+      <div class="segmented-pill" id="pmRolloffToggle" role="group" aria-label="PM Depth Roll-off">
+        <button type="button" data-rolloff="none" class="active">None</button>
+        <button type="button" data-rolloff="gradual">Gradual</button>
+        <button type="button" data-rolloff="brick">Brick</button>
+      </div>
+    </div>
     <div class="master-row">
       <label class="vol-label">
         Volume: <span id="volVal">0.30</span>
@@ -88,6 +97,6 @@
 <span id="stSummary"></span>
 <span id="stMonitor"></span></pre>
 
-  <script src="./app.js?v=18"></script>
+  <script src="./app.js?v=19"></script>
 </body>
 </html>
