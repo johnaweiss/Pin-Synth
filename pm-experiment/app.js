@@ -26,7 +26,8 @@ const MODE_LABELS = [
   ['streaming', 'Streaming']
 ];
 
-const VALID_PM_ROLLOFFS = ['none', 'gradual', 'brick'];
+const VALID_OUT_FILTERS = ['none', 'gradual', 'brick'];
+const BRICK_BUTTERWORTH_Q = [0.5098, 0.6013, 0.9000, 2.5629]; // 8th-order (48 dB/oct) Butterworth
 
 let renderWorker = null;
 let renderJobId = 0;
@@ -41,10 +42,13 @@ let bufferSource = null;
 let workletNode = null;
 let wakeSource = null;
 let workletPaused = false;
+let sourceBus = null;
+let gradualFilter = null;
+let brickFilters = null;
 let gainNode = null;
 let isPlaying = false;
 let currentMode = 'pure';
-let pmRolloff = 'none';
+let outputFilter = 'none';
 let renderTimer = null;
 let monitorTimer = null;
 let modeEpoch = 0;
@@ -99,7 +103,7 @@ const copyBtn = document.getElementById('copyBtn');
 const pasteBtn = document.getElementById('pasteBtn');
 const snapPasteBtn = document.getElementById('snapPasteBtn');
 const modeButtons = document.querySelectorAll('#methodToggle button');
-const rolloffButtons = document.querySelectorAll('#pmRolloffToggle button');
+const outFilterButtons = document.querySelectorAll('#outFilterToggle button');
 const optPanel = document.getElementById('optPanel');
 const optCheckboxes = document.querySelectorAll('.opt-cb');
 const volSlider = document.getElementById('vol');
@@ -177,7 +181,7 @@ function scheduleWorkerIdleRelease() {
 
 function ensureRenderWorker() {
   if (renderWorker) return renderWorker;
-  renderWorker = new Worker('./buffer-worker.js?v=19');
+  renderWorker = new Worker('./buffer-worker.js?v=20');
   renderWorker.onerror = (ev) => {
     reportError('Buffer worker error', ev && ev.message ? ev.message : 'Failed to load ./buffer-worker.js');
   };
@@ -525,10 +529,10 @@ function syncPauseWorkletBtn() {
   pauseWorkletBtn.classList.toggle('active', canPause && workletPaused);
 }
 
-function syncRolloffButtons() {
-  for (let i = 0; i < rolloffButtons.length; i++) {
-    const btn = rolloffButtons[i];
-    btn.classList.toggle('active', btn.dataset.rolloff === pmRolloff);
+function syncOutFilterButtons() {
+  for (let i = 0; i < outFilterButtons.length; i++) {
+    const btn = outFilterButtons[i];
+    btn.classList.toggle('active', btn.dataset.filter === outputFilter);
   }
 }
 
@@ -542,8 +546,50 @@ function syncCheckboxState() {
     const btn = modeButtons[i];
     btn.classList.toggle('active', btn.dataset.mode === currentMode);
   }
-  syncRolloffButtons();
+  syncOutFilterButtons();
   syncPauseWorkletBtn();
+}
+
+function applyOutputFilterRouting() {
+  if (!ctx || !sourceBus || !gainNode) return;
+  try { sourceBus.disconnect(); } catch (_) {}
+  if (gradualFilter) {
+    try { gradualFilter.disconnect(); } catch (_) {}
+  }
+  if (brickFilters) {
+    for (let i = 0; i < brickFilters.length; i++) {
+      try { brickFilters[i].disconnect(); } catch (_) {}
+    }
+  }
+
+  if (outputFilter === 'gradual') {
+    if (!gradualFilter) {
+      gradualFilter = ctx.createBiquadFilter();
+      gradualFilter.type = 'lowpass';
+      gradualFilter.frequency.setValueAtTime(ctx.sampleRate * 0.125, ctx.currentTime); // 6 kHz @ 48 kHz
+      gradualFilter.Q.setValueAtTime(0.5, ctx.currentTime);
+    }
+    sourceBus.connect(gradualFilter);
+    gradualFilter.connect(gainNode);
+  } else if (outputFilter === 'brick') {
+    if (!brickFilters) {
+      const cutoff = ctx.sampleRate * 0.3854167; // 18.5 kHz @ 48 kHz (0 dB to ~16 kHz, -inf dB @ Nyquist)
+      brickFilters = BRICK_BUTTERWORTH_Q.map((q) => {
+        const f = ctx.createBiquadFilter();
+        f.type = 'lowpass';
+        f.frequency.setValueAtTime(cutoff, ctx.currentTime);
+        f.Q.setValueAtTime(q, ctx.currentTime);
+        return f;
+      });
+    }
+    sourceBus.connect(brickFilters[0]);
+    for (let i = 0; i < brickFilters.length - 1; i++) {
+      brickFilters[i].connect(brickFilters[i + 1]);
+    }
+    brickFilters[brickFilters.length - 1].connect(gainNode);
+  } else {
+    sourceBus.connect(gainNode);
+  }
 }
 
 function stopBufferSource() {
@@ -571,6 +617,14 @@ function disconnectWorklet() {
   syncPauseWorkletBtn();
 }
 
+function clearAudioGraphRefs() {
+  sourceBus = null;
+  gradualFilter = null;
+  brickFilters = null;
+  gainNode = null;
+  workletReady = false;
+}
+
 async function resetModeResources() {
   stopMonitorTimer();
   clearWorkerIdleTimer();
@@ -587,8 +641,7 @@ async function resetModeResources() {
   if (currentMode === 'streaming') {
     terminateRenderWorker();
   }
-  workletReady = false;
-  gainNode = null;
+  clearAudioGraphRefs();
 
   if (ctx) {
     const oldCtx = ctx;
@@ -606,7 +659,7 @@ function startBufferLoop() {
   src.buffer = audioBuffer;
   src.loop = true;
   src.detune.setValueAtTime(detuneCents, ctx.currentTime);
-  src.connect(gainNode);
+  src.connect(sourceBus);
   src.start();
   bufferSource = src;
   monitor.mainCpuMsWindow += (performance.now() - t0);
@@ -623,8 +676,7 @@ function startWorklet() {
       processorOptions: {
         opts: getSelectedOpts(),
         voices: voiceParams,
-        detune: detuneCents,
-        pmRolloff
+        detune: detuneCents
       }
     });
     node.onprocessorerror = (ev) => {
@@ -660,7 +712,7 @@ function startWorklet() {
     wake.start();
     wakeSource = wake;
     workletPaused = false;
-    node.connect(gainNode);
+    node.connect(sourceBus);
     workletNode = node;
     syncPauseWorkletBtn();
   } catch (err) {
@@ -699,7 +751,7 @@ function updateStatusText() {
     if (voiceParams[base + P_PM_DEPTH] > 0) activePm++;
     if (voiceParams[base + P_MOD_AMP] > 0) activeHarm++;
   }
-  stSummaryEl.textContent = `Active Voices: ${activeVoices}/${VOICE_COUNT} | Active PM: ${activePm}/${VOICE_COUNT} | Active Harmonics: ${activeHarm}/${VOICE_COUNT} | PM Roll-off: ${pmRolloff}`;
+  stSummaryEl.textContent = `Active Voices: ${activeVoices}/${VOICE_COUNT} | Active PM: ${activePm}/${VOICE_COUNT} | Active Harmonics: ${activeHarm}/${VOICE_COUNT} | Output Filter: ${outputFilter}`;
 
   if (currentMode === 'streaming') {
     let activeCount = 0;
@@ -742,7 +794,6 @@ function renderRepeatingBuffer() {
       sr,
       count,
       voices: voiceParams,
-      pmRolloff,
       buf
     }, [buf]);
   } else {
@@ -752,7 +803,6 @@ function renderRepeatingBuffer() {
       sr,
       count,
       voices: voiceParams,
-      pmRolloff,
       buf: null
     });
   }
@@ -764,15 +814,18 @@ async function ensureAudio() {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) throw new Error('AudioContext is not supported in this browser.');
       ctx = new AudioCtx();
+      sourceBus = ctx.createGain();
+      sourceBus.gain.setValueAtTime(1, ctx.currentTime);
       gainNode = ctx.createGain();
       gainNode.gain.setValueAtTime(parseFloat(volSlider.value), ctx.currentTime);
       gainNode.connect(ctx.destination);
+      applyOutputFilterRouting();
     }
     if (currentMode === 'streaming' && !workletReady) {
       if (!ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== 'function') {
         throw new Error('AudioWorklet requires a secure context (http://localhost or https://).');
       }
-      await ctx.audioWorklet.addModule('./worklet.js?v=19');
+      await ctx.audioWorklet.addModule('./worklet.js?v=20');
       workletReady = true;
     }
     if (ctx.state === 'suspended') {
@@ -827,8 +880,7 @@ async function togglePlay() {
     disconnectWorklet();
     terminateRenderWorker();
     audioBuffer = null;
-    workletReady = false;
-    gainNode = null;
+    clearAudioGraphRefs();
     if (ctx) {
       const oldCtx = ctx;
       ctx = null;
@@ -856,27 +908,20 @@ async function switchMode(nextMode) {
   }
 }
 
-function setPmRolloff(nextRolloff) {
-  if (nextRolloff === pmRolloff || !VALID_PM_ROLLOFFS.includes(nextRolloff)) return;
-  pmRolloff = nextRolloff;
-  syncRolloffButtons();
-  if (workletNode) {
-    workletNode.port.postMessage({ pmRolloff });
-  }
+function setOutputFilter(nextFilter) {
+  if (nextFilter === outputFilter || !VALID_OUT_FILTERS.includes(nextFilter)) return;
+  outputFilter = nextFilter;
+  syncOutFilterButtons();
+  applyOutputFilterRouting();
   updateStatusText();
-  scheduleBufferRender();
 }
 
 function formatTomlSettings() {
-  const lines = [
-    `vol = ${parseFloat(volSlider.value).toFixed(2)}`,
-    `detune = ${detuneCents}`,
-    `pmRolloff = "${pmRolloff}"`
-  ];
+  const lines = [];
   for (let i = 0; i < VOICE_COUNT; i++) {
     const base = i * VOICE_PARAM_STRIDE;
+    if (i > 0) lines.push('');
     lines.push(
-      '',
       `[voice${i + 1}]`,
       `vol = ${voiceParams[base + P_VOL].toFixed(2)}`,
       `freq = ${Number(voiceParams[base + P_FREQ].toFixed(1))}`,
@@ -884,11 +929,6 @@ function formatTomlSettings() {
       `pmRate = ${voiceParams[base + P_MOD_FREQ].toFixed(1)}`,
       `harmonics = ${voiceParams[base + P_MOD_AMP].toFixed(2)}`
     );
-  }
-  lines.push('', '[streaming optimizations]');
-  for (let i = 0; i < optCheckboxes.length; i++) {
-    const cb = optCheckboxes[i];
-    lines.push(`${cb.dataset.opt} = ${cb.checked ? 'true' : 'false'}`);
   }
   return lines.join('\n');
 }
@@ -909,7 +949,7 @@ function stripTomlComment(line) {
 }
 
 function parseTomlSettings(text) {
-  const result = { masterVol: null, detune: null, pmRolloff: null, voices: {}, opts: {}, count: 0 };
+  const result = { voices: {}, count: 0 };
   const lines = String(text || '').split(/\r?\n/);
   let section = '';
 
@@ -927,58 +967,29 @@ function parseTomlSettings(text) {
 
     const key = clean.slice(0, eqIdx).trim();
     const rawVal = clean.slice(eqIdx + 1).trim();
-    let val;
+    const num = parseFloat(rawVal);
+    if (Number.isNaN(num)) continue;
 
-    if ((rawVal.startsWith('"') && rawVal.endsWith('"')) || (rawVal.startsWith("'") && rawVal.endsWith("'"))) {
-      val = rawVal.slice(1, -1);
-    } else if (rawVal === 'true') {
-      val = true;
-    } else if (rawVal === 'false') {
-      val = false;
-    } else {
-      const num = parseFloat(rawVal);
-      if (Number.isNaN(num)) continue;
-      val = num;
-    }
-
+    // Exclude all global sections and keys from paste
     if (section === 'streaming optimizations' || section === 'optimizations') {
-      if (typeof val === 'boolean') {
-        result.opts[key] = val;
-        result.count++;
-      }
       continue;
     }
 
     const voiceMatch = /^voice\s*(\d+)$/.exec(section);
     if (voiceMatch) {
       const idx = parseInt(voiceMatch[1], 10) - 1;
-      if (idx >= 0 && idx < VOICE_COUNT && typeof val === 'number') {
+      if (idx >= 0 && idx < VOICE_COUNT) {
         if (!result.voices[idx]) result.voices[idx] = {};
-        result.voices[idx][key] = val;
+        result.voices[idx][key] = num;
         result.count++;
       }
       continue;
     }
 
-    if (typeof val === 'number') {
-      if (key === 'vol' || key === 'volume') {
-        result.masterVol = val;
-        result.count++;
-      } else if (key === 'detune') {
-        result.detune = val;
-        result.count++;
-      } else {
+    if (section === '') {
+      if (key === 'freq' || key === 'pmDepth' || key === 'pmRate' || key === 'modFreq' || key === 'harmonics' || key === 'modAmp') {
         if (!result.voices[0]) result.voices[0] = {};
-        result.voices[0][key] = val;
-        result.count++;
-      }
-    } else if (typeof val === 'boolean') {
-      result.opts[key] = val;
-      result.count++;
-    } else if (typeof val === 'string' && key === 'pmRolloff') {
-      const norm = val.toLowerCase();
-      if (VALID_PM_ROLLOFFS.includes(norm)) {
-        result.pmRolloff = norm;
+        result.voices[0][key] = num;
         result.count++;
       }
     }
@@ -1014,12 +1025,9 @@ async function copySettings() {
   }
 }
 
-function syncAllVoicesToAudio(includeOpts) {
+function syncAllVoicesToAudio() {
   if (workletNode) {
-    const msg = includeOpts
-      ? { opts: getSelectedOpts(), voices: voiceParams, detune: detuneCents, pmRolloff }
-      : { voices: voiceParams, detune: detuneCents, pmRolloff };
-    workletNode.port.postMessage(msg);
+    workletNode.port.postMessage({ voices: voiceParams, detune: detuneCents });
   }
   updateStatusText();
   scheduleBufferRender();
@@ -1038,30 +1046,6 @@ async function pasteSettings() {
   if (parsed.count === 0) {
     flashButton(pasteBtn, 'Invalid', 'Paste');
     return;
-  }
-
-  if (parsed.masterVol !== null) {
-    const mVol = clampSlider(volSlider, parsed.masterVol);
-    volSlider.value = String(mVol);
-    volValEl.textContent = mVol.toFixed(2);
-    if (gainNode && ctx) {
-      gainNode.gain.setTargetAtTime(mVol, ctx.currentTime, 0.01);
-    }
-  }
-
-  if (parsed.detune !== null) {
-    const dVal = Math.round(clampSlider(detuneSlider, parsed.detune));
-    detuneCents = dVal;
-    detuneSlider.value = String(dVal);
-    detuneValEl.textContent = formatDetune(dVal);
-    if (bufferSource && ctx) {
-      bufferSource.detune.setTargetAtTime(dVal, ctx.currentTime, 0.01);
-    }
-  }
-
-  if (parsed.pmRolloff !== null) {
-    pmRolloff = parsed.pmRolloff;
-    syncRolloffButtons();
   }
 
   for (let i = 0; i < VOICE_COUNT; i++) {
@@ -1111,14 +1095,7 @@ async function pasteSettings() {
   }
   periodDirty = true;
 
-  for (let i = 0; i < optCheckboxes.length; i++) {
-    const cb = optCheckboxes[i];
-    if (cb.dataset.opt in parsed.opts) {
-      cb.checked = parsed.opts[cb.dataset.opt];
-    }
-  }
-
-  syncAllVoicesToAudio(true);
+  syncAllVoicesToAudio();
   flashButton(pasteBtn, 'Pasted', 'Paste');
 }
 
@@ -1151,7 +1128,7 @@ function resetSliders() {
     updateVoiceLabels(i);
   }
   periodDirty = true;
-  syncAllVoicesToAudio(false);
+  syncAllVoicesToAudio();
   monitor.mainCpuMsWindow += (performance.now() - t0);
 }
 
@@ -1160,9 +1137,9 @@ for (let i = 0; i < modeButtons.length; i++) {
   btn.addEventListener('click', () => switchMode(btn.dataset.mode));
 }
 
-for (let i = 0; i < rolloffButtons.length; i++) {
-  const btn = rolloffButtons[i];
-  btn.addEventListener('click', () => setPmRolloff(btn.dataset.rolloff));
+for (let i = 0; i < outFilterButtons.length; i++) {
+  const btn = outFilterButtons[i];
+  btn.addEventListener('click', () => setOutputFilter(btn.dataset.filter));
 }
 
 for (let i = 0; i < optCheckboxes.length; i++) {

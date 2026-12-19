@@ -5,30 +5,10 @@ const Q_LEN = 1024;
 const Q_MASK = Q_LEN - 1;
 const Q_SCALE = Q_LEN * 4;
 const TWO_PI = Math.PI * 2;
-const ROLLOFF_MIN_HZ = 20;
-
-const PM_ROLLOFF_NONE = 0;
-const PM_ROLLOFF_GRADUAL = 1;
-const PM_ROLLOFF_BRICK = 2;
 
 const INV_HARM = new Float64Array(11);
 for (let h = 1; h <= 10; h++) {
   INV_HARM[h] = 1 / h;
-}
-
-function parsePmRolloff(val) {
-  if (val === 'gradual' || val === PM_ROLLOFF_GRADUAL) return PM_ROLLOFF_GRADUAL;
-  if (val === 'brick' || val === PM_ROLLOFF_BRICK) return PM_ROLLOFF_BRICK;
-  return PM_ROLLOFF_NONE;
-}
-
-function applyPmRolloff(depth, freq, modFreq, nyq, mode) {
-  if (depth <= 0 || mode === PM_ROLLOFF_NONE) return depth;
-  const fRef = freq >= modFreq ? freq : modFreq;
-  if (fRef >= nyq) return 0;
-  if (mode === PM_ROLLOFF_BRICK) return depth;
-  if (fRef <= ROLLOFF_MIN_HZ) return depth;
-  return depth * ((nyq - fRef) / (nyq - ROLLOFF_MIN_HZ));
 }
 
 let quarterSine = null;
@@ -243,9 +223,8 @@ function mathPmHarm(data, count, pIncRad, mIncRad, pmRad, maxH, lastScale, gain)
   }
 }
 
-function renderWavetable(sr, count, voices, rolloffMode, data) {
+function renderWavetable(sr, count, voices, data) {
   const invSr = 1 / sr;
-  const nyq = sr * 0.5;
   const q = ensureQuarterSine();
 
   for (let v = 0; v < VOICE_COUNT; v++) {
@@ -254,11 +233,9 @@ function renderWavetable(sr, count, voices, rolloffMode, data) {
     if (vol <= 0) continue;
 
     const gain = vol * VOICE_GAIN;
-    const freq = voices[base];
-    const modFreq = voices[base + 2];
-    const pInc = freq * invSr;
-    const pmDepth = applyPmRolloff(voices[base + 1], freq, modFreq, nyq, rolloffMode);
-    const mInc = modFreq * invSr;
+    const pInc = voices[base] * invSr;
+    const pmDepth = voices[base + 1];
+    const mInc = voices[base + 2] * invSr;
     const modAmp = voices[base + 3];
 
     if (pmDepth === 0 && modAmp === 0) {
@@ -280,9 +257,8 @@ function renderWavetable(sr, count, voices, rolloffMode, data) {
   }
 }
 
-function renderMath(sr, count, voices, rolloffMode, data) {
+function renderMath(sr, count, voices, data) {
   const invSr = 1 / sr;
-  const nyq = sr * 0.5;
 
   for (let v = 0; v < VOICE_COUNT; v++) {
     const base = v * VOICE_PARAM_STRIDE;
@@ -290,12 +266,10 @@ function renderMath(sr, count, voices, rolloffMode, data) {
     if (vol <= 0) continue;
 
     const gain = vol * VOICE_GAIN;
-    const freq = voices[base];
-    const modFreq = voices[base + 2];
-    const pIncRad = freq * invSr * TWO_PI;
-    const pmDepth = applyPmRolloff(voices[base + 1], freq, modFreq, nyq, rolloffMode);
+    const pIncRad = voices[base] * invSr * TWO_PI;
+    const pmDepth = voices[base + 1];
     const pmRad = pmDepth * TWO_PI;
-    const mIncRad = modFreq * invSr * TWO_PI;
+    const mIncRad = voices[base + 2] * invSr * TWO_PI;
     const modAmp = voices[base + 3];
 
     if (pmDepth === 0 && modAmp === 0) {
@@ -318,8 +292,7 @@ function renderMath(sr, count, voices, rolloffMode, data) {
 }
 
 self.onmessage = (e) => {
-  const { id, mode, sr, count, voices, pmRolloff, buf } = e.data;
-  const rolloffMode = parsePmRolloff(pmRolloff);
+  const { id, mode, sr, count, voices, buf } = e.data;
   const neededBytes = count * 4;
   const data = (buf && buf.byteLength >= neededBytes)
     ? new Float32Array(buf, 0, count)
@@ -329,9 +302,9 @@ self.onmessage = (e) => {
   data.fill(0);
 
   if (mode === 'wavetable-pure') {
-    renderWavetable(sr, count, voices, rolloffMode, data);
+    renderWavetable(sr, count, voices, data);
   } else {
-    renderMath(sr, count, voices, rolloffMode, data);
+    renderMath(sr, count, voices, data);
   }
 
   const elapsedMs = performance.now() - t0;
