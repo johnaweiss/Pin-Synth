@@ -401,6 +401,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
 
     this.reportedError = false;
     this.stopped = false;
+    this.paused = false;
 
     this.statBusyMs = 0;
     this.statFrames = 0;
@@ -501,6 +502,14 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
 
       if (d.stop) {
         this.stopped = true;
+        return;
+      }
+      if ('paused' in d) {
+        this.paused = Boolean(d.paused);
+        if (this.paused) {
+          this.statBusyMs = 0;
+          this.statFrames = 0;
+        }
         return;
       }
       if (d.opts) {
@@ -862,6 +871,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
 
   process(inputs, outputs) {
     if (this.stopped) return false;
+    if (this.paused) return false;
 
     try {
       const out = outputs[0] && outputs[0][0];

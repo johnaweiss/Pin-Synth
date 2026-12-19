@@ -37,6 +37,8 @@ let workletReady = false;
 let audioBuffer = null;
 let bufferSource = null;
 let workletNode = null;
+let wakeSource = null;
+let workletPaused = false;
 let gainNode = null;
 let isPlaying = false;
 let currentMode = 'pure';
@@ -88,6 +90,7 @@ const monitor = {
 };
 
 const playBtn = document.getElementById('playBtn');
+const pauseWorkletBtn = document.getElementById('pauseWorkletBtn');
 const resetBtn = document.getElementById('resetBtn');
 const copyBtn = document.getElementById('copyBtn');
 const pasteBtn = document.getElementById('pasteBtn');
@@ -99,6 +102,7 @@ const volSlider = document.getElementById('vol');
 const volValEl = document.getElementById('volVal');
 const detuneSlider = document.getElementById('detune');
 const detuneValEl = document.getElementById('detuneVal');
+const detuneResetBtn = document.getElementById('detuneResetBtn');
 const voicesRow = document.getElementById('voicesRow');
 const stHeaderEl = document.getElementById('stHeader');
 const stSummaryEl = document.getElementById('stSummary');
@@ -169,7 +173,7 @@ function scheduleWorkerIdleRelease() {
 
 function ensureRenderWorker() {
   if (renderWorker) return renderWorker;
-  renderWorker = new Worker('./buffer-worker.js?v=17');
+  renderWorker = new Worker('./buffer-worker.js?v=18');
   renderWorker.onerror = (ev) => {
     reportError('Buffer worker error', ev && ev.message ? ev.message : 'Failed to load ./buffer-worker.js');
   };
@@ -461,7 +465,7 @@ function sampleMonitor() {
   monitor.mainCpuMsWindow = 0;
 
   let workletCpuPct = 0;
-  if (currentMode === 'streaming' && workletNode) {
+  if (currentMode === 'streaming' && workletNode && !workletPaused) {
     if (monitor.workletAudioMsWindow > 0) {
       workletCpuPct = (monitor.workletBusyMsWindow / monitor.workletAudioMsWindow) * 100;
       monitor.lastWorkletCpuPct = workletCpuPct;
@@ -510,6 +514,13 @@ function getSelectedOpts() {
   return map;
 }
 
+function syncPauseWorkletBtn() {
+  const canPause = isPlaying && currentMode === 'streaming' && workletNode !== null;
+  pauseWorkletBtn.disabled = !canPause;
+  pauseWorkletBtn.textContent = workletPaused ? 'Resume Worklet' : 'Pause Worklet';
+  pauseWorkletBtn.classList.toggle('active', canPause && workletPaused);
+}
+
 function syncCheckboxState() {
   const isBufferMode = currentMode !== 'streaming';
   optPanel.classList.toggle('disabled', isBufferMode);
@@ -520,6 +531,7 @@ function syncCheckboxState() {
     const btn = modeButtons[i];
     btn.classList.toggle('active', btn.dataset.mode === currentMode);
   }
+  syncPauseWorkletBtn();
 }
 
 function stopBufferSource() {
@@ -531,6 +543,12 @@ function stopBufferSource() {
 }
 
 function disconnectWorklet() {
+  if (wakeSource) {
+    try { wakeSource.stop(); } catch (_) {}
+    try { wakeSource.disconnect(); } catch (_) {}
+    wakeSource = null;
+  }
+  workletPaused = false;
   if (workletNode) {
     try { workletNode.port.postMessage({ stop: true }); } catch (_) {}
     workletNode.port.onmessage = null;
@@ -538,6 +556,7 @@ function disconnectWorklet() {
     try { workletNode.disconnect(); } catch (_) {}
     workletNode = null;
   }
+  syncPauseWorkletBtn();
 }
 
 async function resetModeResources() {
@@ -586,7 +605,7 @@ function startWorklet() {
   disconnectWorklet();
   try {
     const node = new AudioWorkletNode(ctx, 'configurable-pm', {
-      numberOfInputs: 0,
+      numberOfInputs: 1,
       numberOfOutputs: 1,
       outputChannelCount: [1],
       processorOptions: {
@@ -621,12 +640,38 @@ function startWorklet() {
         reportError('Worklet process() error', d.error);
       }
     };
+    // Input-gated keepalive: disconnecting wakeSource lets process() pause without destroying the node
+    const wake = ctx.createConstantSource();
+    wake.offset.setValueAtTime(1e-20, ctx.currentTime);
+    wake.connect(node);
+    wake.start();
+    wakeSource = wake;
+    workletPaused = false;
     node.connect(gainNode);
     workletNode = node;
+    syncPauseWorkletBtn();
   } catch (err) {
     reportError('startWorklet failed', err);
   }
   monitor.mainCpuMsWindow += (performance.now() - t0);
+}
+
+function togglePauseWorklet() {
+  if (!isPlaying || currentMode !== 'streaming' || !workletNode || !wakeSource) return;
+  if (!workletPaused) {
+    workletPaused = true;
+    workletNode.port.postMessage({ paused: true });
+    try { wakeSource.disconnect(workletNode); } catch (_) {}
+    monitor.workletBusyMsWindow = 0;
+    monitor.workletAudioMsWindow = 0;
+    monitor.lastWorkletCpuPct = 0;
+  } else {
+    workletPaused = false;
+    workletNode.port.postMessage({ paused: false });
+    wakeSource.connect(workletNode);
+  }
+  syncPauseWorkletBtn();
+  updateStatusText();
 }
 
 function updateStatusText() {
@@ -648,7 +693,8 @@ function updateStatusText() {
     for (let i = 0; i < optCheckboxes.length; i++) {
       if (optCheckboxes[i].checked) activeCount++;
     }
-    stHeaderEl.textContent = `Per-Sample Mode (${activeCount}/${optCheckboxes.length} artifact-capable optimizations active)`;
+    const pauseTag = workletPaused ? ' [WORKLET PAUSED]' : '';
+    stHeaderEl.textContent = `Per-Sample Mode (${activeCount}/${optCheckboxes.length} artifact-capable optimizations active)${pauseTag}`;
     return;
   }
 
@@ -711,7 +757,7 @@ async function ensureAudio() {
       if (!ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== 'function') {
         throw new Error('AudioWorklet requires a secure context (http://localhost or https://).');
       }
-      await ctx.audioWorklet.addModule('./worklet.js?v=17');
+      await ctx.audioWorklet.addModule('./worklet.js?v=18');
       workletReady = true;
     }
     if (ctx.state === 'suspended') {
@@ -744,9 +790,10 @@ function applyActiveAudioState() {
 }
 
 async function togglePlay() {
+  const epoch = ++modeEpoch;
   if (!isPlaying) {
     const ok = await ensureAudio();
-    if (!ok) return;
+    if (!ok || epoch !== modeEpoch) return;
     isPlaying = true;
     playBtn.textContent = 'Stop';
     resetMetrics();
@@ -765,6 +812,14 @@ async function togglePlay() {
     disconnectWorklet();
     terminateRenderWorker();
     audioBuffer = null;
+    workletReady = false;
+    gainNode = null;
+    if (ctx) {
+      const oldCtx = ctx;
+      ctx = null;
+      try { await oldCtx.close(); } catch (_) {}
+    }
+    syncPauseWorkletBtn();
     updateStatusText();
   }
 }
@@ -1077,6 +1132,7 @@ for (let i = 0; i < optCheckboxes.length; i++) {
 }
 
 playBtn.addEventListener('click', togglePlay);
+pauseWorkletBtn.addEventListener('click', togglePauseWorklet);
 resetBtn.addEventListener('click', resetSliders);
 copyBtn.addEventListener('click', copySettings);
 pasteBtn.addEventListener('click', pasteSettings);
@@ -1104,6 +1160,18 @@ detuneSlider.addEventListener('input', () => {
   }
   if (bufferSource && ctx) {
     bufferSource.detune.setTargetAtTime(detuneCents, ctx.currentTime, 0.01);
+  }
+});
+
+detuneResetBtn.addEventListener('click', () => {
+  detuneCents = 0;
+  detuneSlider.value = '0';
+  detuneValEl.textContent = formatDetune(0);
+  if (workletNode) {
+    workletNode.port.postMessage({ detune: 0 });
+  }
+  if (bufferSource && ctx) {
+    bufferSource.detune.setTargetAtTime(0, ctx.currentTime, 0.01);
   }
 });
 

@@ -17,14 +17,18 @@
     .btn-row { display: flex; flex-wrap: wrap; gap: 0.5rem; width: 100%; align-items: center; }
     .master-row { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
     .vol-label { width: 315px; max-width: 100%; font-size: 0.9rem; }
+    .vol-label label { display: block; }
     .vol-label input[type="range"] { width: 100%; display: block; margin-top: 0.25rem; }
     .vol-label span, .voice-col span { font-variant-numeric: tabular-nums; }
+    .detune-reset-dot { display: block; width: 10px; height: 10px; padding: 0; margin: 0.25rem auto 0; border-radius: 50%; background: #5b7ba8; border: 1px solid #8aa8d6; }
+    .detune-reset-dot:hover { background: #8aa8d6; }
     .voices-row { display: flex; flex-direction: row; flex-wrap: nowrap; gap: 0.6rem; overflow-x: auto; padding-bottom: 0.35rem; }
     .voice-col { flex: 0 0 auto; width: 184px; background: #1a2330; border: 1px solid #303f54; border-radius: 4px; padding: 0.6rem; box-sizing: border-box; display: flex; flex-direction: column; gap: 0.65rem; contain: layout style; }
     .voice-col h4 { margin: 0; font-size: 0.88rem; border-bottom: 1px solid #2d3a4d; padding-bottom: 0.25rem; color: #c8d3e3; }
     .voice-col label { display: block; font-size: 0.78rem; line-height: 1.3; }
     .voice-col input[type="range"] { width: 160px; display: block; margin-top: 0.25rem; }
     button { padding: 0.5rem 1.1rem; cursor: pointer; font-weight: bold; background: #283548; color: #dde4ee; border: 1px solid #3c4f6b; border-radius: 4px; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
     .btn-row > button.active { background: #3a5170; color: #fff; border-color: #5b7ba8; }
     .opt-panel { background: #202a38; padding: 1rem; border: 1px solid #303f54; border-radius: 4px; margin-bottom: 1rem; transition: opacity 0.2s ease; }
     .opt-panel.disabled { opacity: 0.45; }
@@ -46,6 +50,7 @@
         <button type="button" data-mode="wavetable-pure">Wavetable Pure</button>
         <button type="button" data-mode="streaming">Streaming</button>
       </div>
+      <button type="button" id="pauseWorkletBtn" disabled>Pause Worklet</button>
       <button type="button" id="resetBtn">Reset</button>
       <button type="button" id="copyBtn">Copy</button>
       <button type="button" id="pasteBtn">Paste</button>
@@ -56,10 +61,13 @@
         Volume: <span id="volVal">0.30</span>
         <input type="range" id="vol" min="0" max="1" step="0.01" value="0.3">
       </label>
-      <label class="vol-label">
-        Global Detune: <span id="detuneVal">0 cents (0.00 st)</span>
-        <input type="range" id="detune" min="-1200" max="1200" step="1" value="0">
-      </label>
+      <div class="vol-label">
+        <label>
+          Global Detune: <span id="detuneVal">0 cents (0.00 st)</span>
+          <input type="range" id="detune" min="-1200" max="1200" step="1" value="0">
+        </label>
+        <button type="button" id="detuneResetBtn" class="detune-reset-dot" title="Reset Global Detune to 0 cents" aria-label="Reset Global Detune to 0 cents"></button>
+      </div>
     </div>
     <div id="voicesRow" class="voices-row"></div>
   </div>
@@ -80,6 +88,6 @@
 <span id="stSummary"></span>
 <span id="stMonitor"></span></pre>
 
-  <script src="./app.js?v=17"></script>
+  <script src="./app.js?v=18"></script>
 </body>
 </html>
