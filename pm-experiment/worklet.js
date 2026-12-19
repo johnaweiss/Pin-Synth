@@ -347,7 +347,7 @@ class ConfigurablePmProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super(options);
     this.invSr = 1 / sampleRate;
-    this.smoothAlpha = 1 - Math.exp(-1 / (0.01 * sampleRate)); // 10 ms one-pole smoother
+    this.smoothAlpha = 1 - Math.exp(-1 / (0.003 * sampleRate)); // 3 ms one-pole smoother
     this.reportFrames = sampleRate;
     this.idleSamples = Math.max(1, Math.round(SLIDER_IDLE_SEC * sampleRate));
     this.pasteXfadeSamples = Math.max(1, Math.round(PASTE_XFADE_SEC * sampleRate));
