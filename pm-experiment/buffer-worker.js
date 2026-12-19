@@ -1,4 +1,5 @@
 const VOICE_COUNT = 10;
+const VOICE_PARAM_STRIDE = 5;
 const VOICE_GAIN = 0.5 / VOICE_COUNT;
 const Q_LEN = 1024;
 const Q_MASK = Q_LEN - 1;
@@ -24,7 +25,7 @@ function ensureQuarterSine() {
 
 // --- Wavetable Pure monomorphic voice kernels (branchless quadrant symmetry) ---
 
-function wtPureSine(data, count, q, pInc) {
+function wtPureSine(data, count, q, pInc, gain) {
   let phase = 0;
   for (let i = 0; i < count; i++) {
     const u = phase * Q_SCALE;
@@ -34,13 +35,13 @@ function wtPureSine(data, count, q, pInc) {
     const step = 1 - (odd << 1);
     const idx = ((qi ^ -odd) & Q_MASK) + odd;
     const v0 = q[idx];
-    data[i] += (1 - (quad & 2)) * (v0 + (q[idx + step] - v0) * (u - qi));
+    data[i] += (1 - (quad & 2)) * (v0 + (q[idx + step] - v0) * (u - qi)) * gain;
     phase += pInc;
     if (phase >= 1) phase -= 1;
   }
 }
 
-function wtPmOnly(data, count, q, pInc, mInc, pmDepth) {
+function wtPmOnly(data, count, q, pInc, mInc, pmDepth, gain) {
   let phase = 0;
   let modPhase = 0;
   for (let i = 0; i < count; i++) {
@@ -63,7 +64,7 @@ function wtPmOnly(data, count, q, pInc, mInc, pmDepth) {
     const step = 1 - (odd << 1);
     const idx = ((qi ^ -odd) & Q_MASK) + odd;
     const v0 = q[idx];
-    data[i] += (1 - (quad & 2)) * (v0 + (q[idx + step] - v0) * (u - qi));
+    data[i] += (1 - (quad & 2)) * (v0 + (q[idx + step] - v0) * (u - qi)) * gain;
 
     phase += pInc;
     if (phase >= 1) phase -= 1;
@@ -72,7 +73,7 @@ function wtPmOnly(data, count, q, pInc, mInc, pmDepth) {
   }
 }
 
-function wtHarmOnly(data, count, q, pInc, maxH, lastScale) {
+function wtHarmOnly(data, count, q, pInc, maxH, lastScale, gain) {
   const invH = INV_HARM;
   let phase = 0;
   for (let i = 0; i < count; i++) {
@@ -98,14 +99,14 @@ function wtHarmOnly(data, count, q, pInc, maxH, lastScale) {
       prev1 = sH;
       acc += sH * invH[h];
     }
-    data[i] += acc + (twoC * prev1 - prev2) * lastScale;
+    data[i] += (acc + (twoC * prev1 - prev2) * lastScale) * gain;
 
     phase += pInc;
     if (phase >= 1) phase -= 1;
   }
 }
 
-function wtPmHarm(data, count, q, pInc, mInc, pmDepth, maxH, lastScale) {
+function wtPmHarm(data, count, q, pInc, mInc, pmDepth, maxH, lastScale, gain) {
   const invH = INV_HARM;
   let phase = 0;
   let modPhase = 0;
@@ -144,7 +145,7 @@ function wtPmHarm(data, count, q, pInc, mInc, pmDepth, maxH, lastScale) {
       prev1 = sH;
       acc += sH * invH[h];
     }
-    data[i] += acc + (twoC * prev1 - prev2) * lastScale;
+    data[i] += (acc + (twoC * prev1 - prev2) * lastScale) * gain;
 
     phase += pInc;
     if (phase >= 1) phase -= 1;
@@ -153,22 +154,22 @@ function wtPmHarm(data, count, q, pInc, mInc, pmDepth, maxH, lastScale) {
   }
 }
 
-// --- Math Pure monomorphic voice kernels (unchanged) ---
+// --- Math Pure monomorphic voice kernels ---
 
-function mathPureSine(data, count, pIncRad) {
+function mathPureSine(data, count, pIncRad, gain) {
   let phaseRad = 0;
   for (let i = 0; i < count; i++) {
-    data[i] += Math.sin(phaseRad);
+    data[i] += Math.sin(phaseRad) * gain;
     phaseRad += pIncRad;
     if (phaseRad >= TWO_PI) phaseRad -= TWO_PI;
   }
 }
 
-function mathPmOnly(data, count, pIncRad, mIncRad, pmRad) {
+function mathPmOnly(data, count, pIncRad, mIncRad, pmRad, gain) {
   let phaseRad = 0;
   let modRad = 0;
   for (let i = 0; i < count; i++) {
-    data[i] += Math.sin(phaseRad + Math.sin(modRad) * pmRad);
+    data[i] += Math.sin(phaseRad + Math.sin(modRad) * pmRad) * gain;
     phaseRad += pIncRad;
     if (phaseRad >= TWO_PI) phaseRad -= TWO_PI;
     modRad += mIncRad;
@@ -176,7 +177,7 @@ function mathPmOnly(data, count, pIncRad, mIncRad, pmRad) {
   }
 }
 
-function mathHarmOnly(data, count, pIncRad, maxH, lastScale) {
+function mathHarmOnly(data, count, pIncRad, maxH, lastScale, gain) {
   const invH = INV_HARM;
   let phaseRad = 0;
   for (let i = 0; i < count; i++) {
@@ -191,13 +192,13 @@ function mathHarmOnly(data, count, pIncRad, maxH, lastScale) {
       prev1 = sH;
       acc += sH * invH[h];
     }
-    data[i] += acc + (twoC * prev1 - prev2) * lastScale;
+    data[i] += (acc + (twoC * prev1 - prev2) * lastScale) * gain;
     phaseRad += pIncRad;
     if (phaseRad >= TWO_PI) phaseRad -= TWO_PI;
   }
 }
 
-function mathPmHarm(data, count, pIncRad, mIncRad, pmRad, maxH, lastScale) {
+function mathPmHarm(data, count, pIncRad, mIncRad, pmRad, maxH, lastScale, gain) {
   const invH = INV_HARM;
   let phaseRad = 0;
   let modRad = 0;
@@ -214,7 +215,7 @@ function mathPmHarm(data, count, pIncRad, mIncRad, pmRad, maxH, lastScale) {
       prev1 = sH;
       acc += sH * invH[h];
     }
-    data[i] += acc + (twoC * prev1 - prev2) * lastScale;
+    data[i] += (acc + (twoC * prev1 - prev2) * lastScale) * gain;
     phaseRad += pIncRad;
     if (phaseRad >= TWO_PI) phaseRad -= TWO_PI;
     modRad += mIncRad;
@@ -227,16 +228,20 @@ function renderWavetable(sr, count, voices, data) {
   const q = ensureQuarterSine();
 
   for (let v = 0; v < VOICE_COUNT; v++) {
-    const base = v * 4;
+    const base = v * VOICE_PARAM_STRIDE;
+    const vol = voices[base + 4];
+    if (vol <= 0) continue;
+
+    const gain = vol * VOICE_GAIN;
     const pInc = voices[base] * invSr;
     const pmDepth = voices[base + 1];
     const mInc = voices[base + 2] * invSr;
     const modAmp = voices[base + 3];
 
     if (pmDepth === 0 && modAmp === 0) {
-      wtPureSine(data, count, q, pInc);
+      wtPureSine(data, count, q, pInc, gain);
     } else if (modAmp === 0) {
-      wtPmOnly(data, count, q, pInc, mInc, pmDepth);
+      wtPmOnly(data, count, q, pInc, mInc, pmDepth, gain);
     } else {
       const rawLevel = 1 + modAmp;
       const level = rawLevel > 10 ? 10 : rawLevel;
@@ -244,9 +249,9 @@ function renderWavetable(sr, count, voices, data) {
       const rem = level - (maxH - 1);
       const lastScale = (rem < 1 ? rem : 1) * INV_HARM[maxH];
       if (pmDepth === 0) {
-        wtHarmOnly(data, count, q, pInc, maxH, lastScale);
+        wtHarmOnly(data, count, q, pInc, maxH, lastScale, gain);
       } else {
-        wtPmHarm(data, count, q, pInc, mInc, pmDepth, maxH, lastScale);
+        wtPmHarm(data, count, q, pInc, mInc, pmDepth, maxH, lastScale, gain);
       }
     }
   }
@@ -256,7 +261,11 @@ function renderMath(sr, count, voices, data) {
   const invSr = 1 / sr;
 
   for (let v = 0; v < VOICE_COUNT; v++) {
-    const base = v * 4;
+    const base = v * VOICE_PARAM_STRIDE;
+    const vol = voices[base + 4];
+    if (vol <= 0) continue;
+
+    const gain = vol * VOICE_GAIN;
     const pIncRad = voices[base] * invSr * TWO_PI;
     const pmDepth = voices[base + 1];
     const pmRad = pmDepth * TWO_PI;
@@ -264,9 +273,9 @@ function renderMath(sr, count, voices, data) {
     const modAmp = voices[base + 3];
 
     if (pmDepth === 0 && modAmp === 0) {
-      mathPureSine(data, count, pIncRad);
+      mathPureSine(data, count, pIncRad, gain);
     } else if (modAmp === 0) {
-      mathPmOnly(data, count, pIncRad, mIncRad, pmRad);
+      mathPmOnly(data, count, pIncRad, mIncRad, pmRad, gain);
     } else {
       const rawLevel = 1 + modAmp;
       const level = rawLevel > 10 ? 10 : rawLevel;
@@ -274,9 +283,9 @@ function renderMath(sr, count, voices, data) {
       const rem = level - (maxH - 1);
       const lastScale = (rem < 1 ? rem : 1) * INV_HARM[maxH];
       if (pmDepth === 0) {
-        mathHarmOnly(data, count, pIncRad, maxH, lastScale);
+        mathHarmOnly(data, count, pIncRad, maxH, lastScale, gain);
       } else {
-        mathPmHarm(data, count, pIncRad, mIncRad, pmRad, maxH, lastScale);
+        mathPmHarm(data, count, pIncRad, mIncRad, pmRad, maxH, lastScale, gain);
       }
     }
   }
@@ -296,10 +305,6 @@ self.onmessage = (e) => {
     renderWavetable(sr, count, voices, data);
   } else {
     renderMath(sr, count, voices, data);
-  }
-
-  for (let i = 0; i < count; i++) {
-    data[i] *= VOICE_GAIN;
   }
 
   const elapsedMs = performance.now() - t0;

@@ -15,7 +15,8 @@
     h2 { margin: 0 0 0.75rem 0; font-size: 1.15rem; border-bottom: 1px solid #2d3a4d; padding-bottom: 0.35rem; }
     .controls { display: flex; flex-direction: column; gap: 1rem; align-items: stretch; margin-bottom: 1rem; background: #202a38; padding: 1rem; border: 1px solid #303f54; border-radius: 4px; }
     .btn-row { display: flex; flex-wrap: wrap; gap: 0.5rem; width: 100%; align-items: center; }
-    .vol-label { width: 646px; max-width: 100%; font-size: 0.9rem; }
+    .master-row { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
+    .vol-label { width: 315px; max-width: 100%; font-size: 0.9rem; }
     .vol-label input[type="range"] { width: 100%; display: block; margin-top: 0.25rem; }
     .vol-label span, .voice-col span { font-variant-numeric: tabular-nums; }
     .voices-row { display: flex; flex-direction: row; flex-wrap: nowrap; gap: 0.6rem; overflow-x: auto; padding-bottom: 0.35rem; }
@@ -24,6 +25,7 @@
     .voice-col label { display: block; font-size: 0.78rem; line-height: 1.3; }
     .voice-col input[type="range"] { width: 160px; display: block; margin-top: 0.25rem; }
     button { padding: 0.5rem 1.1rem; cursor: pointer; font-weight: bold; background: #283548; color: #dde4ee; border: 1px solid #3c4f6b; border-radius: 4px; }
+    .btn-row > button.active { background: #3a5170; color: #fff; border-color: #5b7ba8; }
     .opt-panel { background: #202a38; padding: 1rem; border: 1px solid #303f54; border-radius: 4px; margin-bottom: 1rem; transition: opacity 0.2s ease; }
     .opt-panel.disabled { opacity: 0.45; }
     .opt-panel h3 { margin: 0 0 0.5rem 0; font-size: 0.95rem; }
@@ -47,11 +49,18 @@
       <button type="button" id="resetBtn">Reset</button>
       <button type="button" id="copyBtn">Copy</button>
       <button type="button" id="pasteBtn">Paste</button>
+      <button type="button" id="snapPasteBtn" aria-pressed="false">Snap Paste: Off</button>
     </div>
-    <label class="vol-label">
-      Volume: <span id="volVal">0.30</span>
-      <input type="range" id="vol" min="0" max="1" step="0.01" value="0.3">
-    </label>
+    <div class="master-row">
+      <label class="vol-label">
+        Volume: <span id="volVal">0.30</span>
+        <input type="range" id="vol" min="0" max="1" step="0.01" value="0.3">
+      </label>
+      <label class="vol-label">
+        Global Detune: <span id="detuneVal">0 cents (0.00 st)</span>
+        <input type="range" id="detune" min="-1200" max="1200" step="1" value="0">
+      </label>
+    </div>
     <div id="voicesRow" class="voices-row"></div>
   </div>
 
@@ -71,6 +80,6 @@
 <span id="stSummary"></span>
 <span id="stMonitor"></span></pre>
 
-  <script src="./app.js?v=16"></script>
+  <script src="./app.js?v=17"></script>
 </body>
 </html>
