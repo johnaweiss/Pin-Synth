@@ -185,7 +185,7 @@ function buildVoiceControls() {
     col.innerHTML =
       `<h4>Voice ${n}</h4>` +
       `<label>Voice Frequency: <span id="freqVal${n}">${formatFreq(DEFAULT_FREQ)}</span> Hz` +
-      `<input type="range" id="freq${n}" data-voice="${i}" data-param="${P_FREQ}" min="0" max="1" step="0.001" value="${defaultNorm}"></label>` +
+      `<input type="range" id="freq${n}" data-voice="${i}" data-param="${P_FREQ}" min="0" max="1" step="0.0002" value="${defaultNorm}"></label>` +
       `<label>PM Depth: <span id="pmDepthVal${n}">0.00</span> cycles` +
       `<input type="range" id="pmDepth${n}" data-voice="${i}" data-param="${P_PM_DEPTH}" min="0" max="5" step="0.01" value="0"></label>` +
       `<label>PM Rate: <span id="modFreqVal${n}">0.0</span> Hz` +
