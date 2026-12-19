@@ -1,7 +1,8 @@
 const VOICE_COUNT = 10;
 const VOICE_PARAM_STRIDE = 5;
 const Q_LEN = 1024;
-const LUT_BYTES = (Q_LEN + 1) * 4;
+const EXP_LEN = 512;
+const LUT_BYTES = (Q_LEN + 1) * 4 + (EXP_LEN + 1) * 4;
 const FREQ_SCALE = 10;
 const FREQ_MIN = 20;
 const FREQ_MAX = 20000;
@@ -26,8 +27,7 @@ const MODE_LABELS = [
   ['streaming', 'Streaming']
 ];
 
-const VALID_OUT_FILTERS = ['none', 'gradual', 'brick'];
-const BRICK_BUTTERWORTH_Q = [0.5098, 0.6013, 0.9000, 2.5629]; // 8th-order (48 dB/oct) Butterworth
+const VALID_TRI_MODES = ['off', 'needed', 'always'];
 
 let renderWorker = null;
 let renderJobId = 0;
@@ -42,13 +42,11 @@ let bufferSource = null;
 let workletNode = null;
 let wakeSource = null;
 let workletPaused = false;
-let sourceBus = null;
-let gradualFilter = null;
-let brickFilters = null;
 let gainNode = null;
 let isPlaying = false;
 let currentMode = 'pure';
-let outputFilter = 'none';
+let capMode = 'off';
+let lssbMode = 'off';
 let renderTimer = null;
 let monitorTimer = null;
 let modeEpoch = 0;
@@ -103,7 +101,8 @@ const copyBtn = document.getElementById('copyBtn');
 const pasteBtn = document.getElementById('pasteBtn');
 const snapPasteBtn = document.getElementById('snapPasteBtn');
 const modeButtons = document.querySelectorAll('#methodToggle button');
-const outFilterButtons = document.querySelectorAll('#outFilterToggle button');
+const capButtons = document.querySelectorAll('#capModeToggle button');
+const lssbButtons = document.querySelectorAll('#lssbModeToggle button');
 const optPanel = document.getElementById('optPanel');
 const optCheckboxes = document.querySelectorAll('.opt-cb');
 const volSlider = document.getElementById('vol');
@@ -181,7 +180,7 @@ function scheduleWorkerIdleRelease() {
 
 function ensureRenderWorker() {
   if (renderWorker) return renderWorker;
-  renderWorker = new Worker('./buffer-worker.js?v=20');
+  renderWorker = new Worker('./buffer-worker.js?v=21');
   renderWorker.onerror = (ev) => {
     reportError('Buffer worker error', ev && ev.message ? ev.message : 'Failed to load ./buffer-worker.js');
   };
@@ -529,10 +528,14 @@ function syncPauseWorkletBtn() {
   pauseWorkletBtn.classList.toggle('active', canPause && workletPaused);
 }
 
-function syncOutFilterButtons() {
-  for (let i = 0; i < outFilterButtons.length; i++) {
-    const btn = outFilterButtons[i];
-    btn.classList.toggle('active', btn.dataset.filter === outputFilter);
+function syncAntiFoldButtons() {
+  for (let i = 0; i < capButtons.length; i++) {
+    const btn = capButtons[i];
+    btn.classList.toggle('active', btn.dataset.cap === capMode);
+  }
+  for (let i = 0; i < lssbButtons.length; i++) {
+    const btn = lssbButtons[i];
+    btn.classList.toggle('active', btn.dataset.lssb === lssbMode);
   }
 }
 
@@ -546,50 +549,8 @@ function syncCheckboxState() {
     const btn = modeButtons[i];
     btn.classList.toggle('active', btn.dataset.mode === currentMode);
   }
-  syncOutFilterButtons();
+  syncAntiFoldButtons();
   syncPauseWorkletBtn();
-}
-
-function applyOutputFilterRouting() {
-  if (!ctx || !sourceBus || !gainNode) return;
-  try { sourceBus.disconnect(); } catch (_) {}
-  if (gradualFilter) {
-    try { gradualFilter.disconnect(); } catch (_) {}
-  }
-  if (brickFilters) {
-    for (let i = 0; i < brickFilters.length; i++) {
-      try { brickFilters[i].disconnect(); } catch (_) {}
-    }
-  }
-
-  if (outputFilter === 'gradual') {
-    if (!gradualFilter) {
-      gradualFilter = ctx.createBiquadFilter();
-      gradualFilter.type = 'lowpass';
-      gradualFilter.frequency.setValueAtTime(ctx.sampleRate * 0.125, ctx.currentTime); // 6 kHz @ 48 kHz
-      gradualFilter.Q.setValueAtTime(0.5, ctx.currentTime);
-    }
-    sourceBus.connect(gradualFilter);
-    gradualFilter.connect(gainNode);
-  } else if (outputFilter === 'brick') {
-    if (!brickFilters) {
-      const cutoff = ctx.sampleRate * 0.3854167; // 18.5 kHz @ 48 kHz (0 dB to ~16 kHz, -inf dB @ Nyquist)
-      brickFilters = BRICK_BUTTERWORTH_Q.map((q) => {
-        const f = ctx.createBiquadFilter();
-        f.type = 'lowpass';
-        f.frequency.setValueAtTime(cutoff, ctx.currentTime);
-        f.Q.setValueAtTime(q, ctx.currentTime);
-        return f;
-      });
-    }
-    sourceBus.connect(brickFilters[0]);
-    for (let i = 0; i < brickFilters.length - 1; i++) {
-      brickFilters[i].connect(brickFilters[i + 1]);
-    }
-    brickFilters[brickFilters.length - 1].connect(gainNode);
-  } else {
-    sourceBus.connect(gainNode);
-  }
 }
 
 function stopBufferSource() {
@@ -617,14 +578,6 @@ function disconnectWorklet() {
   syncPauseWorkletBtn();
 }
 
-function clearAudioGraphRefs() {
-  sourceBus = null;
-  gradualFilter = null;
-  brickFilters = null;
-  gainNode = null;
-  workletReady = false;
-}
-
 async function resetModeResources() {
   stopMonitorTimer();
   clearWorkerIdleTimer();
@@ -641,7 +594,8 @@ async function resetModeResources() {
   if (currentMode === 'streaming') {
     terminateRenderWorker();
   }
-  clearAudioGraphRefs();
+  workletReady = false;
+  gainNode = null;
 
   if (ctx) {
     const oldCtx = ctx;
@@ -659,7 +613,7 @@ function startBufferLoop() {
   src.buffer = audioBuffer;
   src.loop = true;
   src.detune.setValueAtTime(detuneCents, ctx.currentTime);
-  src.connect(sourceBus);
+  src.connect(gainNode);
   src.start();
   bufferSource = src;
   monitor.mainCpuMsWindow += (performance.now() - t0);
@@ -676,7 +630,9 @@ function startWorklet() {
       processorOptions: {
         opts: getSelectedOpts(),
         voices: voiceParams,
-        detune: detuneCents
+        detune: detuneCents,
+        capMode,
+        lssbMode
       }
     });
     node.onprocessorerror = (ev) => {
@@ -712,7 +668,7 @@ function startWorklet() {
     wake.start();
     wakeSource = wake;
     workletPaused = false;
-    node.connect(sourceBus);
+    node.connect(gainNode);
     workletNode = node;
     syncPauseWorkletBtn();
   } catch (err) {
@@ -751,7 +707,7 @@ function updateStatusText() {
     if (voiceParams[base + P_PM_DEPTH] > 0) activePm++;
     if (voiceParams[base + P_MOD_AMP] > 0) activeHarm++;
   }
-  stSummaryEl.textContent = `Active Voices: ${activeVoices}/${VOICE_COUNT} | Active PM: ${activePm}/${VOICE_COUNT} | Active Harmonics: ${activeHarm}/${VOICE_COUNT} | Output Filter: ${outputFilter}`;
+  stSummaryEl.textContent = `Active Voices: ${activeVoices}/${VOICE_COUNT} | Active PM: ${activePm}/${VOICE_COUNT} | Active Harmonics: ${activeHarm}/${VOICE_COUNT} | Cap: ${capMode} | LSSB-PM: ${lssbMode}`;
 
   if (currentMode === 'streaming') {
     let activeCount = 0;
@@ -794,6 +750,8 @@ function renderRepeatingBuffer() {
       sr,
       count,
       voices: voiceParams,
+      capMode,
+      lssbMode,
       buf
     }, [buf]);
   } else {
@@ -803,6 +761,8 @@ function renderRepeatingBuffer() {
       sr,
       count,
       voices: voiceParams,
+      capMode,
+      lssbMode,
       buf: null
     });
   }
@@ -814,18 +774,15 @@ async function ensureAudio() {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) throw new Error('AudioContext is not supported in this browser.');
       ctx = new AudioCtx();
-      sourceBus = ctx.createGain();
-      sourceBus.gain.setValueAtTime(1, ctx.currentTime);
       gainNode = ctx.createGain();
       gainNode.gain.setValueAtTime(parseFloat(volSlider.value), ctx.currentTime);
       gainNode.connect(ctx.destination);
-      applyOutputFilterRouting();
     }
     if (currentMode === 'streaming' && !workletReady) {
       if (!ctx.audioWorklet || typeof ctx.audioWorklet.addModule !== 'function') {
         throw new Error('AudioWorklet requires a secure context (http://localhost or https://).');
       }
-      await ctx.audioWorklet.addModule('./worklet.js?v=20');
+      await ctx.audioWorklet.addModule('./worklet.js?v=21');
       workletReady = true;
     }
     if (ctx.state === 'suspended') {
@@ -880,7 +837,8 @@ async function togglePlay() {
     disconnectWorklet();
     terminateRenderWorker();
     audioBuffer = null;
-    clearAudioGraphRefs();
+    workletReady = false;
+    gainNode = null;
     if (ctx) {
       const oldCtx = ctx;
       ctx = null;
@@ -908,12 +866,26 @@ async function switchMode(nextMode) {
   }
 }
 
-function setOutputFilter(nextFilter) {
-  if (nextFilter === outputFilter || !VALID_OUT_FILTERS.includes(nextFilter)) return;
-  outputFilter = nextFilter;
-  syncOutFilterButtons();
-  applyOutputFilterRouting();
+function setCapMode(next) {
+  if (next === capMode || !VALID_TRI_MODES.includes(next)) return;
+  capMode = next;
+  syncAntiFoldButtons();
+  if (workletNode) {
+    workletNode.port.postMessage({ capMode });
+  }
   updateStatusText();
+  scheduleBufferRender();
+}
+
+function setLssbMode(next) {
+  if (next === lssbMode || !VALID_TRI_MODES.includes(next)) return;
+  lssbMode = next;
+  syncAntiFoldButtons();
+  if (workletNode) {
+    workletNode.port.postMessage({ lssbMode });
+  }
+  updateStatusText();
+  scheduleBufferRender();
 }
 
 function formatTomlSettings() {
@@ -1027,7 +999,7 @@ async function copySettings() {
 
 function syncAllVoicesToAudio() {
   if (workletNode) {
-    workletNode.port.postMessage({ voices: voiceParams, detune: detuneCents });
+    workletNode.port.postMessage({ voices: voiceParams, detune: detuneCents, capMode, lssbMode });
   }
   updateStatusText();
   scheduleBufferRender();
@@ -1137,9 +1109,14 @@ for (let i = 0; i < modeButtons.length; i++) {
   btn.addEventListener('click', () => switchMode(btn.dataset.mode));
 }
 
-for (let i = 0; i < outFilterButtons.length; i++) {
-  const btn = outFilterButtons[i];
-  btn.addEventListener('click', () => setOutputFilter(btn.dataset.filter));
+for (let i = 0; i < capButtons.length; i++) {
+  const btn = capButtons[i];
+  btn.addEventListener('click', () => setCapMode(btn.dataset.cap));
+}
+
+for (let i = 0; i < lssbButtons.length; i++) {
+  const btn = lssbButtons[i];
+  btn.addEventListener('click', () => setLssbMode(btn.dataset.lssb));
 }
 
 for (let i = 0; i < optCheckboxes.length; i++) {
